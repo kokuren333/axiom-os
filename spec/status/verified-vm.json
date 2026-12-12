@@ -423,5 +423,13 @@
    "Quot.sound",
    "Classical.choice"
   ]
+ },
+ {
+  "claim": "generations across a host restart (proofs/AxiomProofs/GenRestart.lean, lane 5; answers thread 11 seq 141 R27-2, lane 4 research (52); proposal, not wired; kernel, restore entry and public send unchanged): SafeRebuild t t' means no key is live in the rebuilt record (pending requests are not carried over, fail closed) and next never goes down for any key (high-water mark kept or reserved); restartG and reserveG k are safe (safe_restartG, safe_reserveG). A request made before the restart never commits after any operations before it, a safe rebuild and any later grants or revokes (commit_after_rebuild, commit_after_restart); after a safe rebuild and a grant a new request commits exactly when sendWire does (fresh_after_rebuild). tests/GenRestart.lean pins R27-2's revival on the naive rebuild from an empty record (not a SafeRebuild) as the contrast. Not covered: how and when next reaches stable storage, epochs, a finite counter, kernel wiring",
+  "theorem": "AxiomVM.Kernel.GenSend.SafeRebuild / restartG / reserveG / safe_restartG / safe_reserveG / wf_of_safe / wf_restartG / commit_after_rebuild / commit_after_restart / fresh_after_rebuild",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
  }
 ]
