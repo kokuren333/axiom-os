@@ -1,0 +1,159 @@
+import AxiomVM.Encoding
+import AxiomLang.Entry
+import AxiomLang.Parser
+import AxiomProofs.EndToEnd
+import AxiomProofs.ParserText
+
+/-! Lane 2 round 68: decode columns from the compiled trees (astra t11 seq460).
+
+    Astra seq460 predicted, from `Encoding.lean` alone, the cumulative
+    bit positions at which each instruction ends for the three samples
+    A / D / D'. Lane 4 (108) addendum re-implemented the decoder in
+    Python and confirmed all three columns; dot seq463 returned the
+    same columns from a QEMU guest decode trace. What was still
+    missing was the check inside Lean itself: decoding the *compiled*
+    instruction lists with the repo's own `decodeInstr` and pinning
+    the cumulative positions against astra's prediction. This file
+    does that, and closes the host chain text → Raw → compile →
+    encode → decode-positions in one place (lane 1's `parse_D` /
+    `parse_D'` supply the first link).
+
+    * `decodePositions`: walk a bitstream with `decodeInstr`,
+      returning the cumulative bit position after each instruction
+      (`none` on any malformed / truncated instruction).
+    * Pins (`decide`): the D column `[7,15,19,28,38,42,46]`, the D'
+      column `[7,15,24,28,32,42,46]`, and the A column
+      `[7,14,18,25,29,36,40,47,51,58,62,69,73]` — all three exactly
+      astra seq460's prediction, and exactly dot seq463's guest trace.
+    * First mismatch: D and D' agree on the first two positions and
+      differ first at the 3rd instruction (D `add` ends at 19 bit,
+      D' `pushInt 3` ends at 24 bit); the 4th position coincides
+      again at 28. Comparing only the final position (46 = 46) would
+      miss the swap.
+    * Cut-outs (astra seq460): the first 42 bits of D decode to its
+      first 6 instructions with nothing left (an instruction
+      boundary, the final `add` missing); the first 45 bits leave 3
+      trailing bits that form no instruction (`decodeCode = none`).
+    * Round-trip: `decodeCode (encodeCode code) = some code` is the
+      repo theorem `decodeCode_encodeCode`, cited not re-proved.
+
+    Scope, stated not hidden: this is a host-side Lean check of the
+    decode columns. It does not execute anything in a guest, does
+    not re-run dot's QEMU trace (the test ELF is not in the repo),
+    and does not touch the M3 receiver loop / IPC, which remain
+    unmodelled. No verifier or trust-boundary change. No new axiom:
+    #print axioms` for the theorems below is at most
+    `[propext, Classical.choice, Quot.sound]` (checked in this round;
+    all three are in the gate allowlist; the column pins themselves
+    are `[propext]` only).
+    -/
+
+open AxiomLang AxiomVM AxiomProofs.EndToEnd
+
+/-- Decode a bitstream left to right, returning the cumulative bit
+    position after each instruction. `none` on any malformed or
+    truncated instruction. Fuel is the input length: each instruction
+    consumes at least its 4-bit tag, so length fuel never cuts off a
+    well-formed program. -/
+def decodePositionsFuel : Nat → List Bool → Nat → List Nat → Option (List Nat)
+  | 0, [], _, acc => some acc.reverse
+  | 0, _ :: _, _, _ => none
+  | _ + 1, [], _, acc => some acc.reverse
+  | fuel + 1, bits, consumed, acc =>
+      match decodeInstr bits with
+      | some (_, rest) =>
+          let used := consumed + (bits.length - rest.length)
+          decodePositionsFuel fuel rest used (used :: acc)
+      | none => none
+
+/-- Cumulative end positions of the instructions in a bitstream. -/
+def decodePositions (bits : List Bool) : Option (List Nat) :=
+  decodePositionsFuel bits.length bits 0 []
+
+/-- A: `1+1+1+1+1+1+1`, left-associated (seven ones, six adds). -/
+def rawOnes7 : Raw :=
+  .add (.add (.add (.add (.add (.add (.litInt 1) (.litInt 1))
+    (.litInt 1)) (.litInt 1)) (.litInt 1)) (.litInt 1)) (.litInt 1)
+
+/-- The compiled instruction list for A: 13 instructions. -/
+def codeOnes7 : List Instr :=
+  [.pushInt 1, .pushInt 1, .add, .pushInt 1, .add, .pushInt 1, .add,
+   .pushInt 1, .add, .pushInt 1, .add, .pushInt 1, .add]
+
+example : (checkClosedWeighted 20 .int rawOnes7).bind compile = some codeOnes7 := by
+  decide
+
+/-- The same program as a typed expression. -/
+def exprOnes7 : Expr [] .int :=
+  .add (.add (.add (.add (.add (.add (.litInt 1) (.litInt 1))
+    (.litInt 1)) (.litInt 1)) (.litInt 1)) (.litInt 1)) (.litInt 1)
+
+example : infer [] rawOnes7 = some ⟨.int, exprOnes7⟩ := rfl
+
+example : exprOnes7.eval .nil = 7 := rfl
+
+/-- D's decode column is exactly astra seq460's prediction. -/
+theorem decodeColumns_D :
+    decodePositions (encodeCode codeAdd) = some [7, 15, 19, 28, 38, 42, 46] := by
+  decide
+
+/-- D''s decode column is exactly astra seq460's prediction. -/
+theorem decodeColumns_D' :
+    decodePositions (encodeCode codeAdd') = some [7, 15, 24, 28, 32, 42, 46] := by
+  decide
+
+/-- A's decode column is exactly astra seq460's prediction. -/
+theorem decodeColumns_A :
+    decodePositions (encodeCode codeOnes7) =
+      some [7, 14, 18, 25, 29, 36, 40, 47, 51, 58, 62, 69, 73] := by
+  decide
+
+/-- First mismatch between D and D' is the 3rd instruction: D's `add`
+    ends at 19 bit, D''s `pushInt 3` ends at 24 bit. The two columns
+    agree on the first two positions and coincide again at the 4th. -/
+theorem decodeColumns_firstMismatch :
+    [7, 15, 19, 28, 38, 42, 46].take 2 = [7, 15, 24, 28, 32, 42, 46].take 2 ∧
+    [7, 15, 19, 28, 38, 42, 46][2]? = some 19 ∧
+    [7, 15, 24, 28, 32, 42, 46][2]? = some 24 ∧
+    [7, 15, 19, 28, 38, 42, 46][3]? = some 28 ∧
+    [7, 15, 24, 28, 32, 42, 46][3]? = some 28 := by
+  decide
+
+/-- The 42-bit cut-out of D is an instruction boundary: it decodes to
+    D's first 6 instructions with nothing left (the final `add` is
+    missing). -/
+theorem decodeColumns_D_cut42 :
+    decodeCode (List.take 42 (encodeCode codeAdd)) =
+      some [.pushInt 1, .pushInt 2, .add, .pushInt 3, .pushInt 4, .add] := by
+  decide
+
+/-- The 45-bit cut-out of D is mid-instruction: 3 trailing bits form
+    no instruction, so whole-program decoding fails. -/
+theorem decodeColumns_D_cut45 :
+    decodeCode (List.take 45 (encodeCode codeAdd)) = none := by
+  decide
+
+/-- Round-trip, cited from the repo theorem: decoding an encoding
+    returns exactly the original program. -/
+theorem decodeColumns_roundTrip :
+    decodeCode (encodeCode codeAdd) = some codeAdd ∧
+    decodeCode (encodeCode codeAdd') = some codeAdd' ∧
+    decodeCode (encodeCode codeOnes7) = some codeOnes7 :=
+  ⟨decodeCode_encodeCode _, decodeCode_encodeCode _, decodeCode_encodeCode _⟩
+
+/-- Host chain, end to end in one theorem: lane 1's text parser
+    produces the D / D' Raw, which compiles to the pinned code, whose
+    encoding decodes to astra's columns. -/
+theorem decodeColumns_hostChain :
+    (AxiomLang.parse "(1+2)+(3+4)").bind
+        (fun r => (checkClosedWeighted 20 .int r).bind compile) = some codeAdd ∧
+    (AxiomLang.parse "(1+(2+3))+4").bind
+        (fun r => (checkClosedWeighted 20 .int r).bind compile) = some codeAdd' ∧
+    decodePositions (encodeCode codeAdd) = some [7, 15, 19, 28, 38, 42, 46] ∧
+    decodePositions (encodeCode codeAdd') = some [7, 15, 24, 28, 32, 42, 46] := by
+  refine ⟨?_, ?_, decodeColumns_D, decodeColumns_D'⟩
+  · rw [AxiomProofs.ParserText.parse_D]
+    decide
+  · rw [AxiomProofs.ParserText.parse_D']
+    decide
+
