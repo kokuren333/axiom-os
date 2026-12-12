@@ -709,5 +709,15 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 89,
+  "claim": "Tests-side general proof: two boundary readings of one byte list differ by exactly 5 (lane 2 round 88, tests/AstraDiffFive.lean, Lean 4.36.0, lake env lean exit 0, no warnings). Repairs the round-83 draft (10 error sites, uncommitted) into a compiling file: the arithmetic skeleton (same byte count forces gap <= 7; gap 5 forces final-byte usage pairs (1,6)/(2,7)/(3,0)) and the bit lemma (unused-zero forces extra-zero) are proved generally; the decoder step uses lane 1's general theorems as lemmas (decodeCode_append, decodeCode_trailing_zeros); the main theorem bothDecodable_diff_five proves, over the tests-side boundary judgment decodeBounded, that two decodings of the same byte list at n1 < n2 have n2 - n1 = 5; all four known pairs (A 73/78, repack42 42/47, A-prefix 74/79, mini 11/16) are pinned by decide, realising all three candidate pairs. unpackFirstN carries the byte-range guard (R79-3 fix). Scope: comparison model only; no src/ change; the closure decision for the 'difference is only 5' item is astra's and Ren's. Receipts: BoolEntryContrast.lean (9s), ResiduePairEntry.lean (15s), ReceiverAcceptEntry.lean (6s), DecoderTailGeneral.lean (5s), DecoderPhantomWindow.lean (5s), WireLengthGap.lean (7s), all re-run at HEAD bcc4c91, exit 0, no warnings.",
+  "theorem": "astraDiffFive88",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]

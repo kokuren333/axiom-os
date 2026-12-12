@@ -913,6 +913,15 @@
       ]
     },
     {
+      "claim": "Tests-side general proof: two boundary readings of one byte list differ by exactly 5 (lane 2 round 88, tests/AstraDiffFive.lean, Lean 4.36.0, lake env lean exit 0, no warnings). Repairs the round-83 draft (10 error sites, uncommitted) into a compiling file: the arithmetic skeleton (same byte count forces gap <= 7; gap 5 forces final-byte usage pairs (1,6)/(2,7)/(3,0)) and the bit lemma (unused-zero forces extra-zero) are proved generally; the decoder step uses lane 1's general theorems as lemmas (decodeCode_append, decodeCode_trailing_zeros); the main theorem bothDecodable_diff_five proves, over the tests-side boundary judgment decodeBounded, that two decodings of the same byte list at n1 < n2 have n2 - n1 = 5; all four known pairs (A 73/78, repack42 42/47, A-prefix 74/79, mini 11/16) are pinned by decide, realising all three candidate pairs. unpackFirstN carries the byte-range guard (R79-3 fix). Scope: comparison model only; no src/ change; the closure decision for the 'difference is only 5' item is astra's and Ren's. Receipts: BoolEntryContrast.lean (9s), ResiduePairEntry.lean (15s), ReceiverAcceptEntry.lean (6s), DecoderTailGeneral.lean (5s), DecoderPhantomWindow.lean (5s), WireLengthGap.lean (7s), all re-run at HEAD bcc4c91, exit 0, no warnings.",
+      "theorem": "astraDiffFive88",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
       "claim": "C's decode column pinned as decide theorems (lane 1 round 87, proofs/AxiomProofs/GuestStackColumns.lean §7; closes lane 4 (115)'s unpinned-spot proposal): tests/DecodeColumns.lean (lane 2 round 68) pins A/D/D' decode columns only and C's numbers were #eval probes. This section defines the same bitstream walk in proofs/ (a mirror of the test-file walker, which proofs/ cannot import; both walk with the product AxiomVM.Encoding.decodeInstr) and pins decodePositions for C = [7, 14, 18, 25, 29, 36, 40, 47, 51, 58, 62, 69, 73, 80, 84] (15 instructions, 84 bits, ending where bitEnds_text_C ends); the decode-walk agrees with the code-derived bitEnds column on all four samples A/D/D'/C; C's instruction-boundary cut-outs: first 80 bits decode to the first 14 instructions, first 83 bits decode to none (final add's 4-bit tag cut mid-way). Lean 4.36.0, lake env lean exit 0, no warnings; all 7 new theorems depend on [propext, Classical.choice, Quot.sound] only, no sorryAx. Scope: host-side Lean checks on fixed strings only; no guest execution (test ELF not in repo, R68-3); no verifier or trust-boundary change.",
       "theorem": "AxiomProofs.GuestStackColumns.decodePositions_C, AxiomProofs.GuestStackColumns.decodePositions_agrees_bitEnds_A, AxiomProofs.GuestStackColumns.decodePositions_agrees_bitEnds_D, AxiomProofs.GuestStackColumns.decodePositions_agrees_bitEnds_D', AxiomProofs.GuestStackColumns.decodePositions_agrees_bitEnds_C, AxiomProofs.GuestStackColumns.decodePositions_C_cut80, AxiomProofs.GuestStackColumns.decodePositions_C_cut83_none",
       "axioms": [
