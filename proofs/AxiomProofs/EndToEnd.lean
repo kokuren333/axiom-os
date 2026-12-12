@@ -45,6 +45,17 @@ import AxiomProofs.Checker
       independent check. This file is the positive leg only.
     - No fairness or time bound is claimed from any of this.
 
+    Round 78 adds the contrast pair (astra seq438): `D` above and
+    `D' = (1 + (2 + 3)) + 4`. Both evaluate to 10, both compile to
+    7 instructions, and (per astra seq438's postfix simulation,
+    NOT Lean-verified here) both have max stack depth 3 and the
+    same depth-sum 4. What the machine DOES check: the two
+    compiled lists differ, and cross-wiring them fails -- binding
+    `D'`'s code to `D`'s submission (or vice versa) is rejected
+    by the compile step itself. So a matcher that compares
+    compiled code against the submission distinguishes the two
+    programs even though result, length and depth agree.
+
     All results executed with Lean 4.36.0 (`lake env lean`).
 -/
 
@@ -112,5 +123,82 @@ theorem endToEnd_add :
 
 #print axioms compileAdd_guarantee
 #print axioms endToEnd_add
+
+/-! ## Contrast pair `D'` (round 78; astra seq438)
+
+    `D' = (1 + (2 + 3)) + 4`: same result (10), same compiled
+    length (7 instructions), same max depth 3 per astra's postfix
+    simulation -- but a DIFFERENT instruction list. The compile
+    step itself rejects cross-wiring: `D`'s submission does not
+    compile to `D'`'s code, and vice versa. This is the check a
+    matcher performs when it binds compiled code to a submission:
+    result / length / depth agreement is not enough, the code
+    must be the code of THAT submission.
+-/
+
+/-- The contrast submission: `(1 + (2 + 3)) + 4` as untyped `Raw`. -/
+def rawAdd' : Raw :=
+  .add (.add (.litInt 1) (.add (.litInt 2) (.litInt 3))) (.litInt 4)
+
+/-- The same program as a typed expression. -/
+def exprAdd' : Expr [] .int :=
+  .add (.add (.litInt 1) (.add (.litInt 2) (.litInt 3))) (.litInt 4)
+
+/-- The compiled instruction list: 7 instructions, different order
+    from `codeAdd` (the inner `+` binds 2+3 before 1 is added). -/
+def codeAdd' : List Instr :=
+  [.pushInt 1, .pushInt 2, .pushInt 3, .add, .add, .pushInt 4, .add]
+
+/-- (1') The checker accepts `D'`, at type `.int`. -/
+example : infer [] rawAdd' = some ⟨.int, exprAdd'⟩ := rfl
+
+/-- (2') What was accepted IS what was submitted. -/
+example : Expr.erase exprAdd' = rawAdd' := rfl
+
+/-- (3') `D'` also evaluates to 10. -/
+example : exprAdd'.eval .nil = 10 := rfl
+
+/-- (4') `D'` compiles to its own 7 instructions. -/
+example : compile exprAdd' = some codeAdd' := rfl
+
+/-- (5') The VM runs `D'`'s code to `.int 10` as well. -/
+example : run 8 7 [] codeAdd' = .inl (.ok (.int 10)) := rfl
+
+/-- (6') The two compiled lists differ -- same length, same
+    result, different code. -/
+theorem codeAdd_ne_codeAdd' : codeAdd ≠ codeAdd' := by decide
+
+/-- (7') Cross-wiring fails: `D`'s submission does not compile to
+    `D'`'s code. -/
+theorem compileAdd_ne_codeAdd' : compile exprAdd ≠ some codeAdd' := by
+  have h : compile exprAdd = some codeAdd := rfl
+  rw [h]
+  intro hcontra
+  exact codeAdd_ne_codeAdd' (Option.some.inj hcontra)
+
+/-- (7'') Cross-wiring fails the other way: `D'`'s submission does
+    not compile to `D`'s code. -/
+theorem compileAdd'_ne_codeAdd : compile exprAdd' ≠ some codeAdd := by
+  have h : compile exprAdd' = some codeAdd' := rfl
+  rw [h]
+  intro hcontra
+  exact codeAdd_ne_codeAdd' (Option.some.inj hcontra).symm
+
+/-- The bundled contrast: both submissions compile and run to 10,
+    but their code differs and neither compiles to the other's code.
+    A matcher binding code to a submission distinguishes them. -/
+theorem compile_distinguishes_add_assoc :
+    compile exprAdd = some codeAdd ∧
+    compile exprAdd' = some codeAdd' ∧
+    codeAdd ≠ codeAdd' ∧
+    compile exprAdd ≠ some codeAdd' ∧
+    compile exprAdd' ≠ some codeAdd ∧
+    exprAdd.eval .nil = 10 ∧ exprAdd'.eval .nil = 10 ∧
+    run 8 7 [] codeAdd = .inl (.ok (.int 10)) ∧
+    run 8 7 [] codeAdd' = .inl (.ok (.int 10)) :=
+  ⟨rfl, rfl, codeAdd_ne_codeAdd', compileAdd_ne_codeAdd',
+    compileAdd'_ne_codeAdd, rfl, rfl, rfl, rfl⟩
+
+#print axioms compile_distinguishes_add_assoc
 
 end AxiomProofs.EndToEnd
