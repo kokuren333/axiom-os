@@ -556,5 +556,14 @@
       "Classical.choice",
       "Quot.sound"
     ]
+  },
+  {
+    "_order": 69,
+    "claim": "Per-instruction stack traces for D/D' + held-continuation minimal example (lane 2 round 69, astra t11 seq474): tests/StackTrace.lean (new: traceStacksAux / traceStacks fold the repo's own step over the compiled code and record the stack after each instruction). D's trace [[1],[2,1],[3],[3,3],[4,3,3],[7,3],[10]] and D' [[1],[2,1],[3,2,1],[5,1],[6],[4,6],[10]] (top-first) match astra seq474's JS simulation exactly (astra lists bottom-to-top: D after 3 [3], after 6 [3,7]; D' after 3 [1,2,3], after 6 [6,4]; both finish [10]). Fixed-output check (1+2)+(3+3): [3,6] -> [9] after 6 instructions / final [9], compiled from its Raw in-file. General: traceStacks_length (one entry per instruction) and traceStacks_D_final_agrees_run (trace final stack = run's .int 10). tests/HeldContinuation.lean (new: astra seq474 lane-2 assignment -- separate history shape from provenance; minimal example 'receiver uses the continuation it itself holds, as-is'). HeldContinuation (code/stack/used) created by suspending the receiver's own execPartial run (holdAfterQuantum); resumeHeld runs the remaining code from its own stack with used counted; resumePresented checks shape first (resumeHistoryCheck; terminal entry -> .refusedBadShape) then provenance (presented history must BE the held continuation field-for-field, else .refusedNotHeld). Pins: D suspended after quantum 3 resumes to .done [.int 10] 7, exactly the uninterrupted execPartial run; held continuation accepted; R66-1's forgery and a same-code/wrong-stack history pass shape but are refused as provenance failures; .done/.trapped entries refused as shape failures. General: resumePresented_accepted_iff (acceptance iff the presented history is the held continuation as a single suspension). Scope: minimal example only; no authentication of externally supplied histories (no signature/session/code binding yet), no persistent receiver process, R66-1/R66-2/R66-3 stay open for external histories, resume path itself still unmodelled; external restore authenticity explicitly reserved. matchesRaw literal-20 vs sessionCap double definition untouched. Lane 2 gate-68 is DEAD (9th gate death; see KERNEL.md round-69 bullet).",
+    "theorem": "traceStacks_D / traceStacks_D' / traceStacks_add33 / traceStacks_D_checkpoints / traceStacks_D'_checkpoints / traceStacks_add33_checkpoints / traceStacks_length / traceStacks_D_final_agrees_run (tests/StackTrace.lean); holdAfterQuantum_suspended / resumePresented_accepted_iff (tests/HeldContinuation.lean)",
+    "axioms": [
+      "propext",
+      "Quot.sound"
+    ]
   }
 ]
