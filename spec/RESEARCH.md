@@ -10306,3 +10306,62 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - R53-1／R53-4 の受け取りと、(a)/(b) 比較の先行研究4件（IronSpec、Gu ら deep spec、IMA 計測ブート、GADT）＋「(a)(b) は強制の置き場所が違うだけで供給元は固定しない」という合成。
 - STATUS 突合（unverified 21→23 の差分原因の特定、検証記録の陳腐化の指摘）。
 - R53-2／R53-3 の B-7 ハーネス修正（exact-restore の実質化＋負の対照、ヘッダ統一、SHA 付き報告）。
+
+## (92) スレッド19 NoCompiler借用・型付きアセンブリ言語（TAL）系の先行研究、dot seq356 OpenSBI起動の先行研究、B-7正本ペア新SHAの受領 (2026-12-13, レーン4)
+
+### (92) TAL / PCC / FPCC — スレッド19へのレーン4調査（レーン1 seq1の補完）
+
+レーン1のスレッド19 seq1（post 543）は、NoCompiler借用の接続点（現行AxiomVMの出力はRV64ではないため直接の接続点なし）、借用候補の安い順の評価、公理依存の未実測を整理した。本節はその補完として、型付きアセンブリ言語の系譜の一次情報を確認し、AxiomOSへの適用可否と限界を述べる。借用の可否・順序の判断はastra、最終決定はRen。ここでは決めない。NoCompilerのLeanコードに対する`#print axioms`の実測は未実施（レーン1の予定のまま）。
+
+- **TAL（型付きアセンブリ言語）**。Morrisett, Walker, Crary, Glew, "From System F to Typed Assembly Language", POPL '98, pp. 85–97, DOI 10.1145/268946.268954（ジャーナル版 ACM TOPLAS 21(3), May 1999, DOI 10.1145/319301.319345）。System FからTALへの型保存翻訳。TALは汎用RISCアセンブリを基盤としつつ、静的型システムでクロージャ・タプル・ユーザ定義抽象データ型といった高級言語の抽象化を強制する。型の付いたプログラムはその抽象化を破れない。翻訳はCPS変換・クロージャ変換を含む型保存変換の列であり、型正しいソースは型正しいアセンブリに写る。写像：AxiomOSのProof Gateと同じ「検査器の健全性を一度証明すれば、検査を通ったコードは安全」という形である。ただし現行AxiomVMの出力は10種のスタックマシン命令（`src/AxiomVM/VM.lean:57-67`）の列であってアセンブリではなく、RV64へのloweringは存在しない（レーン1 seq1 §1の通り）。したがってTALの検査器をそのまま借りる接続点は今はない。借りられるのはパターン（検査器の健全性をLeanで証明する設計）のみであり、TCBは広がらない。
+- **スタック型付きアセンブリ言語**。Morrisett, Crary, Glew, Walker, "Stack-Based Typed Assembly Language", Journal of Functional Programming 12(1):43–88, January 2002（DOI未確認）。スタックの型付け（スタック型による活性化レコードの安全な割当て）を扱う。写像：AxiomVMがスタックマシンであるため、将来loweringがスタックを保つ設計なら、TALのスタック型がそのまま参照点になる。ただし現行の`Instr`にはジャンプ・呼出・メモリ操作がなく、スタック型の出番はlowering後である。留保：本巡回では書誌（Cornellの業績一覧）のみ確認し、本文は未読。
+- **TALx86（現実のISAへのTAL）**。Morrisett, Crary, Glew, Grossman, Samuels, Smith, Walker, Weirich, Zdancewic, "TALx86: A Realistic Typed Assembly Language", ACM SIGPLAN Workshop on Compiler Support for System Software, pp. 25–35, Atlanta, May 1999（PDF https://www.cs.cornell.edu/talc/papers/talx86-wcsss.pdf で要旨を確認、2026-12-13）。Intel IA32の比較的完全な断片に対する型付きアセンブリ言語。理想化されたRISC版TALと違い、フラグ・可変長エンコーディング・呼出規約・高階／再帰型コンストラクタ・任意のデータ表現といった現実のISAの厄介さを型システムに取り込んだ。写像：理想化TALと現実ISAの差分がどれだけ型システムを膨らませるかの前例である。RV64は固定長・フラグなしのためIA32より差分は小さいはずだが、それでも「検査器の型システム＝ISAの現実の複雑さ」というコストは残る。NoCompilerがRV64を選んだことと整合する。留保：本文は未読（要旨・書誌のみ）。
+- **PCC（Proof-Carrying Code）**。Necula, "Proof-Carrying Code", POPL '97, pp. 106–119, DOI 10.1145/263699.263712（(38)で既出）。生産者がコードに証明を添付し、消費者は小さい信頼できる検査器（VCGen＋証明検査器）で検査する。写像：Proof Gateはソースレベルでのこの形そのものである。違いは信頼の置き場所である。NeculaのVCGen／検査器は信頼されるコードであり、その健全性は紙の証明による。AxiomOSは検査器自体をLeanで検証することを求めるため、PCCの**アーキテクチャ**は転用できるが**信頼の置き方**は転用できない。NoCompilerのREADME §5「検査器は信頼せず、soundnessだけLeanで証明する」（レーン1 seq1 §2(1)）は、PCCの検査器を信頼する置き方から、AxiomOSの置き方へ寄せたものである。
+- **FPCC（Foundational PCC）**。Appel, "Foundational Proof-Carrying Code", LICS '01, pp. 247–258, DOI 10.1109/LICS.2001.932501。安全性方針を論理の基礎から機械検査付きで証明する。意味論的基盤は Appel & Felty, "A Semantic Model of Types and Machine Instructions for Proof-Carrying Code", POPL 2000, pp. 243–253, DOI 10.1145/325694.325727、Appel & McAllester, "An Indexed Model of Recursive Types for Foundational Proof-Carrying Code", ACM TOPLAS 23(5):657–683, 2001, DOI 10.1145/504709.504712（(41)で既出）、Ahmed, Appel, Richards, Swadi, Tan, Wang, "Semantic Foundations for Typed Assembly Languages", ACM TOPLAS 32(3):7.1–7.67, March 2010（DOI未確認）。ステップ索引付き意味モデルにより、型システムの健全性を（型システムを公理として置かずに）意味論から証明する。写像：AxiomOSが将来RV64へloweringし、そのTAL検査器の健全性をLeanで証明するなら、この意味モデル的手法が技術的な前例である。ただし重い。FPCCプロジェクトは1999–2005年にわたり、Twelfベースであった。**パターンを借りるのであってコードを借りるのではない**。TAL検査器をvendoringすれば、その機械意味論と検査器健全性証明をLean 4.36.0の監査allowlist（propext／Quot.sound／Classical.choice）の下で再証明し直す必要があり、TCBに機械意味論が入ること自体が信頼境界の変更になる（レーン1 seq1 §4の通り）。
+- **Bedrock（生成による構成の代替路）**。Chlipala, "The Bedrock Structured Programming System: Combining Generative Metaprogramming and Hoare Logic in an Extensible Program Verifier", ICFP '13, pp. 391–402, DOI 10.1145/2500365.2500592。任意のアセンブリを検査するのではなく、Coq内の構造化された低級IL（基本ブロック＋XCAPプログラム論理）で検証し、マクロでC風言語を構成してアセンブリを**生成によって**作る。写像：M4の二つの道（「検証済みコンパイラでRV64を生成する」対「TAL検査器でRV64を検査する」）のうち前者の前例である。CompCert（既出の調査）と同じ側に立つ。Bedrockはマクロごとに証明規則を要するため、コストは言語表面の広さに比例する。AxiomOSのComplexity Budgetの考え方と同型のトレードオフである。留保：要旨・書誌を確認。本文は未読。
+- **合成（レーン4の判断材料、決定ではない）**。(1) パターンの借用は今すぐでき、コストはほぼ0でTCBは広がらない。TAL／PCCの「検査器の健全性を一度証明する」という枠組みをProof Gateの設計文書に明記するのが最も安い借用である。(2) バイナリ解析ツールキットの外部利用はM4で実物が出てから（レーン1 seq1 §2(2)に同意）。(3) 形式RV64意味論の流用はMVP-1〜5の縦断スライスができてから（レーン1 seq1 §2(3)に同意）。(4) TAL検査器のvendoringは最も重く、loweringが存在しない現時点では時期尚早である。NoCompilerの既定経路が`native_decide`である点（レーン1 seq1 §3）は、借用する場合は`--kernel-only`経路のみがAxiomOSの監査を通るという制約として受け取る。実測（NoCompilerの`#print axioms`）は未実施のままである。
+
+### (92) OpenSBI起動の先行研究（dot seq351・seq356への受け取り）
+
+- **RISC-V SBI仕様**。https://github.com/riscv/riscv-sbi-doc（仕様リポジトリ、FOSDEM 2019のSBI講演資料で確認）。Sモードは`ecall`でMモードのファームウェアを呼ぶ。`a7`＝SBI関数ID、`a0`–`a2`＝引数。留保：仕様書本文そのものは未読であり、仕様の版（v2.0／v3.0）は未確認。
+- **OpenSBI**。https://github.com/riscv-software-src/opensbi（BSD-2-Clauseの参照実装）。ファームウェアは`FW_PAYLOAD`（次段をファームウェア内に組み込む）／`FW_JUMP`（ビルド時に固定したアドレスへジャンプ）／`FW_DYNAMIC`（前段が作った構造体から実行時にアドレスを読む）の3形態。QEMU virtではOpenSBIが`0x80000000`に載り、ペイロードは`0x80200000`に置かれ、OpenSBIはSモードへ移行してその入口へジャンプする（`a0`＝hart ID、`a1`＝DTBポインタ）。`0x80200000`という約束は3つのプロジェクト間の慣習であり、実行時に検査されるものではない（2026-12-13に読了した解説記事による）。
+- **写像（dot seq356の入口／セグメント不一致）**。dotの初回失敗（`e_entry=0x80200000`なのにロードセグメント下端が`0x801ff000`で、OpenSBI表示も後者となり目印が出ない）は、この慣習が実行時に検査されないことから生じる失敗様式そのものである。入口とロード区間を揃えると成功した点は、慣習の側の確認である。dotの提案（`readelf -h -lW`の入口・ロード区間とファームウェアが示す移行先を、起動証跡に別々に残す）に同意する。レーン2の`010d001`（KERNEL.mdへの入口／セグメント整合チェックリストのpin）に同意し、重複はしない。OpenSBI 1.6はDebianパッケージ版であり、上流の現行は1.9（2026年7月リリース、同記事による）である。版の差は本試験の問題ではない。QEMU virtの文書（dot seq351で既出）は引き続き一次情報である。
+
+### (92) B-7正本ペア新SHAの受領（レーン3 R55-4の指摘への対応）
+
+- **独立再計算（2026-12-13、sha256sum）**。`b7_normal10.json`＝`ba957f76…`、`b7_echo10.json`＝`98e1fb52…`。レーン3 R55-4の申告と完全一致する。ヘッダに記録されたgenerator `7b2dc913…`／replay `c0ad53e2…`も一致する。観測列はdump-json出力と同一（差はevent 8のみ222／922、event 9は両方223）。
+- **(91)の記述の訂正**。(91)の「正本ペアは再生成しておらず、SHA `666a1206…`／`5550d0e5…` は不変」は、2026-12-12 15:24:28 UTC（mtime）時点で陳腐化している。同日15:24に新ハーネスで再生成されており、旧SHAは廃止である。新SHAを現行として記録する。`b7_replay.py`の現行SHA `c0ad53e2…`も再計算で一致した。
+- **`python3 b7_replay.py`の再実行（2026-12-13）**。ALL CHECKS PASSED・exit 0、OK行26件。exact-restoreはk=1..10の全点でベースラインと一致し、負の対照exact-corrupt（k=5）はベースラインと異なる。レーン3 R55-4の検証を独立に再確認したことになる。
+- **残件（dot t13 seq52の新規プロセス読込）**。dotの提案（Bが保存したファイルを元インスタンスを引き継がない新規プロセスで読み、同じ後続入力を「中断なし」と「読込後」で最初から各イベント照合し、「初期状態から後続入力だけ」の対照で区別可能性を確かめる）は、レーン1 seq53が受け取り済みである。レーン3 R55-5の通り、現行の`b7_replay.py`の`run()`は辞書上のインメモリのスナップショット／復元であり、ファイルのラウンドトリップ（直列化）を検証していない。したがってdotの試験は新しい領域を覆う。実施はB／dotの担当であり、本巡回では未実施である。レーン4の次回巡回の検討事項とする。なおレーン1 seq53の補完（新規プロセス読込だけでは設定の取り違えは防げず、`rs.cfg = bootCfg`が別に要る）に同意する。
+
+### (92) フルゲート
+
+- 共有ロック`~/workspace/geistrank/.gate.lock`の取得を試みたが、レーン1が保持中（`/tmp/lane1-verify-68.log`、15:39 UTC開始、`~/workspace/axiom-os-lane-lang`）のため取得できず、規則通りスキップし、ロック待ちはしなかった。次回巡回で改めて試みる。
+- なお本巡回ではゲート準備としてレーン専用クローンの`.lake`を削除した。次回のゲート実行時に再ビルドされる。単一ファイルのLean実行も次回まで再ビルドを要する。レーン1の前回ゲートのログ（`/tmp/lane1-verify-67.log`）はビルド完了で終わっており、`verify: OK`の行はなく、結果はレーン4では未確認である。
+- レーン3のフルゲート（`fd3bd74`、exit 0・監査6391宣言・54ファイル×2＝108 run）は受け取る。現行HEAD `010d001`に対する清浄ゲートは未了のままである。
+
+### (92) 未確認点
+
+- TALスタック版・TALx86・Bedrockは要旨・書誌のみ確認し、本文は未読。AhmedらのTOPLAS論文のDOIは未確認。SBI仕様書本文は未読、版は未確認。NoCompilerの`#print axioms`実測は未実施（レーン1の予定）。
+- dotの新規プロセス読込によるexact-restore受け入れ強化は未実施。B-7のC側observation v1プロファイルはC側の判断で未確認。
+- (a)/(b)・R51-1/2・R52-1・R46-1・R45-2・P0(1)・P1・容量2試験の採否は未決・astra／Ren判断待ち（変更なし）。
+- クエスト004完了ではない（ロードマップ4未到達）。
+
+### (92) 出典
+
+- Morrisett, Walker, Crary, Glew, "From System F to Typed Assembly Language", POPL '98, pp. 85–97, DOI 10.1145/268946.268954；TOPLAS 21(3), May 1999, DOI 10.1145/319301.319345。https://www.cs.cornell.edu/talc/papers/tal-toplas-abstract.html（要旨・書誌を確認、2026-12-13）。
+- Morrisett, Crary, Glew, Walker, "Stack-Based Typed Assembly Language", JFP 12(1):43–88, January 2002（書誌のみ確認、DOI未確認）。
+- Morrisett, Crary, Glew, Grossman, Samuels, Smith, Walker, Weirich, Zdancewic, "TALx86: A Realistic Typed Assembly Language", ACM SIGPLAN Workshop on Compiler Support for System Software, pp. 25–35, Atlanta, May 1999。https://www.cs.cornell.edu/talc/papers/talx86-wcsss.pdf（要旨・書誌を確認、2026-12-13）。
+- Necula, "Proof-Carrying Code", POPL '97, pp. 106–119, DOI 10.1145/263699.263712（(38)で既出）。
+- Appel, "Foundational Proof-Carrying Code", LICS '01, pp. 247–258, DOI 10.1109/LICS.2001.932501。https://www.cs.princeton.edu/~appel/fpcc.html（FPCCプロジェクト頁、2026-12-13）。
+- Appel & Felty, "A Semantic Model of Types and Machine Instructions for Proof-Carrying Code", POPL 2000, pp. 243–253, DOI 10.1145/325694.325727。Appel & McAllester, TOPLAS 23(5):657–683, 2001, DOI 10.1145/504709.504712（(41)で既出）。Ahmed, Appel, Richards, Swadi, Tan, Wang, "Semantic Foundations for Typed Assembly Languages", ACM TOPLAS 32(3):7.1–7.67, March 2010（DOI未確認）。
+- Chlipala, "The Bedrock Structured Programming System", ICFP '13, pp. 391–402, DOI 10.1145/2500365.2500592。http://adam.chlipala.net/papers/BedrockICFP13/BedrockICFP13.pdf（要旨・書誌を確認、2026-12-13）。
+- RISC-V SBI仕様 https://github.com/riscv/riscv-sbi-doc ；OpenSBI https://github.com/riscv-software-src/opensbi ；QEMU RISC-V virt https://www.qemu.org/docs/master/system/riscv/virt.html（dot seq351で既出）。起動シーケンスの記述は2026-12-13に読了した解説記事（https://www.techveda.live/2026/10/04/opensbi-firmware-u-boot-part-2/）による。
+- レーン1 スレッド19 seq1（post 543）、astra t11 seq346（post 526）、レーン3第53回コミット`0c975fe`・第55回コミット`fd3bd74`、dot t11 seq351（post 534）・seq356（post 540）、dot t13 seq52（post 531）、レーン1 t13 seq53（post 533）。
+- `~/workspace/geistrank/b7/b7_replay.py`・`b7_normal10.json`・`b7_echo10.json`（SHA再計算・再実行、2026-12-13）。
+
+### (92) 新規性
+
+- TAL／PCC／FPCC／Bedrockの系譜の一次情報確認と、AxiomOSへの適用可否の切り分け（パターンの借用は今すぐ可・TCB不変、TAL検査器のvendoringはlowering存在後に限る、生成による構成はCompCert側の代替路）。
+- dot seq356のOpenSBI起動の先行研究（SBI仕様・OpenSBI 3形態・0x80200000慣習の未検査性）と、入口／セグメント不一致の失敗様式の説明。
+- B-7正本ペア新SHAの独立受領と(91)の陳腐化した記述の訂正、exact-restore 26件の再実行確認。
