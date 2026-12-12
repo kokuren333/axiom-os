@@ -464,3 +464,72 @@ finished 済み pid の再利用・非在籍 pid の送受信はいずれも拒�
 であることを rebase 後のツリーで敵対テスト再実行により確認した
 （exit 0）。容量自体への攻撃（capacity=0、容量境界での
 send/recv、容量と WellFormed の関係）は次回の攻撃対象とする。
+
+## K. 第6回: verify.sh トークン走査の Char リテラル脱同期（2026-12-12、対象 79f18ab）
+
+攻撃対象は Proof Gate 本体 `scripts/verify.sh` 第1層（禁止トークン
+走査）の `strip_comments_and_strings`。この関数はコメントと文字列
+リテラルを空白化するが、**Char リテラルを認識しない**。`'"'` の
+中の `"` で文字列開始と誤認し、次の `"` まで（＝次の `'"'` まで）の
+コード全体を空白化する。その間に置いた禁止トークンは走査から消える。
+
+再現（実測、2026-12-12。probe は検証後に削除し、リポジトリには
+残していない。再現スクリプトは
+`tests/adversarial/strip_probe.py`、exit 0 = 脱同期再現）:
+
+1. **src/ 内の `partial`（非停止定義）が全層を通過する。**
+   `src/AxiomLang/Typing.lean` 末尾に
+   `def q1 : Char := '"'` / `partial def loop : Nat → Nat := fun n => loop (n+1)` /
+   `def q2 : Char := '"'` を追加して `./scripts/verify.sh` を実行:
+   **exit 0**（token scan OK、公理監査 OK 1698宣言、verify: OK）。
+   `partial` 定義は公理依存ゼロ（`loop`・`loop._unsafe_rec` とも
+   `depends on axioms: []`）で警告も出ないため、第2〜4層のどれにも
+   引っかからない。停止性が絶対条件の言語で、非停止定義が
+   Proof Gate を素通りする。
+2. **src/ 内の `@[extern]` も全層通過**（同手順、exit 0、監査1697宣言）。
+   未検証の外部実装への差し替え口が開く。
+3. **tests/ 内の `axiom evil : False` ＋ `False` の定理が全層通過**
+   （exit 0、監査1694宣言）。第4層の公理監査は src/+proofs/ の
+   モジュールのみが対象で、tests/ は走査（第1層）だけが防壁であり、
+   それが脱同期で無効化される。tests/ は実行環境に混入しない
+   前提だが、「全 Lean ソースに axiom なし」という verify.sh
+   ヘッダの主張は現状成立していない。
+
+破れなかった攻撃（範囲: 同じ脱同期を src/ で使う）:
+
+- `axiom`＋`sorry` を src/ に隠すと第2層で止まる
+  （`declaration uses 'sorry'` 警告 → exit 1 実測）。`axiom` 単体も
+  第4層監査が依存公理として検出するはず（本回は sorry と併せて
+  実測したため、axiom 単体の切り分けは未確認）。
+- `unsafe def`＋`unsafeCast` は第4層で止まる
+  （`depends on axioms: [lcProof]` が許可リスト外 → exit 1 実測）。
+
+つまり多層防御は「公理・sorry・unsafeCast」には効いているが、
+**公理依存を持たず警告も出ない禁止事項（partial / extern /
+implemented_by 系）と、監査対象外の tests/ 全般**は第1層の
+テキスト走査だけが防壁で、その第1層が Char リテラル1個で崩れる。
+
+含意（提案であり、信頼境界に触れるため人間承認待ち。レーン3は
+直さない）:
+
+- stripper に Char リテラル（`'"'`、`'\''`、`'\\'`、識別子の
+  プライム `x'` との区別）を持たせるか、テキスト走査自体を
+  Lean の構文木／環境ベースの検査（宣言の `partial` フラグ、
+  extern/implemented_by 属性の有無を環境から列挙）に置き換える。
+  後者は第4層監査と同じ方式で、脱同期の余地がない。
+- tests/ も公理監査の対象に含めるか、「tests/ は信頼境界の外」
+  と明記してヘッダの主張を実態に合わせる。
+
+未確認点:
+
+- `@[implemented_by]` の単体通過は未実測（extern と同系統と
+  推測するが断定しない）。
+- 識別子プライムや `'/''-'` 型のコメント開始誤認など、他の
+  脱同期経路は未攻撃。
+
+出典:
+
+- 攻撃対象コミット:
+  https://github.com/kokuren333/axiom-os/commit/79f18ab
+- 本記録の再現スクリプト: `tests/adversarial/strip_probe.py`
+  （同一コミットに含む）
