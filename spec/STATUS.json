@@ -531,6 +531,15 @@
       "axioms": [
         "propext"
       ]
+    },
+    {
+      "claim": "why a restore was rejected (proofs/AxiomProofs/RestoreReason.lean, lane 5; thread 11 seq 107 open item; proposal, not wired to any entry): restoreReject / restoreRejectBoot / restoreRejectFrom try the conditions of checkRestore / checkRestoreBoot / checkRestoreFrom in a fixed order and return the first failed one as a RestoreReject, with the pid or channel where one exists; the reason is none exactly when the existing check is true (restoreReject_eq_none_iff, restoreRejectBoot_eq_none_iff, restoreRejectFrom_eq_none_iff), so the accepted states do not change; any reported reason really holds of the state (restoreReject_genuine, restoreRejectBoot_genuine, restoreRejectFrom_genuine); lane 2's entry check is checkRestoreBoot by rfl (restoreCheck_eq_checkRestoreBoot, closing the KERNEL.md item 27 duplication note), and the entry restoreState returns none exactly when a reason exists (restoreState_eq_none_iff). Not decided: numeric codes and the host output format (diagnostics design, thread 11 seq 56 / seq 59)",
+      "theorem": "AxiomVM.Kernel.RestoreReason.RestoreReject / restoreReject / restoreRejectBoot / restoreRejectFrom / restoreReject_eq_none_iff / restoreRejectBoot_eq_none_iff / restoreRejectFrom_eq_none_iff / Genuine / restoreReject_genuine / restoreRejectBoot_genuine / restoreRejectFrom_genuine / restoreCheck_eq_checkRestoreBoot / restoreCheck_iff_reason_none / restoreState_eq_none_iff",
+      "axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+      ]
     }
   ],
   "unverified": [

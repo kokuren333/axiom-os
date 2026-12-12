@@ -424,6 +424,9 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
     証明側定理の再利用もしていない。二重実装の解消（定義を
     src へ移すか、等価性を proofs 側で1行証明するか）はレーン5への
     提案として残す。
+    （追記: レーン5が `restoreCheck_eq_checkRestoreBoot`（`rfl`）を
+    `proofs/AxiomProofs/RestoreReason.lean` で証明し、等価性は閉じた。
+    定義の二重化そのものは残っている。）
 
 finished / trapped 履歴の増大は、プロセス総数保存
 （`tick_count_preserved`）と spawn 資源上限（21）により
