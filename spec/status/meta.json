@@ -1,0 +1,4 @@
+{
+  "milestone": "M1-third-slice",
+  "lean_toolchain": "leanprover/lean4:v4.36.0"
+}

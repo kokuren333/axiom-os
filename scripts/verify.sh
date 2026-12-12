@@ -21,6 +21,14 @@
 #      @[implemented_by] declarations directly, so it does not rely
 #      on the text scan alone.
 #
+# Scheduling (parallel tests, success-only cache keyed on transitive
+# import closure + toolchain/lakefile/this script) lives in
+# scripts/verify_driver.py and changes how checks run, never what is
+# checked.  VERIFY_NO_CACHE=1 disables the cache (CI/release gate);
+# VERIFY_JOBS sets parallelism; VERIFY_TIMING=1 prints per-job times.
+# Generated files (aggregator import lists, spec/STATUS.json) are
+# freshness-checked here so hand edits and stale generation fail.
+#
 # Lane 3 reproduced bypasses of previous versions of this script
 # (sorry/axiom slipped through, exit 0; later a Char literal '"'
 # made the token scanner blank following code, letting partial/
@@ -274,107 +282,22 @@ def axiomOsAuditDecl (env : Lean.Environment) (name : Lean.Name)
 LEANEOF
 )"
 
+# --- 1b. Generated-file freshness (aggregators, STATUS.json) ---
+python3 scripts/gen_aggregators.py --check || fail "aggregator freshness check"
+python3 scripts/gen_status.py --check || fail "STATUS.json freshness check"
+
 # --- 2. Build (warnings are failures) ---
 run_checked "lake build" lake build AxiomLang AxiomProofs AxiomVM
 
-# --- 3. Every test file under tests/ ---
-# Each test file runs as-is, then again with an environment audit
-# appended that checks every declaration the file itself defines
-# (no defining module) -- an `axiom False` or partial/extern def
-# hiding in tests/ must fail here even if the text scan missed it
-# (Lane 3, spec/ANTITHESIS.md section K).
+# --- 3+4. Tests and axiom audit (parallel, cached; see driver) ---
+# Every test file still runs plain and with the environment audit;
+# the axiom audit still enumerates every declaration in our modules
+# and fails on unimported src/proofs files.  The driver preserves
+# those checks exactly and only parallelizes / caches successes.
+export ALLOWED_AXIOMS AUDIT_SNIPPET
 LEAN_PATH="$(lake env printenv LEAN_PATH)"
 export LEAN_PATH
-found_test=0
-while IFS= read -r test_file; do
-  found_test=1
-  run_checked "lean $test_file" lean "$test_file"
-  test_audit_file="$(mktemp --suffix=.lean)"
-  {
-    printf 'import Lean\nimport Lean.Compiler.ExternAttr\nimport Lean.Compiler.ImplementedByAttr\n'
-    cat "$test_file"
-    printf '\n%s\n' "$AUDIT_SNIPPET"
-    cat <<'LEANEOF'
-#eval show Lean.MetaM Unit from do
-  let env ← Lean.getEnv
-  for (name, ci) in env.constants.toList do
-    if (env.getModuleIdxFor? name).isNone then
-      axiomOsAuditDecl env name ci
-LEANEOF
-  } > "$test_audit_file"
-  run_checked "environment audit of $test_file" lean "$test_audit_file"
-  rm -f "$test_audit_file"
-done < <(find tests -name '*.lean' | sort)
-[ "$found_test" = 1 ] || fail "no test files found under tests/"
-
-# --- 4. Axiom audit of every declaration in our modules ---
-# Enumerate the Lean environment itself (not source text), so private,
-# attribute-prefixed, instance/abbrev and macro-generated declarations
-# are audited too -- a text regex over theorem/lemma/def lines missed
-# those.  Only declarations whose defining module is AxiomLang,
-# AxiomProofs or AxiomVM are audited.
-audit_file="$(mktemp --suffix=.lean)"
-trap 'rm -f "$audit_file"' EXIT
-{
-  cat <<'LEANEOF'
-import AxiomLang
-import AxiomProofs
-import AxiomVM
-import Lean
-import Lean.Compiler.ExternAttr
-import Lean.Compiler.ImplementedByAttr
-LEANEOF
-  printf '%s\n' "$AUDIT_SNIPPET"
-  cat <<'LEANEOF'
-#eval show Lean.MetaM Unit from do
-  let env ← Lean.getEnv
-  let mut count := 0
-  for (name, ci) in env.constants.toList do
-    let some idx := env.getModuleIdxFor? name | continue
-    let mod := env.header.moduleNames[idx.toNat]!
-    if mod.getRoot == `AxiomLang || mod.getRoot == `AxiomProofs
-        || mod.getRoot == `AxiomVM then
-      axiomOsAuditDecl env name ci
-      count := count + 1
-  for mod in env.header.moduleNames do
-    if mod.getRoot == `AxiomLang || mod.getRoot == `AxiomProofs
-        || mod.getRoot == `AxiomVM then
-      IO.println s!"AUDIT_MODULE={mod}"
-  IO.println s!"AUDIT_COUNT={count}"
-LEANEOF
-} > "$audit_file"
-audit_out=""
-if ! audit_out="$(lean "$audit_file" 2>&1)"; then
-  echo "$audit_out"
-  fail "axiom audit file failed to elaborate"
-fi
-echo "$audit_out"
-if grep -qiE '(^|[^a-z])warning:' <<<"$audit_out"; then
-  fail "axiom audit produced a warning"
-fi
-if ! check_axiom_lines "$audit_out"; then
-  fail "axiom audit: axiom outside allowlist [$ALLOWED_AXIOMS]"
-fi
-if grep -q '^FORBIDDEN_DECL ' <<<"$audit_out"; then
-  fail "axiom audit: forbidden declaration(s) in environment audit (see FORBIDDEN_DECL lines above)"
-fi
-audited_count="$(grep -cE "depends on axioms:" <<<"$audit_out" || true)"
-reported_count="$(grep -oE 'AUDIT_COUNT=[0-9]+' <<<"$audit_out" | tail -1 | cut -d= -f2)"
-[ -n "$reported_count" ] && [ "$reported_count" -gt 0 ] \
-  || fail "axiom audit found no declarations"
-[ "$audited_count" = "$reported_count" ] \
-  || fail "axiom audit covered $audited_count of $reported_count declarations"
-# Every .lean file under src/ and proofs/ must be an imported module,
-# otherwise it is an unaudited time bomb that activates when someone
-# adds one import line (Lane 3, spec/ANTITHESIS.md F).
-missing_modules=""
-while IFS= read -r lean_file; do
-  module_name="$(echo "$lean_file" | sed -E 's#^(src|proofs)/##; s#\.lean$##; s#/#.#g')"
-  grep -qx "AUDIT_MODULE=$module_name" <<<"$audit_out" \
-    || missing_modules="$missing_modules $lean_file($module_name)"
-done < <(find src proofs -name '*.lean' | sort)
-[ -z "$missing_modules" ] \
-  || fail "unimported/unaudited Lean files:$missing_modules"
-echo "axiom audit: OK ($audited_count declarations, allowlist: $ALLOWED_AXIOMS; all src/+proofs/ modules imported and audited)"
+python3 scripts/verify_driver.py tests || fail "test stage"
+python3 scripts/verify_driver.py audit || fail "axiom audit stage"
 
 echo "verify: OK"

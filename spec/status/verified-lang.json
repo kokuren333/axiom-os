@@ -1,0 +1,188 @@
+[
+  {
+    "_order": 0,
+    "claim": "type-safety (denotational, by intrinsic typing)",
+    "theorem": "AxiomLang.eval_type_safe",
+    "axioms": []
+  },
+  {
+    "_order": 1,
+    "claim": "determinism of evaluation",
+    "theorem": "AxiomLang.eval_deterministic",
+    "axioms": []
+  },
+  {
+    "_order": 2,
+    "claim": "bounded loop zero/successor unfolding",
+    "theorem": "AxiomLang.iterate_zero / iterate_succ / repeat_zero",
+    "axioms": []
+  },
+  {
+    "_order": 3,
+    "claim": "termination of evaluation (total structural recursion, kernel/termination-checker accepted)",
+    "theorem": "definition AxiomLang.Expr.eval",
+    "axioms": []
+  },
+  {
+    "_order": 4,
+    "claim": "checker fidelity: erasing an accepted typed expression reproduces the submitted raw program",
+    "theorem": "AxiomLang.infer_erase",
+    "axioms": [
+      "propext",
+      "Quot.sound"
+    ]
+  },
+  {
+    "_order": 5,
+    "claim": "checker termination (total structural recursion on Raw)",
+    "theorem": "definition AxiomLang.infer",
+    "axioms": []
+  },
+  {
+    "_order": 6,
+    "claim": "checker soundness w.r.t. declarative typing relation HasType (independent spec, list-index variables)",
+    "theorem": "AxiomLang.infer_hasType",
+    "axioms": [
+      "propext",
+      "Quot.sound"
+    ]
+  },
+  {
+    "_order": 7,
+    "claim": "checker completeness: every declaratively well-typed Raw is accepted at exactly that type",
+    "theorem": "AxiomLang.hasType_infer",
+    "axioms": [
+      "propext",
+      "Quot.sound"
+    ]
+  },
+  {
+    "_order": 8,
+    "claim": "rejection iff no declarative type (no false negatives)",
+    "theorem": "AxiomLang.infer_none_iff",
+    "axioms": [
+      "propext",
+      "Quot.sound"
+    ]
+  },
+  {
+    "_order": 12,
+    "claim": "type uniqueness for declarative typing relation (one Raw, at most one type per context)",
+    "theorem": "AxiomLang.hasType_unique",
+    "axioms": [
+      "propext",
+      "Quot.sound"
+    ]
+  },
+  {
+    "_order": 13,
+    "claim": "closed-program entry gate: checkClosed fixes empty context + expected type; acceptance iff declarative typing at that type (soundness, fidelity, completeness, exact rejection)",
+    "theorem": "AxiomLang.checkClosed_hasType / checkClosed_erase / hasType_checkClosed / checkClosed_none_iff",
+    "axioms": [
+      "propext",
+      "Quot.sound"
+    ]
+  },
+  {
+    "_order": 15,
+    "claim": "loop algebra: iterate (m+n) splits into m then n iterations; step commutes with its iteration; repeat with literal m+n count equals two consecutive repeats",
+    "theorem": "AxiomLang.iterate_add / iterate_succ_right / repeat_add",
+    "axioms": [
+      "propext",
+      "Quot.sound"
+    ]
+  },
+  {
+    "_order": 16,
+    "claim": "execution entry point runClosed: value produced iff closed declarative typing at expected type; produced value is eval of accepted program which erases to submitted Raw; rejection exact (no rejected program evaluated)",
+    "theorem": "AxiomLang.runClosed_some / hasType_runClosed / runClosed_none_iff",
+    "axioms": [
+      "propext",
+      "Quot.sound"
+    ]
+  },
+  {
+    "_order": 18,
+    "claim": "size-bounded gate checkClosedBounded: acceptance iff closed declarative typing at expected type and Raw.size <= gate-fixed maxSize; rejection iff oversize or no such typing; Raw.size positive. Size bounds submission only, not evaluation cost (huge repeat literal still possible)",
+    "theorem": "AxiomLang.checkClosedBounded_some / hasType_checkClosedBounded / checkClosedBounded_none_iff / Raw.size_pos",
+    "axioms": [
+      "propext",
+      "Quot.sound"
+    ]
+  },
+  {
+    "_order": 20,
+    "claim": "bounded execution entry runClosedBounded: value produced iff closed declarative typing at expected type and Raw.size <= maxSize; rejection exact (oversize or no such typing); closes runClosed size-bound bypass. Size still does not bound evaluation cost",
+    "theorem": "AxiomLang.runClosedBounded_some / hasType_runClosedBounded / runClosedBounded_none_iff",
+    "axioms": [
+      "propext",
+      "Quot.sound"
+    ]
+  },
+  {
+    "_order": 21,
+    "claim": "literal-aware weighted gate checkClosedWeighted/runClosedWeighted: Raw.weight charges nat literals by value, int literals by absolute value, var indices by value, lambda annotations by Ty.size; acceptance iff closed declarative typing at tau and weight <= gate-fixed maxWeight, rejection exact; size <= weight and maxNatLit (largest written nat literal, incl. written repeat counts) <= weight, so acceptance bounds node count and every written nat literal. Weight is not an evaluation-cost budget: computed counts (nested repeat) are not bounded by it",
+    "theorem": "AxiomLang.Raw.size_le_weight / Raw.maxNatLit_le_weight / Raw.lam_tySize_le_weight / checkClosedWeighted_some / hasType_checkClosedWeighted / checkClosedWeighted_none_iff / runClosedWeighted_some / hasType_runClosedWeighted / runClosedWeighted_none_iff",
+    "axioms": [
+      "propext",
+      "Quot.sound"
+    ]
+  },
+  {
+    "_order": 24,
+    "claim": "fuel-bounded evaluation evalFuel/runClosedFuel: every node and every repeat iteration consumes fuel (closures are first-class values, so function application is fuel-accounted); soundness (any successful run at any fuel yields a Value.Rel-related value, at int type exactly the runClosedWeighted result) and completeness (some fuel bound, and every larger bound, runs any accepted program to a related value), so computed repeat counts beyond the gate-fixed fuel are refused (loopFuel_none_of_lt: fuel < count implies refusal) while fuel never changes the answer. Fuel is a depth-like bound only (siblings each receive fuel-1; total evaluated nodes can exponentially exceed fuel for balanced trees; repeat counts are sequentially decremented): arbitrary-precision Int/Nat value size, memory and wall-clock are not bounded, and connecting fuel to the VM budget is not done",
+    "theorem": "AxiomLang.evalFuel_adequate_sound / evalFuel_sound / evalFuel_exists_fuel / loopFuel_none_of_lt / runClosedFuel_some / runClosedFuel_int_some / hasType_runClosedFuel_exists / runClosedFuel_none_iff",
+    "axioms": [
+      "propext",
+      "Quot.sound"
+    ]
+  },
+  {
+    "_order": 25,
+    "claim": "fuel monotonicity for every environment (related or not): evalFuel/loopFuel success at fuel n implies same value at every m>=n, and runClosedFuel likewise; output-capped entry runClosedFuelCapped produces v iff uncapped entry produces v and v's base magnitude (nat value / int natAbs / bool 0; closures uncapped) is within gate-fixed cap, int case exact vs runClosedWeighted. Cap bounds returned value only, NOT intermediate magnitudes (repeated squaring still doubly exponential in fuel steps); untaken-branch independence: literal-condition ite at fuel n+2 equals taken branch at n+1 whatever the untaken branch (source depth fuel only, not VM instruction fuel)",
+    "theorem": "AxiomLang.evalFuel_mono / loopFuel_mono / runClosedFuel_mono / runClosedFuelCapped_some_iff / runClosedFuelCapped_int_some / evalFuel_ite_true / evalFuel_ite_false / evalFuel_ite_true_untaken_irrelevant / evalFuel_ite_false_untaken_irrelevant",
+    "axioms": [
+      "propext",
+      "Quot.sound"
+    ]
+  },
+  {
+    "_order": 30,
+    "claim": "total-step budget evaluation evalSteps/runClosedSteps: one remaining budget threaded through the whole evaluation (every node 1 unit, siblings and closure bodies sequential against what is left, every repeat iteration 1 unit plus body cost; remaining returned as subtype r<=budget so budget never grows and consumed budget bounds total nodes evaluated, closing the evalFuel depth-only gap of ANTITHESIS section I); soundness transfer to evalFuel at same budget/value hence Value.Rel to denotational result and int-exact vs runClosedWeighted; budget monotonicity with exact remaining offset; completeness (every fuel success is a step success at some budget, every accepted program runs at some and every larger budget); refusal exactly gate rejection or budget exhaustion; runClosedStepsCapped composes the step budget with an output magnitude cap in one gate entry (success iff uncapped step success and returned base magnitude within cap, int-exact; cap bounds returned value only). A step is one source node, not a VM instruction/wall-clock/memory bound; intermediate integer magnitude still unbounded and connecting this budget to the VM instruction fuel is not done",
+    "theorem": "AxiomLang.evalSteps_to_evalFuel / loopSteps_to_loopFuel / evalSteps_sound / evalSteps_mono_offset / loopSteps_mono_offset / evalFuel_to_evalSteps / loopFuel_to_loopSteps / evalSteps_exists_budget / runClosedSteps_some / runClosedSteps_int_some / hasType_runClosedSteps_exists / runClosedSteps_none_iff / runClosedStepsCapped_some_iff / runClosedStepsCapped_int_some",
+    "axioms": [
+      "propext",
+      "Quot.sound"
+    ]
+  },
+  {
+    "_order": 31,
+    "claim": "intermediate magnitude cap evalBounded/runClosedStepsBounded: total-step budget threading plus magnitude check at every value-production point (literals, variable lookup, arithmetic results, loop accumulator at entry and after each iteration), so repeated squaring is refused at the first over-cap intermediate instead of only at the returned value (ANTITHESIS section L); soundness transfer to evalSteps at same budget/value/remaining hence denotational exactness at int; produced magnitude within cap; cap monotonicity; budget monotonicity with exact remaining-budget offset at fixed cap, hence runClosedStepsBounded monotone in both gate parameters (budget and cap); completeness in cap (every evalSteps success succeeds under some cap, and every accepted program runs under some budget+cap); refusal exactly gate rejection or bounded-run refusal. Arithmetic is pre-checked (checkedAdd/checkedSub by operand signs and magnitudes, checkedMul by division: each result formed only when its magnitude is already known within cap, equivalence to post-check proved for all three), so a refused sum, difference or product is never materialised; closures carry no magnitude (captured values checked on lookup/production); source-level bound only, not VM memory/wall-clock, not yet connected to VM instruction fuel",
+    "theorem": "AxiomLang.checkedAdd_eq_checkMagnitude / checkedSub_eq_checkMagnitude / checkedMul_eq_checkMagnitude / evalBounded_to_evalSteps / loopBounded_to_loopSteps / evalBounded_cap_mono / loopBounded_cap_mono / evalBounded_magnitude_le / loopBounded_magnitude_le / evalSteps_to_evalBounded / loopSteps_to_loopBounded / runClosedStepsBounded_some / runClosedStepsBounded_int_some / runClosedStepsBounded_none_iff / hasType_runClosedStepsBounded_exists / evalBounded_mono_offset / loopBounded_mono_offset / runClosedStepsBounded_mono",
+    "axioms": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ]
+  },
+  {
+    "_order": 34,
+    "claim": "checker complexity budget (first slice of owner-approved complexity-budget requirement): inferCounted is infer with a step counter threaded through the identical traversal (1 per Raw node, 1 per context cell scanned by variable lookup, tau.size+sigma.size per expect type-equality check); it returns exactly what infer returns, and its cost is at most 20 * r.size * checkerCostFactor Gamma r where the factor is Gamma.length + ctxWeight Gamma + r.weight + r.size + 2; closed submissions (empty context) cost at most 20 * size * (weight + size + 2), i.e. O(size*weight) and O(weight^2) since size <= weight. Step-count model of the checker's own traversal only: not a wall-clock/heap bound, not a lower bound, no optimality claim; bounds for VM execution, scheduler, IPC, encode/decode and the rest of Proof Gate are not yet set/proved/measured",
+    "theorem": "AxiomLang.inferCounted_fst / AxiomLang.inferCounted_cost_le / AxiomLang.inferCounted_cost_le_closed",
+    "axioms": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ]
+  },
+  {
+    "_order": 52,
+    "claim": "deep magnitude for closures: Value.deepMagnitude recurses into captured environments (max base magnitude); checkDeepMagnitude succeeds iff deep magnitude within cap and implies shallow checkMagnitude success; a closure passing the deep check captures only values whose magnitude is within cap (lookupV_deepMagnitude_le / closure_captured_magnitude_le); shallow check passes at cap 0 a closure capturing 1 that the deep check refuses (counterexample); runClosedStepsBoundedDeep success iff runClosedStepsBounded success with same value plus deep bound on returned value, monotone in cap; deep-magnitude invariant of evalBounded/loopBounded (evalBounded_deepMagnitude_le / loopBounded_deepMagnitude_le): from an environment within cap every produced value is within cap deep, closures included, so no extra lam-node check is needed inside a bounded run and for closed programs runClosedStepsBoundedDeep equals runClosedStepsBounded exactly (runClosedStepsBoundedDeep_eq_runClosedStepsBounded); checkDeepMagnitude remains the gate for closures supplied from outside a run. Not a heap/environment-length/body-size bound",
+    "theorem": "AxiomLang.checkDeepMagnitude_eq_some_iff / closure_captured_magnitude_le / shallow_check_passes_capturing_closure / runClosedStepsBoundedDeep_eq_some_iff / runClosedStepsBoundedDeep_mono / evalBounded_deepMagnitude_le / loopBounded_deepMagnitude_le / runClosedStepsBounded_deepMagnitude_le / runClosedStepsBoundedDeep_eq_runClosedStepsBounded",
+    "axioms": [
+      "propext",
+      "Quot.sound",
+      "Classical.choice (runClosedStepsBoundedDeep_mono and the deep invariant theorems)"
+    ]
+  }
+]

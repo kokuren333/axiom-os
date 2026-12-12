@@ -41,3 +41,29 @@
 
 M1: 型安全性と停止性が機械検証された最小言語（Lean 4）。
 OS実装はその後。ロードマップは README.md 参照。
+
+## ファイル所有権と生成物（競合回避）
+
+直近120コミットの変更頻度実測で、競合源は `spec/STATUS.json`（52回）と
+集約ファイル（`proofs/AxiomProofs.lean` 16回等）だった。以下を守る。
+
+- レーン担当: レーン1 `src/AxiomLang/`・`proofs/AxiomProofs/` の言語証明、
+  レーン2 `src/AxiomVM/`・`kernel/`・`spec/VM.md`・`spec/KERNEL.md`、
+  レーン3 `tests/adversarial/`・`spec/ANTITHESIS.md`、
+  レーン4 `spec/RESEARCH.md`・知見ノート、
+  レーン5（duet）VM分岐・ループ、レーン6（dot）`tests/integration/`・境界。
+  他レーンの担当ファイルは編集しない。共有ファイルは最小限の追記のみ。
+- 生成物は手編集禁止:
+  - 集約ファイル `src/AxiomLang.lean`・`src/AxiomVM.lean`・
+    `proofs/AxiomProofs.lean` は `scripts/gen_aggregators.py` が生成する。
+    モジュール追加時は生成器を実行して両方コミットする。
+  - `spec/STATUS.json` は `scripts/gen_status.py` が `spec/status/` の
+    レーン別フラグメント（meta / verified-lang / verified-vm /
+    unverified / assumptions / verification）から生成する。
+    状態更新は自分のレーンのフラグメントを編集して生成器を実行する。
+  - どちらも `scripts/verify.sh` が鮮度を検査し、手編集・生成漏れは失敗する。
+- 検証: `./scripts/verify.sh` はテスト段を並列実行し、成功結果だけを
+  推移的import閉包＋toolchain/lakefile/verify.sh自体のハッシュ鍵で
+  キャッシュする（`.lake/verify-cache/`）。検査内容は従来と同一。
+  CI・リリース判定では `VERIFY_NO_CACHE=1` かつ clean な `.lake` で
+  全件実行すること。`VERIFY_JOBS` で並列度、`VERIFY_TIMING=1` で計測。

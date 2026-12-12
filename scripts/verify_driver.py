@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+"""Parallel + cached test/audit execution for scripts/verify.sh.
+
+This driver changes *how* checks are scheduled, never *what* is
+checked:
+
+- Every test file under tests/ still runs twice (plain, then with the
+  environment audit appended), every output still gets the warning /
+  axiom-allowlist / FORBIDDEN_DECL checks, and any failure fails the
+  gate.  Jobs run in parallel (VERIFY_JOBS, default min(nproc, 4))
+  and all failures are reported in deterministic sorted order.
+- Successful jobs may be cached under .lake/verify-cache/v1/.  A cache
+  key covers the job kind, the test file, the transitive in-repo
+  import closure (source and olean hashes), lean-toolchain,
+  lakefile.lean, lake-manifest.json, scripts/verify.sh and this
+  driver (audit snippet and allowlist live there / are passed in).
+  Failures are never cached; corrupt entries are misses; cached
+  output is replayed and re-checked, never trusted as a boolean.
+  VERIFY_NO_CACHE=1 disables the cache entirely (CI / release gate).
+- The axiom audit is cached as a whole under the same key discipline
+  over all src/+proofs/ modules; the module-completeness check
+  (every src/proofs .lean file imported and audited) runs every time.
+
+Token scan and `lake build` stay in verify.sh and are never cached.
+"""
+import concurrent.futures
+import hashlib
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+CACHE = ROOT / ".lake" / "verify-cache" / "v1"
+ALLOWED = set(os.environ.get(
+    "ALLOWED_AXIOMS", "propext Quot.sound Classical.choice").split())
+NO_CACHE = os.environ.get("VERIFY_NO_CACHE") == "1"
+TIMING = os.environ.get("VERIFY_TIMING") == "1"
+AUDIT_SNIPPET = os.environ.get("AUDIT_SNIPPET", "")
+
+MODULE_DIRS = {"AxiomLang": "src", "AxiomVM": "src", "AxiomProofs": "proofs"}
+
+
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def file_sha(path: pathlib.Path) -> str:
+    return sha(path.read_bytes()) if path.exists() else "MISSING"
+
+
+def module_file(module: str):
+    root = module.split(".")[0]
+    if root not in MODULE_DIRS:
+        return None
+    return ROOT / MODULE_DIRS[root] / (module.replace(".", "/") + ".lean")
+
+
+def olean_file(module: str):
+    return ROOT / ".lake/build/lib/lean" / (module.replace(".", "/") + ".olean")
+
+
+IMPORT_RE = re.compile(r"^import\s+([A-Za-z0-9_.«»-]+)", re.M)
+
+
+def import_closure(seed_files):
+    """Transitive in-repo import closure.  Returns (modules, ok).
+    ok=False means an import could not be resolved in-repo and is not
+    a Lean stdlib module; callers must then disable caching."""
+    modules, ok, stack = set(), True, list(seed_files)
+    seen_files = set()
+    while stack:
+        path = stack.pop()
+        if path in seen_files or not path.exists():
+            continue
+        seen_files.add(path)
+        for mod in IMPORT_RE.findall(path.read_text(encoding="utf-8")):
+            mod = mod.strip("«»")
+            if mod.split(".")[0] in MODULE_DIRS:
+                if mod not in modules:
+                    modules.add(mod)
+                    f = module_file(mod)
+                    if f is not None:
+                        stack.append(f)
+            elif mod == "Lean" or mod.startswith("Lean.") or mod in ("Init", "Std"):
+                pass  # stdlib: covered by toolchain hash
+            else:
+                ok = False
+    return modules, ok
+
+
+def global_key_parts():
+    parts = []
+    for rel in ("lean-toolchain", "lakefile.lean", "lake-manifest.json",
+                "scripts/verify.sh", "scripts/verify_driver.py"):
+        parts.append(f"{rel}={file_sha(ROOT / rel)}")
+    parts.append("allowed=" + " ".join(sorted(ALLOWED)))
+    parts.append("snippet=" + sha(AUDIT_SNIPPET.encode()))
+    try:
+        ver = subprocess.run(["lean", "--version"], capture_output=True,
+                             text=True, timeout=30).stdout.strip()
+    except Exception:
+        ver = "unknown"
+    parts.append("lean=" + ver)
+    # Binary identity, not just version string (research (32)): a
+    # swapped same-version lean/lake must not false-hit.
+    import shutil
+    for tool in ("lean", "lake"):
+        exe = shutil.which(tool)
+        parts.append(f"bin:{tool}={file_sha(pathlib.Path(exe)) if exe else 'MISSING'}")
+    parts.append("lean_path=" + os.environ.get("LEAN_PATH", ""))
+    return parts
+
+
+GLOBAL_PARTS = None
+
+
+def job_key(kind, seed_files, extra=""):
+    global GLOBAL_PARTS
+    if GLOBAL_PARTS is None:
+        GLOBAL_PARTS = global_key_parts()
+    modules, ok = import_closure(seed_files)
+    if not ok:
+        return None
+    parts = [kind, extra] + GLOBAL_PARTS
+    for f in sorted(seed_files):
+        parts.append(f"seed:{f.relative_to(ROOT)}={file_sha(f)}")
+    for mod in sorted(modules):
+        parts.append(f"mod:{mod}={file_sha(module_file(mod))}"
+                     f"/{file_sha(olean_file(mod))}")
+    # Tests using #eval may read arbitrary files; key them on every
+    # .lean file so any change re-runs them.
+    for f in seed_files:
+        if f.exists() and "#eval" in f.read_text(encoding="utf-8"):
+            for lean in sorted(ROOT.glob("src/**/*.lean")) + \
+                    sorted(ROOT.glob("proofs/**/*.lean")) + \
+                    sorted(ROOT.glob("tests/**/*.lean")):
+                parts.append(f"all:{lean.relative_to(ROOT)}={file_sha(lean)}")
+            break
+    return sha("\n".join(parts).encode())
+
+
+def cache_read(key):
+    if NO_CACHE or key is None:
+        return None
+    path = CACHE / key
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+def cache_write(key, output):
+    if NO_CACHE or key is None:
+        return
+    try:
+        CACHE.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=CACHE)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(output)
+        os.replace(tmp, CACHE / key)
+    except OSError:
+        pass  # cache is an optimization; never fail the gate on it
+
+
+WARNING_RE = re.compile(r"(^|[^a-z])warning:", re.I | re.M)
+AXIOM_RE = re.compile(r"depends on axioms: \[([^\]]*)\]")
+
+
+def check_output(desc, output):
+    """Same checks as verify.sh run_checked.  Returns error or None."""
+    if WARNING_RE.search(output):
+        return f"{desc} produced a warning (warnings are failures)"
+    for line in output.splitlines():
+        m = AXIOM_RE.search(line)
+        if m:
+            for ax in (a.strip() for a in m.group(1).split(",")):
+                if ax and ax not in ALLOWED:
+                    return f"{desc}: axiom '{ax}' not in allowlist"
+    if re.search(r"^FORBIDDEN_DECL ", output, re.M):
+        return f"{desc}: forbidden declaration(s) in environment audit"
+    return None
+
+
+def run_lean(args, env):
+    proc = subprocess.run(args, capture_output=True, text=True,
+                          cwd=ROOT, env=env)
+    return proc.returncode, proc.stdout + proc.stderr
+
+
+def jobs_count():
+    try:
+        return max(1, int(os.environ.get("VERIFY_JOBS", "")))
+    except ValueError:
+        return min(os.cpu_count() or 1, 4)
+
+
+def cmd_tests():
+    test_files = sorted(ROOT.glob("tests/**/*.lean"))
+    if not test_files:
+        print("FAIL: no test files found under tests/", file=sys.stderr)
+        return 1
+    env = dict(os.environ)
+    if "LEAN_PATH" not in env:
+        env["LEAN_PATH"] = subprocess.run(
+            ["lake", "env", "printenv", "LEAN_PATH"], capture_output=True,
+            text=True, cwd=ROOT).stdout.strip()
+
+    # Build job list: (sort_key, desc, kind, test_file)
+    jobs = []
+    for tf in test_files:
+        rel = tf.relative_to(ROOT).as_posix()
+        jobs.append((rel, 0, f"lean {rel}", "plain", tf))
+        jobs.append((rel, 1, f"environment audit of {rel}", "audit", tf))
+
+    def execute(job):
+        rel, _, desc, kind, tf = job
+        start = time.monotonic()
+        key = job_key(f"test-{kind}", [tf], rel)
+        cached = cache_read(key)
+        if cached is not None:
+            return job, 0, cached, True, time.monotonic() - start
+        if kind == "plain":
+            rc, out = run_lean(["lean", rel], env)
+        else:
+            with tempfile.NamedTemporaryFile(
+                    "w", suffix=".lean", delete=False) as f:
+                f.write("import Lean\nimport Lean.Compiler.ExternAttr\n"
+                        "import Lean.Compiler.ImplementedByAttr\n")
+                f.write(tf.read_text(encoding="utf-8"))
+                f.write("\n" + AUDIT_SNIPPET + "\n")
+                f.write("#eval show Lean.MetaM Unit from do\n"
+                        "  let env ← Lean.getEnv\n"
+                        "  for (name, ci) in env.constants.toList do\n"
+                        "    if (env.getModuleIdxFor? name).isNone then\n"
+                        "      axiomOsAuditDecl env name ci\n")
+                tmp = f.name
+            try:
+                rc, out = run_lean(["lean", tmp], env)
+            finally:
+                os.unlink(tmp)
+        if rc == 0 and check_output(desc, out) is None:
+            cache_write(key, out)
+        return job, rc, out, False, time.monotonic() - start
+
+    # Longest files first for scheduling; report in sorted order.
+    scheduled = sorted(jobs, key=lambda j: -j[4].stat().st_size)
+    results = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs_count()) as ex:
+        for fut in concurrent.futures.as_completed(
+                [ex.submit(execute, j) for j in scheduled]):
+            job, rc, out, hit, secs = fut.result()
+            results[(job[0], job[1])] = (job, rc, out, hit, secs)
+
+    failures, hits = [], 0
+    for key in sorted(results):
+        job, rc, out, hit, secs = results[key]
+        hits += hit
+        if out:
+            print(out, end="" if out.endswith("\n") else "\n")
+        if TIMING:
+            print(f"timing: {job[2]} {secs:.2f}s cache={'hit' if hit else 'run'}")
+        if rc != 0:
+            failures.append(f"{job[2]} exited non-zero")
+        err = check_output(job[2], out)
+        if err:
+            failures.append(err)
+    print(f"cache: tests {hits} hit / {len(jobs) - hits} run "
+          f"({len(test_files)} files x2, jobs={jobs_count()})")
+    for failure in failures:
+        print(f"FAIL: {failure}", file=sys.stderr)
+    return 1 if failures else 0
+
+
+def cmd_audit():
+    env = dict(os.environ)
+    if "LEAN_PATH" not in env:
+        env["LEAN_PATH"] = subprocess.run(
+            ["lake", "env", "printenv", "LEAN_PATH"], capture_output=True,
+            text=True, cwd=ROOT).stdout.strip()
+    src_files = sorted(ROOT.glob("src/**/*.lean")) + \
+        sorted(ROOT.glob("proofs/**/*.lean"))
+    key = job_key("axiom-audit", src_files, "all-modules")
+    out = cache_read(key)
+    hit = out is not None
+    if not hit:
+        with tempfile.NamedTemporaryFile(
+                "w", suffix=".lean", delete=False) as f:
+            f.write("import AxiomLang\nimport AxiomProofs\nimport AxiomVM\n"
+                    "import Lean\nimport Lean.Compiler.ExternAttr\n"
+                    "import Lean.Compiler.ImplementedByAttr\n")
+            f.write(AUDIT_SNIPPET + "\n")
+            f.write("#eval show Lean.MetaM Unit from do\n"
+                    "  let env ← Lean.getEnv\n"
+                    "  let mut count := 0\n"
+                    "  for (name, ci) in env.constants.toList do\n"
+                    "    let some idx := env.getModuleIdxFor? name | continue\n"
+                    "    let mod := env.header.moduleNames[idx.toNat]!\n"
+                    "    if mod.getRoot == `AxiomLang || mod.getRoot == `AxiomProofs\n"
+                    "        || mod.getRoot == `AxiomVM then\n"
+                    "      axiomOsAuditDecl env name ci\n"
+                    "      count := count + 1\n"
+                    "  for mod in env.header.moduleNames do\n"
+                    "    if mod.getRoot == `AxiomLang || mod.getRoot == `AxiomProofs\n"
+                    "        || mod.getRoot == `AxiomVM then\n"
+                    "      IO.println s!\"AUDIT_MODULE={mod}\"\n"
+                    "  IO.println s!\"AUDIT_COUNT={count}\"\n")
+            tmp = f.name
+        try:
+            rc, out = run_lean(["lean", tmp], env)
+        finally:
+            os.unlink(tmp)
+        if rc != 0:
+            print(out)
+            print("FAIL: axiom audit file failed to elaborate", file=sys.stderr)
+            return 1
+    print(out, end="" if out.endswith("\n") else "\n")
+    err = check_output("axiom audit", out)
+    if err:
+        print(f"FAIL: {err}", file=sys.stderr)
+        return 1
+    audited = len(AXIOM_RE.findall(out))
+    m = re.findall(r"AUDIT_COUNT=(\d+)", out)
+    reported = int(m[-1]) if m else 0
+    if reported <= 0 or audited != reported:
+        print(f"FAIL: axiom audit covered {audited} of {reported} declarations",
+              file=sys.stderr)
+        return 1
+    audited_modules = set(re.findall(r"^AUDIT_MODULE=(.+)$", out, re.M))
+    missing = []
+    for lean_file in src_files:
+        rel = lean_file.relative_to(ROOT).as_posix()
+        module = re.sub(r"^(src|proofs)/", "", rel)[:-len(".lean")].replace("/", ".")
+        if module not in audited_modules:
+            missing.append(f"{rel}({module})")
+    if missing:
+        print("FAIL: unimported/unaudited Lean files: " + " ".join(missing),
+              file=sys.stderr)
+        return 1
+    if not hit:
+        cache_write(key, out)
+    print(f"cache: axiom audit {'hit' if hit else 'run'}")
+    print(f"axiom audit: OK ({audited} declarations, allowlist: "
+          f"{' '.join(sorted(ALLOWED))}; all src/+proofs/ modules "
+          "imported and audited)")
+    return 0
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    if cmd == "tests":
+        sys.exit(cmd_tests())
+    elif cmd == "audit":
+        sys.exit(cmd_audit())
+    else:
+        print("usage: verify_driver.py tests|audit", file=sys.stderr)
+        sys.exit(2)
