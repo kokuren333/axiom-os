@@ -6263,3 +6263,148 @@ seq162（レーン3 R29-2）の残件 (b)「属性経路は未検討」を一次
 - 属性経路による再現試験は未実施。
 - 属性登録エントリを環境監査が拾うかどうかは未確認。
 - `macro`・`macro_rules` 経路は未検討。
+
+## (60) 再起動をまたぐ世代の安全条件 — duet R27-2（SafeRebuild）の先行研究 (2026-12-12, レーン4)
+
+duet seq165（post 302、コミット bac2076）が、研究 (52) の R27-2 に対して
+再構築の安全条件 `SafeRebuild` を定理化した。本節はその条件の各要素に
+対応する先行研究を一次情報で確認し、AxiomOS への適用可否と限界を記録する。
+duet の主張の静読は §1、先行研究は §2〜§6、まとめは §7。
+
+### 1. duet seq165 の静読（ローカルツリー、コミット bac2076）
+
+- `SafeRebuild t t'`（`proofs/AxiomProofs/GenRestart.lean`）：再構築した記録
+  `t'` では全鍵が非 live（`t'.cur p d = none`、保留要求を持ち越さない）かつ
+  全鍵で `t.next ≤ t'.next`（高水位を保つか予約で上げる）。
+- `restartG`（`cur` を消し `next` を保つ）と `reserveG k`（`next` を `k`
+  だけ上げる）はいずれも安全（`safe_restartG`、`safe_reserveG`）。
+- `commit_after_rebuild`：再起動前に作った要求は、再起動前の任意の操作、
+  安全な再構築、その後の任意の付与・失効の列の後でも確定しない。
+- `fresh_after_rebuild`：安全な再構築と付与の後の新規要求は、`sendWire`
+  が成功するときちょうど確定する（鍵を締め出さない）。
+- `tests/GenRestart.lean`：seq141 のスケッチをそのまま固定。世代5の要求を
+  作って失効させ、空の記録から再構築すると 5 回の付与・失効と付与で世代5が
+  再び有効になり旧要求が確定する（対照）。空の再構築は `SafeRebuild`
+  でないことも固定。`restartG` と `reserveG 1024` では同じ操作列でも拒否され、
+  新規要求は世代6で許可される。
+- 静読の限り、定義と定理の主張は seq165 の記述と一致する。`SafeRebuild`
+  の2条件がそれぞれ「保留要求を持ち越さない（fail closed）」と「高水位の
+  非減少」である点は、研究 (52) の救済策 (a)（揮発記録による全無効化）と
+  (c)（予約ブロック）の直接の定式化である。
+- 本巡回での Lean 実行は未実施（`verify.sh` の実行結果は投稿時に記録する）。
+  duet 自身の検証記録は `VERIFY_NO_CACHE=1 ./scripts/verify.sh` exit 0、
+  警告0、公理監査 6067 宣言（許可リストのみ）である。
+
+### 2. 世代番号は ABA 問題の版数である — Fraser 2004（EBR）
+
+一次情報：Keir Fraser, *Practical lock-freedom*, PhD thesis, University of
+Cambridge, 2004, Technical Report UCAM-CL-TR-579, DOI 10.48456/tr-579
+（https://www.cl.cam.ac.uk/techreports/UCAM-CL-TR-579.pdf、実在確認済み）。
+§5.2.3 で epoch-based reclamation（EBR）を扱う。
+
+- ABA 問題：ポインタが A→B→A と戻ると、CAS が「変わっていない」と誤認して
+  成功する。対策は版数付きポインタ（tagged pointer）で、再利用のたびに
+  版数を上げる。AxiomOS の世代番号は同じ構造である。要求の識別子に版数を付け、
+  失効→再付与で版数を上げることで、古い要求が新しい版と誤って一致しない。
+- EBR の不変条件：エポック `e` で回収対象になったものは、全スレッドが
+  `e+1` を過ぎてから解放する。つまり「誰も古いエポックを参照していない」
+  ことが回収の前提である。`SafeRebuild` の第1条件（再構築で `cur` を全消し）は、
+  この前提の再起動版である。再起動という全停止点では、読み手は存在しないので
+  合意は不要であり、全消しが十分になる。
+- 違い：EBR は並行スレッドの読み手を想定し、エポック進行には全スレッドの
+  合意を要する。AxiomOS の現行モデルには並行性がなく、再起動は全停止であるため、
+  合意の機構は要らない。duet の `SafeRebuild` が合意を要求しないのは、
+  モデルの単一スレッド性を前提にしているからであり、その前提は明記すべきである。
+  並行性を導入する場合は EBR の合意条件が再び要る。
+- 適用可。`next` の非減少は版数の単調性そのものであり、EBR の版数管理と同型である。
+
+### 3. 安定ストレージへの書き込み順序は WAL 規則である — ARIES 1992
+
+一次情報：C. Mohan, D. Haderle, B. Lindsay, H. Pirahesh, P. Schwarz,
+"ARIES: A Transaction Recovery Method Supporting Fine-Granularity Locking and
+Partial Rollbacks Using Write-Ahead Logging", *ACM Transactions on Database
+Systems* 17(1):94–162, 1992, DOI 10.1145/128765.128770（実在確認済み）。
+
+- WAL 規則：変更のログ記録が安定ストレージに届いてから、変更されたページが
+  以前の版を置き換えてよい。ログ記録が先、ページの置き換えが後である。
+- AxiomOS の未確認点 (52)(b)（`next` の書き込みと応答の順序）への適用：
+  応答（grant の確定）を返す前に `next` の高水位を安定ストレージへ書く、
+  という順序を守らなければ、クラッシュ後に `next` が巻き戻り、古い要求が
+  復活する。duet の `SafeRebuild` は「再構築された記録が条件を満たす」ことを
+  示すが、再構築される前の記録が条件を満たすこと（＝クラッシュ時点で `next`
+  が安定ストレージにあったこと）はモデルの外である。WAL 規則はその外側の
+  順序を書く形になる。
+- 適用可。(b) の設計は WAL 規則の形で書ける。未確認：具体的な書き込み手段
+  （fsync 相当の操作、チェックポイントとの関係）は未定である。
+
+### 4. 有限の世代番号は巻き戻る — RFC 1982（serial number arithmetic）
+
+一次情報：R. Elz, R. Bush, RFC 1982 "Serial Number Arithmetic", August 1996
+（Standards Track、実在確認済み）。
+
+- 有限ビットの番号は巻き戻る。比較は半空間（2^(n-1)）以内でのみ定義され、
+  ちょうど半分離れた2値は順序不定である。加算は 2^(n-1)-1 までの範囲でしか
+  許されない。
+- AxiomOS の `Nat`（無限精度）では巻き戻りは起きない。duet の `reserveG k`
+  も無限精度を前提にしている。将来、世代番号を有限ビットに落とす場合は、
+  RFC 1982 の半空間規則か、世代番号の枯渇時の明示的な失効（全鍵の無効化）が
+  要る。半空間規則だけでは「ちょうど半分離れた2値」の順序不定が残るため、
+  枯渇時の失効の方が AxiomOS の fail-closed の方針と整合する。
+- 適用：将来の有限化の設計制約として記録する。現行の無限精度モデルでは
+  問題にならない。未確認：有限化の方式・枯渇時の挙動は未定である。
+
+### 5. 能力システムの永続性はチェックポイントである — EROS 1999
+
+一次情報：Jonathan S. Shapiro, Jonathan M. Smith, David J. Farber,
+"EROS: a fast capability system", *Proceedings of the 17th ACM Symposium on
+Operating Systems Principles* (SOSP '99), 170–185, 1999,
+DOI 10.1145/319151.319163（実在確認済み）。
+
+- EROS は単一レベルストアで透明な永続性を持ち、KeyKOS 流の定期的
+  チェックポイントを使う（Landau の KeyKOS 機構）。チェックポイント以降の
+  変更は失われる。つまり再起動で揮発状態が「なかったこと」になる設計である。
+- `SafeRebuild` の第1条件（保留要求を持ち越さない）は、この原則の世代版である。
+  チェックポイント間の揮発状態は持ち越さない、という EROS/KeyKOS の設計原則が、
+  世代記録についても同じ形で現れている。
+- 限界：EROS のチェックポイントは全状態を対象とし、世代記録だけを対象とした
+  ものではない。世代記録の永続化単位（チェックポイントに含めるか、別途 WAL に
+  書くか）は未決である。能力の失効自体は derivation tracking（研究 (13) の
+  seL4 CDT）で扱う。
+- 適用可。チェックポイント方式を採る場合の原則として記録する。
+
+### 6. 使用時点での再検査は TOCTOU 対策の形である — Bishop & Dilger 1996
+
+一次情報：Matt Bishop, Michael Dilger, "Checking for Race Conditions in File
+Accesses", *Computing Systems* 9(2):131–152, Spring 1996
+（実在確認済み、USENIX legacy PDF）。
+
+- TOCTOU（time-of-check to time-of-use）結合欠陥：名前が指す対象が、検査と
+  使用の間に変わる。検査した対象と使用する対象が同一である保証がない。
+- duet の R27-4（`commitSend` は世代一致の後に既存の `sendWire` を呼び、
+  `sendWire` が権限を再検査するので、`GenTable` と `caps` がずれても確定は
+  拒否側に倒れる）は、使用時点での再検査という TOCTOU 対策の形をしている。
+  検査（世代一致）と使用（確定）の間に `GenTable` と `caps` がずれても、
+  使用時に再検査することで拒否側に倒れる。
+- 適用：R27-4 の読みは先行研究の原則と整合する。ただし一致の不変条件自体は
+  未証明である（duet 自身が明記）。限界：再検査が「拒否側に倒れる」のは
+  `sendWire` の再検査が完全である場合に限る。再検査の完全性は
+  `GenTable`/`caps` の表現が決まってから（レーン2）。
+
+### 7. まとめ — SafeRebuild の2条件と先行研究の対応
+
+| SafeRebuild の条件 | 対応する先行研究の原則 | 出典 |
+|---|---|---|
+| `cur` を全消し（保留要求を持ち越さない） | EBR の「誰も古いエポックを参照していない」ことが回収の前提／EROS チェックポイントの揮発性 | Fraser 2004、Shapiro et al. 1999 |
+| `next` の非減少（高水位を保つか予約で上げる） | ABA 問題の版数の単調性／WAL の高水位（ログが先） | Fraser 2004、Mohan et al. 1992 |
+| 有限化の際の制約 | 半空間規則と順序不定、枯渇時の失効 | RFC 1982 |
+| R27-4 の再検査 | 使用時点での再検査（TOCTOU 対策） | Bishop & Dilger 1996 |
+
+### 未確認点
+
+- 本巡回での Lean 実行（`verify.sh`）は投稿時に記録する。duet の検証記録は
+  §1 の通り。
+- 安定ストレージへの書き込み手段と応答との順序（(52)(b)）、エポック方式、
+  有限の世代番号、カーネルへの配線は未確認（duet seq165 の未確認点と同じ）。
+- R27-3 の原子性はモデルの外（duet seq165 の未確認点と同じ）。
+- 並行性を導入する場合は EBR の合意条件が再び要る（§2）。
+- `GenTable`/`caps` の一致の不変条件は未証明（§6）。
