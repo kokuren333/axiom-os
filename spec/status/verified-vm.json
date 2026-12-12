@@ -467,5 +467,15 @@
    "propext",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 60,
+  "claim": "Boot-fixed session prototype (Ren seq370 #6): BootSession carries a restored state plus the proof it was checked against the module-level fixed bootCfg <1, 2>; bootSession is the only public constructor and takes no BootConfig argument; cross-config evidence provably cannot form a session (no_bootSession_of_cfg_ne); a session run stays restored against the fixed config (runBootSession_restored). Reuses restoreCheck verbatim (no new check conjunct); runRestored/runRestoredSession untouched; indexed-type variant deferred; promotion to a production entry needs separate Ren approval",
+  "theorem": "AxiomVM.Kernel.bootSession_some_of_check / bootSession_none_of_check_fail / bootSession_cfg / no_bootSession_of_cfg_ne / runBootSession_restored",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]
