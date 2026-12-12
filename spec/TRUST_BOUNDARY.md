@@ -17,16 +17,19 @@
 - 型検査器 `infer`（`src/AxiomLang/Surface.lean`）は構築済みで、
   「受理した `Expr` を消去すると提出された `Raw` に一致する」
   （`infer_erase`、公理は propext / Quot.sound のみ）を証明済み。
-  ただし「宣言的型付け関係に対する完全性」は未証明であり、
-  検査器が拒否するプログラムの中に型の付くものが混ざる可能性は
-  残る（安全性ではなく利便性の問題）。
+  宣言的型付け関係 `HasType`（`src/AxiomLang/Typing.lean`、検査器とは
+  独立に定義し変数はリスト索引で解決）に対する健全性
+  `infer_hasType` と完全性 `hasType_infer`、および
+  「拒否 ⇔ 型が付かない」`infer_none_iff` を証明済み
+  （公理は propext / Quot.sound のみ、2026-12-12実測）。
+  したがって検査器の拒否に false negative は無い。
 
 ## 現在の証明対象と未検証部分
 機械可読な正本は `spec/STATUS.json`。要約:
 - 証明済み（by construction を含む）: 型安全性（表示的意味論）、
   決定性、有限ループの展開規則、beta、条件分岐の選択規則。
   主要定理は公理依存ゼロ（`#print axioms` 実測、2026-12-12）。
-- 未検証・未構築: parser、検査器の完全性、資源上限
+- 未検証・未構築: parser、資源上限
   （ステップ数・メモリ）、Capability／権限、VM、カーネル、RISC-V、
   非干渉、意味保存（コンパイラが無いため対象自体が無い）。
 

@@ -1,5 +1,5 @@
 {
-  "milestone": "M1-second-slice",
+  "milestone": "M1-third-slice",
   "lean_toolchain": "leanprover/lean4:v4.36.0",
   "verified": [
     {
@@ -34,11 +34,35 @@
       "claim": "checker termination (total structural recursion on Raw)",
       "theorem": "definition AxiomLang.infer",
       "axioms": []
+    },
+    {
+      "claim": "checker soundness w.r.t. declarative typing relation HasType (independent spec, list-index variables)",
+      "theorem": "AxiomLang.infer_hasType",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "claim": "checker completeness: every declaratively well-typed Raw is accepted at exactly that type",
+      "theorem": "AxiomLang.hasType_infer",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "claim": "rejection iff no declarative type (no false negatives)",
+      "theorem": "AxiomLang.infer_none_iff",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [
     "text parser into Raw (not built)",
-    "checker completeness w.r.t. a declarative typing relation (not proved)",
+    "type uniqueness stated as standalone theorem (follows from completeness+determinism, not yet stated)",
     "Proof Gate beyond type checking: permission/resource verification (not built)",
     "resource bounds: step count and memory (not modelled)",
     "capabilities and permission model (not modelled)",

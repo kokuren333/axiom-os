@@ -1,6 +1,7 @@
 import AxiomLang.Core
 import AxiomProofs.Soundness
 import AxiomProofs.Checker
+import AxiomProofs.Completeness
 
 open AxiomLang
 
@@ -44,3 +45,13 @@ example :
 example :
     (infer [] (.app (.lam .int (.add (.var 0) (.litInt 1)))
       (.litInt 41))).map Sigma.fst = some .int := rfl
+
+/-- Declarative side: (fun x : int => x + 1) 41 has type int. -/
+example : HasType [] (.app (.lam .int (.add (.var 0) (.litInt 1)))
+    (.litInt 41)) .int :=
+  .app (.lam (.add (.var rfl) (.litInt 1))) (.litInt 41)
+
+/-- By completeness+soundness (`infer_none_iff`), int + bool has no
+declarative type at all — rejection is not a checker false negative. -/
+example : ∀ τ, ¬ HasType [] (.add (.litInt 1) (.litBool true)) τ :=
+  infer_none_iff.mp rfl
