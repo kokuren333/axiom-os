@@ -680,6 +680,27 @@ example : kindPolicyK (projectHistoryK [.suspended [.pushInt 3, .add] [.int 2] 1
 example : projK (projectHistoryK [.done [.int 5] 2, .suspended [.pushInt 3, .add] [.int 2] 1]) ≠
     projK (projectHistoryK [.suspended [.pushInt 3, .add] [.int 2] 1, .done [.int 5] 2]) := by decide
 
+/-- R59-2 terminal histories ARE distinguished in the kind model:
+    a completed history and a trapped history project to different
+    kind sequences (the old model mapped both to `[]`), and the kind
+    reader gives different quanta on them. -/
+example : projectHistoryK [.done [.int 5] 2] =
+    [{ steps := 0, kind := .done, codeLen := 0, topVal := some 5 }] := rfl
+example : projectHistoryK [.trapped .stackOverflow 0] =
+    [{ steps := 0, kind := .trapped, codeLen := 0, topVal := none }] := rfl
+example : projK (projectHistoryK [.done [.int 5] 2]) ≠
+    projK (projectHistoryK [.trapped .stackOverflow 0]) := by decide
+example : kindPolicyK (projectHistoryK [.done [.int 5] 2]) = some 2 := rfl
+example : kindPolicyK (projectHistoryK [.trapped .stackOverflow 0]) = some 1 := rfl
+
+/-- R59-3 is NOT closed by candidate (ii): the kind model keeps the
+    same `valToNat` value projection, so the sign collision survives
+    -- the two suspended entries project to the identical observation.
+    Closing R59-3 needs an injective value projection (e.g. keeping
+    the full `Value` or a sign/bool tag), a further redesign. -/
+example : projectHistoryK [.suspended [.pushInt 3, .add] [.int (-1)] 1] =
+    projectHistoryK [.suspended [.pushInt 3, .add] [.int 0] 1] := rfl
+
 /-- The contrast that motivates candidate (ii): the OLD projection
     maps both R58-2 histories to the SAME single observation, so the
     old screen cannot see the kind distinction at all. -/
