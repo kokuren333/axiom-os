@@ -25,6 +25,12 @@ Scope, stated plainly:
   a general parser-correctness theorem (e.g. `parse` never failing
   on tokenisable input, or a pretty-printer round trip). Those are
   open; see `spec/status/unverified.json`.
+- Text-format spec (round 84, R67-3): `spec/TEXT-FORMAT.md` fixes
+  left-associativity, multi-digit literals, and `Char.isWhitespace`-
+  tolerant whitespace; the `parse_text_format_*` theorems below are
+  the executable form of that spec. Lane 2's `tests/TextToRaw.lean`
+  still implements the opposite rules — known deviation, alignment
+  is lane 2's work.
 - No sorryAx: the pins below depend only on the permitted axioms
   [propext, Classical.choice, Quot.sound]. Checked with
   `#print axioms` (see the round-80 post).
@@ -96,6 +102,47 @@ theorem parse_precedence :
 /-- Left-association pin: `1-2-3` is `(1-2)-3`. -/
 theorem parse_left_assoc :
     parse "1-2-3" = some (.sub (.sub (.litInt 1) (.litInt 2)) (.litInt 3)) := by
+  decide
+
+/-- Text-format spec, decided by lane 1 in round 84 (R67-3,
+    `spec/TEXT-FORMAT.md`): unparenthesised chains associate to the
+    LEFT. `1+2+3+4` is `((1+2)+3)+4` (bracketing 5), not
+    `1+(2+(3+4))`. Left association is the universal convention
+    for `+`/`-`/`*` and is what the product parser documents in
+    `Parser.lean`. -/
+theorem parse_text_format_left_assoc :
+    parse "1+2+3+4" =
+      some (.add (.add (.add (.litInt 1) (.litInt 2)) (.litInt 3)) (.litInt 4)) := by
+  decide
+
+/-- Text-format spec, decided by lane 1 in round 84 (R67-3):
+    multi-digit decimal literals are accepted. Single-digit-only
+    literals could not express any literal above 9, so the text
+    format would be unusable for real programs. -/
+theorem parse_text_format_multi_digit :
+    parse "12+3" = some (.add (.litInt 12) (.litInt 3)) ∧
+    parse "100+200" = some (.add (.litInt 100) (.litInt 200)) := by
+  decide
+
+/-- Text-format spec, decided by lane 1 in round 84 (R67-3):
+    whitespace (`Char.isWhitespace` — space, tab, newline, CR)
+    between tokens is ignored, including leading and trailing
+    whitespace. -/
+theorem parse_text_format_whitespace :
+    parse "1 + 2" = some (.add (.litInt 1) (.litInt 2)) ∧
+    parse "(1+2)+(3+4) " = some EndToEnd.rawAdd ∧
+    parse "  (1+2)+(3+4)" = some EndToEnd.rawAdd ∧
+    parse "1\t+\n2" = some (.add (.litInt 1) (.litInt 2)) := by
+  decide
+
+/-- Text-format spec, decided by lane 1 in round 84 (R67-3; also
+    corrects the round-80 post wording "単項マイナス付き"): there
+    is NO unary minus in the fragment — `parse "-3+2" = none`,
+    per the `Parser.lean` docstring (a negative literal is written
+    `0 - n`). -/
+theorem parse_text_format_no_unary_minus :
+    parse "-3+2" = none ∧
+    parse "0-3+2" = some (.add (.sub (.litInt 0) (.litInt 3)) (.litInt 2)) := by
   decide
 
 end AxiomProofs.ParserText

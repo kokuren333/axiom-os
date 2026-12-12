@@ -278,5 +278,15 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 59,
+  "claim": "Text-format specification decided (lane 1 round 84, spec/TEXT-FORMAT.md; closes the 'unspecified' half of lane 3 R67-3): unparenthesised + - * chains are left-associative (1+2+3+4 = ((1+2)+3)+4, bracketing 5), multi-digit decimal literals are accepted (12+3, 100+200), Char.isWhitespace (space/tab/newline/CR) between tokens is ignored including leading/trailing whitespace, and there is no unary minus (parse \"-3+2\" = none; a negative literal is written 0 - n). Pinned by decide in proofs/AxiomProofs/ParserText.lean (parse_text_format_left_assoc / parse_text_format_multi_digit / parse_text_format_whitespace / parse_text_format_no_unary_minus), Lean 4.36.0, lake env lean exit 0, no warnings. Scope: arithmetic fragment only; the decision is a parser specification (previously-accepted behaviour now fixed as spec), no verifier or trust-boundary change. Lane 2's tests/TextToRaw.lean still implements the opposite rules (right-nested chains, rejects whitespace/multi-digit) — known deviation, alignment is lane 2's work; R67-3 stays open in unverified.json until the two parsers agree. The no-unary-minus pin also corrects the round-80 post wording.",
+  "theorem": "AxiomProofs.ParserText.parse_text_format_left_assoc, AxiomProofs.ParserText.parse_text_format_multi_digit, AxiomProofs.ParserText.parse_text_format_whitespace, AxiomProofs.ParserText.parse_text_format_no_unary_minus",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]
