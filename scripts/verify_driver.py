@@ -63,7 +63,13 @@ def olean_file(module: str):
     return ROOT / ".lake/build/lib/lean" / (module.replace(".", "/") + ".olean")
 
 
-IMPORT_RE = re.compile(r"^import\s+([A-Za-z0-9_.«»-]+)", re.M)
+# Leading whitespace is allowed: Lean accepts an indented `import`
+# (measured: `  import AxiomLang.Core` elaborates, exit 0), so the
+# old `^import` missed such imports and the changed dependency would
+# not invalidate a cached test/audit result (stale hit).  R17-8(f).
+# Over-matching inside block comments only widens the closure, which
+# is conservative (extra cache misses, never stale hits).
+IMPORT_RE = re.compile(r"^\s*import\s+([A-Za-z0-9_.«»-]+)", re.M)
 
 
 def import_closure(seed_files):

@@ -37,7 +37,12 @@ bounded by the gate's weight check and contributes nothing
 here, and sharing is counted per reference path, not per heap
 cell — this is a source-level size measure, not a VM heap or
 wall-clock bound, and it is not yet connected to the VM lane's
-instruction fuel.
+instruction fuel.  The size gate is exit-only: `checkDeepSize`
+is applied to the returned value, so an intermediate closure
+may exceed `sizeCap` mid-run and still be accepted (pinned by
+`tests/DeepSizeExitOnly.lean`, R17-1); peak materialisation is
+bounded only by the `3 ^ budget` growth invariant, not by
+`sizeCap`, and no per-step size gate exists.
 -/
 
 namespace AxiomLang
