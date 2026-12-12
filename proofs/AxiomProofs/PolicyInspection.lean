@@ -243,14 +243,27 @@ example : progressOn countPolicy [[⟨0, 2, none⟩]] = true := rfl
     `countPolicy` transfers to the real history as `realCountPolicy`
     (`countPolicy_transfer`).
 
-    What is NOT closed here: whether the real scheduler feeds the
-    policy exactly this history (per `AdaptivePolicyVacuity.lean` it
-    does), and wiring the screen into the scheduler / gate still
-    needs an astra / Ren decision. Limitation: `.int` negatives
-    truncate via `Int.toNat` (`-1` and `0` both project to
-    `some 0`); the miniature model cannot distinguish them, so a
-    policy keyed on the sign of an `.int` top value is outside the
-    projected model.
+    Scope correction (round 69 addendum, per lane 3 R58-2,
+    commit `816589d`, `PolicyCorrespondenceCompare.lean`): this
+    section proves the PROJECTION correspondence lemma only. It
+    does NOT close R56-3 as a whole. A kind- or order-dependent
+    real policy is invisible to the projection exactly as it was
+    invisible to `h.length`: two histories with the same extracted
+    suspended subsequence and the same suspension count are
+    distinguished by a policy reading whether anything completed
+    (q 1 vs 5) and by a policy reading whether the suspension came
+    first (q 5 vs 1), while `projectHistory` maps both pairs to
+    the same observation list. Full closure needs candidate (ii):
+    an outcome-kind column in `Obs`, a restated `Admissible`, and
+    a re-proved screen -- a redesign of the miniature, not a
+    counting fix. What is NOT closed here: whether the real
+    scheduler feeds the policy exactly this history (per
+    `AdaptivePolicyVacuity.lean` it does), and wiring the screen
+    into the scheduler / gate still needs an astra / Ren decision.
+    Limitation: `.int` negatives truncate via `Int.toNat` (`-1`
+    and `0` both project to `some 0`); the miniature model cannot
+    distinguish them, so a policy keyed on the sign of an `.int`
+    top value is outside the projected model.
 -/
 
 open AxiomVM AxiomVM.Kernel
