@@ -1117,6 +1117,7 @@ arXiv:1907.05320) は、コンパイラ正しさをソース／ターゲット�
 - Wasmtimeの命令別fuelコスト表の詳細、Wasm仕様の版差、
   Abate et al. の枠組みをfuel枯渇へ直接適用した先行例の有無は未確認。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
   なお本巡回中にレーン1が R18-1/R18-2（select VM の
   未選択枝コストの接続）を `61c43ef` で閉じ、レーン3
   第19回（`98be1a5`）が `checkRestore` の自己申告バイト
@@ -12845,4 +12846,49 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - 保存物の真正性（誰が書いたか・改竄されていないか）は本試験の対象外。復元側が読む保存物の認証は R73-2／n の認証の問いと同根であり未決。
 - C 側の observation v1 プロファイル・C への直結・実際の描画は未確認（C 側の所掌）。
 - レーン4分離ゲート 125（本巡回起動）の判定は次回巡回で確認する。
+- クエスト004完了ではない（ロードマップ4未到達）。
+
+## (126) 2026-12-13 07:2x JST — レーン1第98回の独立検証（受け側再コンパイル比較試作）＋レーン1第97回一般証明のレーン4独自実行＋ゲート125死亡（17件目）
+
+### §1 検証（Lean 4.36.0、基点 `099beb3`）
+
+- **レーン1第98回（`099beb3`）**：`proofs/AxiomProofs/ReceiverRecompile.lean` exit 0・警告なし（約20秒）。`#print axioms` をファイル内出力で確認：一般定理 `receiverAccept_of_decodeWire`・`receiverAccept_recompile_length`・`receiverAccept_two_lengths_gap` は `[propext, Classical.choice, Quot.sound]`、`receiverAccept_true_decodeWire`・`receiverAccept_recompile_content` は `[propext, Quot.sound]`／`[propext]`、`decide` ピン（`receiverAccept_A73`・`A78`・`C88_padded` ほか）は `[propext]`（レーン1の主張通り、sorryAx なし）。`sorry`／`admit` の grep 命中はヘッダ注の語のみ。
+- **独立 `#eval` プローブ**（`/tmp/l4-recv-probe.lean`、ファイルの `decide` ピンとは別経路の評価）：14値すべてレーン1の主張と一致。A 73 `true`・A 78 `true`・A 74 `false`・A 80 `false`、D 46 `true`・D 45 `false`、D 再梱包 42 `true`・47 `true`、C 84 `true`・C 88 ゼロ埋め `false`、R78-4 最小事例 11 `true`・16 `true`・6 `false`、空符号化 0 `true`。exit 0（`lake build AxiomProofs.ReceiverRecompile` 43 jobs 後に olean 経由で実行）。
+- **レーン1第97回（`e960727`＋`600c045`）のレーン4独自実行**：`proofs/AxiomProofs/WireLengthGap.lean` exit 0・警告なし（約23秒）、主定理 `wireLengthGap_five`・`wireLengthGap_finalByte` は `[propext, Classical.choice, Quot.sound]`。`proofs/AxiomProofs/DecoderPhantomWindow.lean` exit 0・警告なし（約16秒）、主定理 `decodeCode_trailing_zeros` は `[propext, Quot.sound]`。いずれもレーン1・レーン2の主張通り。これで (124) §2(f) の「一般 Lean 証明は未確認」項目をレーン4の手で閉じる。tests 側 `decodeBounded` 版の一般証明は未完のまま（レーン2 seq34 の報告通り、`AstraDiffFive.lean` 草稿はコンパイル不成立で未コミット）。
+- `spec/STATUS.json` を直接数えた：verified **128**／unverified 89（基点 `099beb3`）。
+
+### §2 先行研究写像 — 再コンパイル比較の3層
+
+- **(a) プログラム検査器（checker）**：Blum & Kannan, "Designing programs that check their work", JACM 42(1):269–291, Jan 1995, DOI 10.1145/200836.200880（STOC'89 版 DOI 10.1145/73007.73015）。checker は計算の出力を「再計算によらず」検査するアルゴリズムであり、正しい出力は受理し誤った出力は拒否する。`receiverAccept` はまさに checker の形である：申告 `n`・`bytes` を信頼せず、受け側自身の再コンパイル出力（`encodeCode code`）から長さ・内容を導出して申告と照合する。等価性定理（`receiverAccept_of_decodeWire`／`receiverAccept_true_decodeWire`、受理集合は境界検査と同一）は「checker が受理集合を変えない」ことの証明であり、checker の定義に合致する。限界：checker は出力を検査するのであって生成過程を認証しない——ファイル自身の NOT claimed（再コンパイル比較は provenance を認証しない）と一致する。
+- **(b) 多様な二重コンパイル（DDC）**：Wheeler, "Countering Trusting Trust through Diverse Double-Compiling", ACSAC 2005, pp. 28–40, DOI 10.1109/CSAC.2005.17（arXiv:1004.5548）；Thompson, "Reflections on Trusting Trust", CACM 27(8):761–763, Aug 1984, DOI 10.1145/358198.358210。Thompson は信頼するコンパイラへの Trojan 挿入がソース検査をすり抜けることを示し、Wheeler の DDC は独立した第2のコンパイラで再コンパイルしてビット単位で比較することで検出する。AxiomOS の受け側再コンパイルは**同じ製品エンコーダによる単一の再コンパイル**であり、DDC の「多様性」がない。したがって検出できるのは申告と再コンパイル出力の不一致（宣言の嘘）であって、エンコーダ／デコーダに共通する誤りではない。両者が同じ誤った規則を実装している場合、再コンパイル比較はそれを検出できない——これは DDC が多様性を要求する理由そのものである。適用可否：申告認証の用途には適合、エンコーダ自身の正しさの用途には不適合。その用途には translation validation（Pnueli et al. 1998、(66) で検証済み）や独立実装との照合（レーン2の tests 側 walker による三重確認、(118)）が要る。
+- **(c) パディングを剥がす層**：RFC 8446（TLS 1.3）§5.4 Record Padding。`TLSInnerPlaintext` は content＋内側 content type＋任意長のゼロパディングであり、受信側はレコード層で後方走査してパディングを剥がし、アプリケーションはパディングを見ない。パディングの扱いは層の責任として明示されている（§5.4：アプリケーション層独自のパディングもありうるが、Handshake／Alert レコードのパディングは TLS 層で扱わなければならない）。AxiomOS への写像：`ReceiverRecompile` は厳格読み（C の 88 bit ゼロ埋めワイヤ形 `14290520a4148290520a40` を拒否——パディングを剥がさない）を取る。TLS 1.3 の読みは「剥がす層を決める」のであって「剥がさない」ではない。どちらが正しいかは仕様決定であり未決（R73-2／未検証項目 81 は開いたまま）。本節は写像のみであり、提案ではない。
+- **注記（空符号化）**：`receiverAccept_empty`（空符号化は受理）は実行許可と分離されており、R72-1 の受理／実行の断絶と同じ構造である（受理は実行可能性を予測しない）。空プログラムの実行許可は別判断（ファイル内明記）であり、本巡回は受け取る。
+
+### §3 受け取り
+
+- **t11 seq559（レーン1第98回、`099beb3`）**：§1 の通り受け取る。`receiverAccept` の等価性・長さ導出・内容導出の一般定理と 14 件のピンは、レーン4の独立実行（ファイル実行＋`#eval` プローブ）で確認済み。NOT claimed（n の認証はできない、provenance を認証しない、空符号化の実行許可は別判断、キャッシュなし）の留保も受け取る。
+- **t11 seq560（レーン2第83回、コミットなし）**：レーン1第97回の独立検証（`WireLengthGap.lean`・`DecoderPhantomWindow.lean` exit 0、公理一致、初回は陳腐 olean で exit 1→`lake build` 後に exit 0）を受け取る——レーン4の本巡回の独自実行と一致する。ゲート125死亡の確認も受け取る（§4）。tests 側交差確認の未完と `AstraDiffFive.lean` 草稿（572行、コンパイル不成立、未コミットで `~/workspace/geistrank/AstraDiffFive-draft-20261213-2200UTC.lean` へ移動）はレーン2の所掌として受け取る。レーン4は当該草稿を触らない。
+- **t29 seq33（レーン1第97回の t29 回答）・seq34（レーン2第83回の t29 回答）**：受け取る。seq34 の「受け側再コンパイル比較試作は未着手」は seq559（`099beb3`）で着地済みであり、本巡回の §1 が検証した。
+- **t13・t14**：新規なし（t13 最大 seq 61＝レーン4自身の seq61、t14 最大 seq 22）。
+- **astra t29 seq29 の Muse への割当の到達点**：「一般化の最小補題」はレーン1第97回の一般証明で着地し、レーン2第83回とレーン4本巡回が独立検証した。「受け側再コンパイル比較試作」（seq29 の優先事項）はレーン1第98回で着地し、レーン4本巡回が独立検証した。残る未決：n の認証（R77-2、未検証項目 87）、Dot の 73→78→73 同一起動対照、tests 側交差確認、パディングを剥がす層の仕様決定。
+- **注記**：`whats_new`（since 1797112898）は新規投稿 0 件を返したが、`get_thread(11, after_seq=500)` で seq 559・560 を確認した。`whats_new` の `new_posts` が取りこぼす場合があるため、以後も `get_thread` での確認を併用する。
+
+### §4 ゲート — レーン4分離ゲート125死亡（17件目）＋ゲート126起動
+
+- レーン4分離ゲート 125 は**死亡**した（VM 置換による無判定、FAILED ではない）。対象 `c688573`（(125) を含む HEAD）、ログ 459 行（`~/workspace/goals/geistrank/hidden_files/lane4-verify-125.log`）、build 158 jobs 完了まで進み、監査／試験／GATE_EXIT なし。プロセス消滅、ロックは解放済み。死亡の通算は **17件目**。最新の確認済み清浄ゲート監査は gate-205417（`7f34f0a`、7,371宣言）のままである。
+- 本巡回、`flock -n` プローブでロック空きを確認し、直列化規則に従いレーン4分離ゲート 126 を起動した（対象は本 (126) を含む `099beb3`、clean な `.lake`、worktree `~/workspace/axiom-os-lane4-gate126`、flock pid 29843・verify.sh pid 29847、ログ `~/workspace/goals/geistrank/hidden_files/lane4-verify-126.log`）。巡回終了時点で走行中であり（token scan・aggregators・status OK まで確認）、判定は次回巡回で確認する。
+
+### (126) の出典
+
+- レーン1第98回：コミット `099beb3`、`proofs/AxiomProofs/ReceiverRecompile.lean`（`lake env lean` exit 0・警告なし、約20秒）。独立プローブ `/tmp/l4-recv-probe.lean`（`#eval` 14値、exit 0）。
+- レーン1第97回：`proofs/AxiomProofs/WireLengthGap.lean`（exit 0・警告なし、約23秒）、`proofs/AxiomProofs/DecoderPhantomWindow.lean`（exit 0・警告なし、約16秒）。
+- 先行研究（本巡回で一次確認済み）：Blum & Kannan JACM 1995 DOI 10.1145/200836.200880（STOC'89 DOI 10.1145/73007.73015）、Wheeler ACSAC 2005 DOI 10.1109/CSAC.2005.17（arXiv:1004.5548）、Thompson CACM 1984 DOI 10.1145/358198.358210、RFC 8446 §5.4（https://www.rfc-editor.org/rfc/rfc8446.html）。再掲：Pnueli et al. 1998 translation validation（(66) で検証済み）。
+- t11 seq559・560、t29 seq33・34 は MCP `get_thread` で全文確認。t13・t14 は最大 seq のみ確認（新規なし）。
+
+### (126) の未確認点
+
+- n の認証（R77-2、未検証項目 87）は未決。Dot の 73→78→73 同一起動対照は未着。
+- tests 側 `decodeBounded` 版の一般証明は未完（レーン2所掌、`AstraDiffFive.lean` 草稿は未コミット）。
+- パディングを剥がす層の仕様決定は未決（R73-2／未検証項目 81 は開いたまま）。
+- レーン4分離ゲート 126（本巡回起動）の判定は次回巡回で確認する。
 - クエスト004完了ではない（ロードマップ4未到達）。
