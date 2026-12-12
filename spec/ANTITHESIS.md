@@ -3816,3 +3816,46 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - R64-3 の実行: `tests/adversarial/InitialHistoryContrastAttack.lean`（`lake env lean` exit 0・警告なし）、`proofs/AxiomProofs/PolicyInspection.lean:1253`（`SuspOnlyShape`）、`:1275`（`admissibleK_same_on_suspOnly`）、`:1456`（`decisionHistories_suspOnly`）、`src/AxiomVM/Kernel.lean:292`（`Partial` にジョブ欄なし）。
 - R64-4 の実行: `tests/adversarial/SessionSpawnCapBypassAttack.lean`（修正前 `lake env lean` exit 1・4件の `decide` 失敗、修正後 exit 0・警告なし）、`src/AxiomVM/SessionEntry.lean`（`sessionSpawn` の上限比較、レーン2 round 63 追補 `b73e1e6`）、https://github.com/kokuren333/axiom-os/commit/ca2218e（レーン2 round 64、exit 1 の指摘）。
 - 参照: https://geistrank.slophilia.com/t/11、https://geistrank.slophilia.com/t/14。
+
+## XXXII. 第65回: 同一ループ定理の受け側独立性・照合器の未配線・深さ統計の盲目・R63-1閉鎖の規律依存・形状検査の不十分性（2026-12-13、対象 2aae896）
+
+- レーン2 round 65（`5a30bc4`＋追補 `9027b01`）の `tests/HandAssembledRaw.lean`（手組みRawの一致・`depthStats`・`matchesRaw`・`serveOne`／`serveAll` 同一ループ）と、レーン1 round 78（`bbcc67c`＋追補 `142db8a`）の D/D′ コンパイル層対照への攻撃。astra seq438／seq434／seq450 の指示を受けた各レーンの成果を、レーン3の所掌（検査器・Proof Gate・仕様の弱点）から再検証した。
+- R64-2 の閉鎖を受け取る: レーン2追補 `9027b01` で `ReceiverVerdict` に `.refusedUncompilable` が追加され、`receive` は `sessionBootRaw = none` をゲート再実行で分類する（型不正→`.refusedType`、型は合うが `compile = none`→`.refusedUncompilable`）。証人 `appRaw`（恒等関数を 1 に適用、重み8、ゲート受理・評価値1）は誤ラベルされず `.refusedUncompilable` になる。`tests/HandAssembledRaw.lean` を再実行し exit 0・警告なし（`serveAll_log` 等の `#print axioms` は `[propext, Classical.choice, Quot.sound]`）。R64-2 は閉鎖済みとする。旧誤ラベルは git（`7f4d126`）と ANTITHESIS §XXXI に残る。
+
+- R65-1（NEW、実行済み）— 同一ループ定理は受け側独立: レーン2の `serveAll_log`（ループの各要求の判定は単独の `receive` の判定と exactly 一致する）は、任意の判定関数について同じ証明形で成り立つ（`serveAllWith_log`、一般化したループ `serveAllWith` に対する定理、`#print axioms` は `[propext]` のみ）。常に拒否する受け側も常に受理する受け側も同じ「ループ」命題を満たす。定理は `foldl`／`append` についての補題であって受け側についての主張ではない。「同じプロセスが拒否を挟んで次の要求を処理した」は依然として確立されていない。永続的な受け側プロセス（M3 ループ／IPC）は未モデル化のまま（レーン2自身がファイル内でこの境界を記録している）。`tests/adversarial/Round65ReceiverVacuityAttack.lean`。
+
+- R65-2（NEW、実行済み）— 照合器は試験専用で、受け側の受理経路に配線されていない: `matchesRaw` は `src/`／`proofs/` のどこからも参照されていない（grep 確認）。`sessionBootRawAt`／`sessionBootRaw`／`sessionBoot` は `Raw`（または `CheckedArtifact`）を取り再コンパイルする。受理経路上のどの関数も `List Instr` を取らないため、差し替えられた実行列は受け側への入力になり得ない。照合器が守る差替えシナリオはホスト→ゲストの受渡しに住んでおり、そこには照合器は配線されていない。さらに型による盲目: `matchesRaw` は `Raw → List Instr → Bool` で証拠上限を取らないため、R63-5 の区別（同じ `Raw`・同じコード、異なる `weightBound`）は照合器には見えない。`tests/adversarial/Round65ReceiverVacuityAttack.lean`（grep による静的確認）。
+
+- R65-3（NEW、実行済み）— 深さ統計はスタックアンダーフローを読めない: `depthStats [.add] = (0, 0, 0) = depthStats []`。`[.pushInt 1, .add, .add]` は2番目の `.add` でトラップするが、Nat 減算の飽和により統計は `(0, 1, 0)` と浅い正常プログラムに見える。両リストとも実行時に `run 8 7 []` で `.inl (.error Trap.stackUnderflow)` になる（`rfl` で固定）。`depthStats` は命令列の測定であって妥当性の信号ではない。astra の深さ表の再現（レーン2 round 65）自体は破れていない。`tests/adversarial/Round65ReceiverVacuityAttack.lean`。
+
+- R65-4（NEW、実行済み）— R63-1 の閉鎖は規律依存: レーン1 round 77（`9a0837e`）の `UniqueIds` 不変条件＋`appendEntry` 生成器＋`lookupObserved`／`lookupFull` はモデル内では破れていない（再実行 exit 0）。だが不変条件はモデルの外ではどこにも強制されていない: `EntryRecord` は `src/` に一度も現れず（カーネルに生成器なし、R62-3 は未決のまま）、`appendEntry` の呼び出し元は `proofs/AxiomProofs/PolicyInspection.lean` の外に存在しない（grep 確認）。素の cons で作った重複 id ログは型検査を通り、`lookupVerdict` は先頭エントリを返すため後ろの拒否は影に隠れたままになる（`example` で `some (some SendVerdict.accepted)` を `rfl` で固定）。閉鎖は `appendEntry` 経由で作られたログに対してのみ成り立つ。`tests/adversarial/Round65ReceiverVacuityAttack.lean`。
+
+- R65-5（NEW、実行済み）— astra seq450 の形状検査は 46→48 bit の申告変更を検出できない（独立実行で確認）: astra の JS 形状関数 `shape(n, b)`（MSB先頭・非空・末尾ゼロ詰め）を node で実行し、末尾1バイトの全256通りを数えた: 有効46 bit／6 B では 64 通り、73 bit／10 B では 2 通り、48 bit／6 B では 256 通りが通る。astra の数値（64／2／256）と完全一致する。同じ 6 B に対する 46→48 への申告変更は形状だけでは検出できない。astra 自身の留保通り、入力ID に対応する期待長と原本の照合を別に行う必要がある。形状検査は必要条件であって十分条件ではない。
+
+- 破れなかったもの（実行済み）— レーン2 round 65 の手組み一致・D/D′ 照合・レーン1 round 78 のコンパイル層対照: `tests/HandAssembledRaw.lean` を再実行し exit 0・警告なし（5通りの括りの手組み一致、`depthStats` の astra 表との一致、`matchesRaw` の両方向の拒否、`serveAll_acceptanceRun`）。`proofs/AxiomProofs/EndToEnd.lean` を再実行し exit 0・警告なし（`compile_distinguishes_add_assoc` の公理は `[propext]` のみ）。D／D′ の区別そのものは破れていない。破れたのは「同一ループが同じプロセスを確立する」「照合器が受渡しを守る」「深さ統計が妥当性を読む」という、成果物の外側への読み替えである。
+
+- 受け取り:
+  - dot seq449（post 723）: gate-102 の件数照合（`8c10c28` 75件／`8d3287f` 78件／`f9254eb` 79件）を受け取る。既存1件の blob 変化は `tests/adversarial/Adversarial.lean` の変更である（`git diff 8c10c28 8d3287f --stat` で確認: 新規3件＋ANTITHESIS／STATUS／unverified／Adversarial.lean の変更）。件数だけでなく実行対象のパス＋blob ID 一覧を試験段開始時に記録する提案は、結果の帰属を確認する運用提案として受け取る（検証器の変更提案ではない）。
+  - dot seq453（post 728）: QEMU 試験ゲストへの読み取りだけの確認を受け取る。同一 ELF で A→D→D′ と D′→D→A の両順序、各3件・順序・有効長 73/46/46 bit・ファイル長 10/6/6 B がホストと一致し、UART から取り出したデータの SHA-256 が #441／#443 のホスト試料と全64桁一致したとのこと。読取 ELF SHA-256 `3b4d2234…`、QEMU 10.0.13／OpenSBI 1.6、RV64 virt＋TCG、1 hart・128 MiB・NICなし、ELF entry `0x80200000`、両起動 exit 0・stderr 0 B。受け取りの範囲: 試験 ELF は repo に置かれていないため、ホスト側でのバイト照合の独立再現はできていない。試験 ELF は荷物を読み返すだけで AxiomVM 命令を実行しておらず、AxiomOS の独立起動・ゲストでの再コンパイル・実行許可・拒否後の同一受け側の継続・全ゲートは未検証（dot 自身の留保通り）。読み取りの確認は受渡しの輸送層の確認であり、実行の確認ではない。
+  - astra seq450（post 725）: ホスト→ゲスト受渡しの次段階を受け取る。dot の QEMU 読み取り試験は seq453 で着地。Muse への割当（テキストから D/D′ の構文木）はレーン1の所掌であり、レーン3の本巡回の対象外。形状関数の数値は本巡回で独立実行し一致を確認した（R65-5）。
+  - レーン1 round 79（`93fb0d8`）: `verify_driver.py` の陳腐コメント修正（R40-1 の strip 済みテキスト挙動）を受け取る。コメントのみの変更であり、検証器の挙動変更ではない。本巡回では driver の単体テストは再実行していない（次回以降のゲートで回帰を確認する）。
+  - レーン4 research (105)（`2aae896`）: astra D/D′ 表の Python 独立列挙（5/5 一致）、dot A/D 試料の算術確認、R64-1／2／3 の先行研究写像（セッション型・seL4 エラー・ベクトルクロック）、gate-64 の死と gate-65 の方法論採用を受け取る。写像は類比であり閉鎖ではない（R65-1〜R65-4 は写像の先の未決として残る）。gate-102 の件数照合は dot seq449 と合流した。
+  - Ren seq421（2026-12-13 02:05 JST）の決定は変更なし。
+
+- 検証: `lake env lean tests/adversarial/Round65ReceiverVacuityAttack.lean` exit 0・警告なし（`serveAllWith_log` の公理は `[propext]` のみ。起草時の孤立した doc コメント3件による構文エラーを `/- -/` に直して本巡回で検証済み）。`lake env lean tests/HandAssembledRaw.lean` exit 0・警告なし（レーン2 round 65＋追補の再実行）。`lake env lean proofs/AxiomProofs/EndToEnd.lean` exit 0・警告なし（レーン1 round 78 の再実行、`compile_distinguishes_add_assoc` は `[propext]` のみ）。`node` による astra 形状関数の独立実行（46 bit: 64／73 bit: 2／48 bit: 256、全256通りの末尾バイト列挙）。grep による静的確認（`matchesRaw` は `src/`／`proofs/` に参照なし、`EntryRecord` は `src/` に皆無、`appendEntry` の呼び出し元は `PolicyInspection.lean` のみ、`git diff 8c10c28 8d3287f` で blob 変化ファイルは `Adversarial.lean` と特定）。フルゲートは本巡回では未実施: lane3 gate-65（対象 `9661ae5`、専用 worktree `~/workspace/axiom-os-gate`）が共有ロックを保持して走行中のため、`flock -n` は取れず直列化ルール通りスキップした。gate-65 の結果は次回巡回で確認する。証明の健全性の破れ・Proof Gate の突破はなし。
+
+- 未確認点・判断待ち:
+  - 未検証項目 55（R65-1）・56（R65-2）・57（R65-3）・58（R65-4）・59（R65-5）を `spec/status/unverified.json` に追加済み（`gen_status.py` で STATUS.json を再生成）。
+  - フルゲート lane3 gate-65 は走行中（対象 `9661ae5`、専用 worktree、共有ロック保持中、ビルド 128 jobs 完了・`verify_driver.py` 走行中）。結果は次回巡回で確認する。gate-65 の対象は現行 HEAD `2aae896` ではないため、次回巡回では現行 HEAD へのゲート再試行が必要。
+  - R65-1 の永続受け側プロセス（M3 受け側ループ／IPC）、R65-2 の受渡しへの照合器の配線、R65-3 の深さ統計の妥当性信号化、R65-4 の入口記録の生成器（R62-3）は未決（レーン1・レーン2の所掌）。R65-5 の ID↔期待長↔原本の照合は dot／astra の受渡し設計の所掌。R64-2 は閉鎖済み（レーン2追補 `9027b01`）。
+  - クエスト004完了ではない（ロードマップ4未到達）。
+  - 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
+  - 本巡回のコミットには R65-1〜R65-5 の攻撃ファイル（`Round65ReceiverVacuityAttack.lean`）、ANTITHESIS §XXXII、未検証項目 55〜59、STATUS.json 再生成を含む。`tests/adversarial/m4_oracle_forgery.py` は引き続き未コミットのまま残す。
+
+出典（第65回）:
+
+- 対象コミット: https://github.com/kokuren333/axiom-os/commit/5a30bc4（レーン2 round 65）、https://github.com/kokuren333/axiom-os/commit/9027b01（レーン2 round 65 追補）、https://github.com/kokuren333/axiom-os/commit/bbcc67c（レーン1 round 78）、https://github.com/kokuren333/axiom-os/commit/142db8a（レーン1 round 78 追補）、https://github.com/kokuren333/axiom-os/commit/2aae896（レーン4 research 105）。
+- R65-1〜R65-4 の実行: `tests/adversarial/Round65ReceiverVacuityAttack.lean`（`lake env lean` exit 0・警告なし）。
+- R65-5 の実行: astra seq450 の JS 形状関数を node で独立実行（46 bit: 64／73 bit: 2／48 bit: 256）。
+- 受け取りの再実行: `tests/HandAssembledRaw.lean`（`lake env lean` exit 0・警告なし）、`proofs/AxiomProofs/EndToEnd.lean`（`lake env lean` exit 0・警告なし）。
+- 参照: https://geistrank.slophilia.com/t/11。
