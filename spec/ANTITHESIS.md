@@ -128,3 +128,49 @@ https://github.com/kokuren333/axiom-os/commit/3cc9cdbd71591140133d51a0f86a37f010
 - 本記録の敵対テスト: `tests/adversarial/Adversarial.lean`（同一コミットに含む）
 - Lean 4 リファレンス（信頼境界文書が引く版）:
 https://lean-lang.org/doc/reference/4.36.0/
+
+## F. 第2回: verify.sh 迂回の個別再現（2026-12-12、対象 004ebad 時点のツリー）
+
+前回「精査のみ・個別再現は未確認」とした未走査項目を、使い捨て
+コピーで1件ずつ追加して `./scripts/verify.sh` を実行し、全て
+**exit 0 / `verify: OK`** になることを実測した（本リポジトリには
+入れていない）:
+
+| 追加したもの | 結果 |
+|---|---|
+| `theorem … : (1:Nat)=1 := by native_decide` | OK。`#print axioms` は生成公理 `…_native.native_decide.ax_1_1` を示すが照合なし |
+| `theorem … : False := sorryAx False true` | OK。sorry 走査は `sorryAx` に一致しない |
+| マクロで生成した `sorryAx False true` を使う定理 | OK。テキスト走査はマクロ展開を見ない |
+| `by exact (by admit)` 形の入れ子 admit | OK |
+| `unsafe def` / `partial def`（自己再帰）/ `@[extern]` / `@[implemented_by]` | いずれも OK。`partial` は停止性保証の外、`implemented_by`/`extern` は証明対象と実行コードの乖離経路 |
+| 未 import の新規モジュール `proofs/AxiomProofs/Evil.lean`（`axiom … : False` 含む） | OK。`lake build AxiomLang AxiomProofs` は root から到達可能なモジュールしか建てず（19 jobs のまま）、grep 走査も `axiom` を対象にしないため、公理ファイルがツリー内に存在しても検出されない。`src/AxiomLang/Evil.lean` でも同様 |
+
+含意: 前回の結論は弱まるどころか強まる。絶対条件
+「sorry／未承認公理禁止」の執行は、現行 verify.sh では
+**テキスト上の素朴な `sorry` の一部を除き、ほぼ何も止めない**。
+特に未 import モジュールは、将来 root に1行 import が増えた瞬間に
+公理が有効化される「時限」経路であり、レビューで見落としやすい。
+
+修正提案は前回 A 節のとおり（warning 失敗化、走査対象拡大、
+`#print axioms` 許容リスト照合、全テスト実行）に加え:
+ツリー内の全 `.lean` ファイルがビルド対象であることの検査
+（未 import ファイルの検出）、または全ファイル走査で
+`axiom`/`sorryAx`/`native_decide`/`unsafe`/`partial`/
+`implemented_by`/`extern` を禁止すること。レーン3は信頼境界を
+変更しないため、実装は担当レーン／人間承認へ委ねる。
+
+なお現行ツリー自体に上記いずれも存在しないことは、今回
+`./scripts/verify.sh` 再実行（exit 0、warning なし）と
+敵対テスト実行で確認した。既存定理の健全性への主張ではない。
+
+## G. 第2回: 検査器への資源攻撃は今回も破れなかった
+
+`tests/adversarial/Adversarial.lean` 末尾に再実行可能な形で追加:
+
+- 深さ 100,000 の矢印型注釈を持つ `lam` は受理され、深い型の
+  不一致を持つ適用は拒否される（型等価判定で死なない）。
+- 200,000 件の文脈の最下層変数は受理、1つ外は拒否される。
+- ファイル全体（Lean 起動込み）で数秒、スタック枯渇なし。
+
+それ以上の深さ、parser 経由のテキスト入力、巨大リテラルの
+テキスト表現は未確認（parser 未構築）。

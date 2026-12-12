@@ -106,3 +106,29 @@ Note this output is informational: no script asserts it. -/
 #print axioms AxiomLang.infer_eval
 #print axioms AxiomLang.expect_self
 #print axioms AxiomLang.get?_lookupVar
+
+/-! ## Round 2 (2026-12-12): checker resource attacks that FAILED
+
+Deep type annotations and deep contexts do not kill the checker at
+these sizes (measured: whole file, Lean startup included, seconds).
+The `#eval`s below re-run the attack whenever this file is executed;
+a stack exhaustion would make the run fail.  Larger sizes and any
+text-parser route remain untested (no parser exists yet). -/
+
+private def deepTy : Nat → Ty
+  | 0 => .int
+  | n + 1 => .arrow (deepTy n) .int
+
+private def deepCtx : Nat → List Ty
+  | 0 => []
+  | n + 1 => .int :: deepCtx n
+
+-- 100,000-deep arrow annotation on a binder: accepted.
+#eval (infer [] (.lam (deepTy 100000) (.var 0))).map (fun _ => "ok")
+-- Deep type mismatch in application argument: rejected.
+#eval (infer [] (.app (.lam (deepTy 100000) (.litInt 1))
+  (.lam .bool (.var 0)))).map (fun _ => "ok")
+-- Variable at the bottom of a 200,000-entry context: accepted;
+-- one past the bottom: rejected.
+#eval (infer (deepCtx 200000) (.var 199999)).map (fun _ => "ok")
+#eval (infer (deepCtx 200000) (.var 200000)).map (fun _ => "ok")
