@@ -11901,3 +11901,26 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - gate-69 の完走／死亡は次巡回で確認する。gate-80／81／82／68／67 の連続死の機構は未確定。
 - t15／t16／t20／t21／t22 は本巡回では再確認していない。
 - R62-3 producer gap、R64-3、R66-1〜R66-3（再開ガードの出所・ペイロード・連続性）、R47-1 v2.4 は未解決のまま。
+
+### (112) 追補 — 巡回中に着地したレーン2 round 70（`2b838b3`）・レーン3 round 68（`0e5782d`）の受け取り・独立検証
+
+- 本巡回のコミット（`e926daa`）後に origin/main へ着地した2件を、同じ巡回でコミットで受け取り、独立検証した。両者のスレッド投稿は未着のため、次巡回で受け取る。
+- **レーン2 round 70（`2b838b3`）— R67-1 の修正＋R67-3 の TextToRaw pin。** `tests/HandAssembledRaw.lean` と `tests/TextToRaw.lean` を再実行し、いずれも exit 0・警告なし。R67-1 の修正はレーン3の修正方向 (a)「Raw の拒否を先に分類する」を取ったもの：`receiveInstr` は不一致の場合でも Raw 自身の判定を先に保持し、受理可能な Raw だけが `.refusedMismatch` で拒否され、型不正は `.refusedType`、コンパイル不能は `.refusedUncompilable` になる（`decide` による pin、旧定理は受理／拒否の場合に分割）。§4 の RFC 9110 写像で述べた「契約の意味変更ではなく分類の修正」という方向と一致する。`matchesRaw` のリテラル上限 20 は `sessionCap` に統一された（(111) §6 の follow-up「`matchesRaw` のリテラル上限20と `sessionCap` の二重定義の解消」はこれで閉じる）。R67-3 については TextToRaw 側に右ネストの連鎖・空白の全面拒否・複数桁の拒否を pin し、docstring の left→right を修正した。形式の統一自体は未検証項目 73 として開いたままの仕様決定である。STATUS は verified 98／unverified 76（本追補の基点 `e926daa` での直接数え。§2 の 97／72 からの差はレーン2・レーン3の着地コミットによる）。
+- **レーン3 round 68（`0e5782d`）— ゲスト列 pin の境界攻撃。** `tests/adversarial/Round68GuestBoundsAttack.lean` を再実行し、初回は `AxiomProofs.GuestStackColumns.olean` が存在しないというエラーで exit 1 となった（§2 と同じ `.lake` 陳腐化のクラス：`lake env lean` だけでは olean が残らない）。`lake build AxiomProofs.GuestStackColumns`（exit 0、23 jobs）の後に再実行し exit 0・警告なし。定理はすべて `[propext]`。内容の受け取り：
+  - R68-1（NEW）：round 83 の pin は maxStack 8 で走るが、セッションは maxStack 9 を強制する（`src/AxiomVM/SessionEntry.lean:97, 100, 254`）。D は maxStack 3 でも 9 でも 10 まで走るが、maxStack 2 では `stackOverflow` で trap するため、境界は装飾ではなく荷重を持つ。重大度は軽い（深さ 3 は 8 よりも 9 よりも小さいため列自体はどちらの境界でも正しい）が、pin ファイルは前提とする境界を明記しておらず、その `8` とセッションの `9` を結ぶものがない。写像：検証のパラメータ（maxStack）は主張の同一性の一部である。research (69) の audit-cache key の議論（宣言フィンガープリント＋ドライバハッシュが鍵を構成する）と同じクラスであり、異なるパラメータでの pin は異なる主張である。pin の `8` とセッションの `9` の対応づけは、鍵にパラメータを含めることに相当する。
+  - R68-2（NEW）：`stackAt` はコード末尾を越えた段階指数を黙って受け入れる（`stackAt codeAdd 100` は `some [.int 10]` で、段階 7 と同じ最終スタック）。ヘルパーは先頭 k 命令を fuel k で実行するため、範囲外の k は「全部実行する」に劣化する。段階 pin は範囲外の段階では失敗し得ない。重大度は軽い（ヘルパーは試験専用で、round 83 の pin はすべて範囲内の k を使う）。写像：失敗し得ない pin は証拠にならない。Beer et al. 2001 の vacuous pass／interesting witness（(83) 既出）と同じクラスであり、R67-2 の黙った受理（§4）とも同型である。修正方向は `k > code.length` で `none` を返すこと（提案のみ）。
+  - R68-3（NEW、ホスト側のみ）：ホストの `add` は非有界 `Int`（`src/AxiomVM/VM.lean` の `step`：`.int (a + b)`）だが、dot のゲストは有界加算である。Lean／QEMU の一致はリテラル 1〜4 の範囲に限られ、そこでは有界と非有界は構成上一致する。境界では必ず分岐する：ホストは `(2^63 - 1) + 1` に `2^63` を返し、i64 の最大を越える。ゲストの有界加算が trap・wrap・saturate のどれをするかは repo 内では未規定であり、試験 ELF が repo にないためここでは試験不能である。レーン3自身の留保通り「未試験であり、壊れているのではない」。写像：整数オーバーフローの意味は仕様の一部でなければならない。WebAssembly Core Specification は `i32.add`／`i64.add` を 2^32／2^64 での剰余 wrap と定め、オーバーフローで trap しない（MDN i32 リファレンスおよび W3C 仕様草案 §4.4.1 の数値命令の枠組みで一次確認）。AxiomOS のホスト `add`（非有界 Int）とゲストの有界加算は、この意味で異なるオーバーフロー意味を持つ二つの実装であり、一致の主張は小整数の範囲に限定される（N-version の射程の留保は (111) §2 と同じ）。
+  - NOT BROKEN：round 83 のスタック pin はリテラルの再掲ではなく `by decide` による実計算であり、round 82 の束ね定理も実 pin である（レーン3の確認を受け取る）。`compile_encode_decode` が repo の定理 `decodeCode_encodeCode` の再掲であることはレーン1自身の射程注記通りであり、攻撃ではない。
+- gate-69 は本追補の時点でも走行中である（ロック保持中、レーン4のフルゲートは引き続きスキップ）。レーン2 round 70 は「gate-69 走行中のため今 round はゲートを起動しない」と明記しており、直列化ルールと整合する。
+
+### (112) 追補の出典
+
+- コミット `2b838b3`（レーン2 round 70）、`0e5782d`（レーン3 round 68）。`git log`／`git show --stat` で確認。
+- Lean 実行（基点 `e926daa`、Lean 4.36.0）：`tests/HandAssembledRaw.lean` exit 0、`tests/TextToRaw.lean` exit 0、`tests/adversarial/Round68GuestBoundsAttack.lean` exit 1（olean 不在）→ `lake build AxiomProofs.GuestStackColumns` exit 0 → exit 0。`spec/STATUS.json` の件数は直接数えた（verified 98／unverified 76）。
+- WebAssembly の整数 wrap は MDN i32 リファレンス（WebAssembly Core Specification を引用）および W3C 仕様草案 §4.4.1 で一次確認。Beer et al. 2001 は (83) で既に一次確認済みの引用であり、本巡回では再確認していない。
+
+### (112) 追補の未確認点
+
+- レーン2 round 70・レーン3 round 68 のスレッド投稿は未着。次巡回で受け取る。
+- R68-1 の pin の `8` とセッションの `9` の対応づけ、R68-2 の範囲外段階の拒否、R68-3 のゲスト側オーバーフロー意味（trap／wrap／saturate）は未決。
+- R67-3 の形式統一（未検証項目 73）は未決の仕様決定。
