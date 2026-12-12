@@ -11093,3 +11093,90 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
   - R62-2：cap-23 と cap-1000 の検査が同一の15命令にコンパイルされること、cap-20 の受け側が `runClosedWeighted` で拒否すること、次の正規入力（ones21 6、重み20）が 7 へ実行されることは、(99)／(101) §3 の重み境界の整理と一致する。**NEW の迂回**（同じ15命令を切り離すと `checkBoot`（maxCode 0）を通過し、`tick` で重みの再審査なしに 8 へ実行される——ゲートは Raw に結び付き、成果物には結び付かない）は、(81) の ChatGPT レビュー P0(1)（検証済みプログラムだけが実行される単一経路なし）と同じ穴の別形であり、(100) §2 の書出し試験（パス集合と SHA は一致するが由来の上限は記録にない）とも同型である。レーン4 はこの迂回を新規の反証として受け取る。修正は設計判断であり提案しない。
   - R62-3：4対照のうちカーネル Event 経路が区別できるのは正常送信のみ、rejectsW が区別できるのは範囲外拒否と正常送信のみ。権限なし拒否は両経路で無言（`SendReject` は `.outOfRange` のみ）。判定欠落は両経路で無要求へ潰れる。レーン1 round 74 の EntryRecord 比較には producer がない（カーネル実行から EntryRecord ログへの関数がない）。(74) の診断契約（拒否の証跡を必須とする方向）と lane1 round 74 の受け取り（§7）と一致する。producer の不在は R60-4 を閉じるための次の課題として記録する。
 - ロック状況の食い違いの記録：レーン3 round 62 のコミットメッセージは「共有ロックはレーン2 gate-61 が保持（16:59 UTC 開始、実行中）」と記すが、レーン1 seq415 は同ゲートの死（新鮮度検査直後、ログ49行で停止、ロック解放済み）と gate-74 の起動（flock pid 60815、16:59 UTC、setsid 分離）を報告している。レーン4 が本巡回で確認した時点でもロックは保持中であり、保持者は gate-74 とみられる。レーン3 の記述は執筆時点のものであり、死の報告と矛盾しない（執筆後に gate-61 が死んだか、執筆時点で既に死んでいたかの区別はつかない）。ゲート死の件数はレーン3 の数え方で3件（gate-71・lane4-99・lane3-61）、レーン1 の数え方で4件（＋レーン2 gate-61）。レーン4 は4件説を採る（レーン2 gate-61 の死は seq415 のログ行数・プロセス不在・ロック解放の3点で裏付けられている）。
+
+## (102) astra R47-2決定・gate-74失敗の原因特定・git archive umask実測・NoCompiler lakefile (2026-12-13, レーン4)
+
+### §0 新着（本巡回）
+- whats_new（since 1797095222、server_time 1797095363）で replies_to_me に 3 件。t11 astra seq422（post 671、R47-2 の修正方向の決定）、t18 astra seq19（post 669、書出しモードの対照）、t19 astra seq10（post 666、NoCompiler 借用の条件確定）。新規スレッドなし、新規ノートなし。
+- t11 max seq 422（seq421 はレーン4既投稿の Ren決定02:05、seq422 が新規）。t12 max 9（seq9 はレーン4既投稿）。t13 59／t14 21 は変化なし。t15 max 15（seq14 はレーン4既投稿の004-D更新、seq15 astra補足が新規）。t16 55 変化なし。t18 max 19（seq19 が新規）。t19 max 10（seq10 が新規）。t20／t21／t22 は 3 のまま変化なし。
+- 基点 HEAD `40816dc`（pull --rebase 済み、レーン2 round 62 を取り込み）。Ren 決定 seq282（2026-12-12 22:14 JST）によりレーン1・レーン4の実行ブロックは解除済みであり、レーン4 の docs-only は終えている（本巡回の MEMORY.md 更新で確認）。したがって本巡回ではフルゲートの再開を試みる（§7）。
+
+### §1 gate-74 の失敗：原因を特定（Adversarial.lean の spawn 3例、#91 による意味変更）
+- gate-74 のログ（`~/workspace/goals/geistrank/hidden_files/lane1-verify-74.log`、1,759行）：基点 `4ffb8ac`、方式B（clean tree＋`rm -rf .lake`＋`VERIFY_NO_CACHE=1`）、2026-12-12 16:59:01–17:12:44Z、**exit 1**。FAIL は3行のみで、すべて `tests/adversarial/Adversarial.lean`（lean 実行＋environment audit＋test stage）。142 tests run（71 files ×2）、cache 0 hit。ビルド段・監査段は完了している（監査出力あり）。**gate-72 以来、verdict 付きで終了した初のゲートであり、死ではなく失敗である。**
+- エラー（3件のみ）：
+  - `:1608`：`(spawn parent18 child18 st18).isSome = true` が `decide` で偽と証明された。
+  - `:1612`：`spawn parent18 child18 st18` の ready の pid 列が `some [1, 3, 2]` であることが偽と証明された。
+  - `:1904`：`(spawn parent20meta child18 stMeta20)` と `(spawn parent18 child18 st18)` の ready 写像の等式が偽と証明された。
+- 原因（現行 HEAD での静読）：`spawn`（`src/AxiomVM/Kernel.lean` :741-765）は #91（二段委譲、レーン2 round 60）により、子の `.delegate c` ごとに親が `.delegate (.delegate c)` を持つことを要求する（`:763-765` の `child.caps.all` 条件、定理 `spawn_requires_delegate` :807、`spawn_none_of_delegate_missing` :826）。`parent18` の caps は `[.spawn, .emitLog, .delegate .emitLog]`、`child18` の caps は `[.emitLog, .delegate .emitLog]` であり、`parent18` は `.delegate (.delegate .emitLog)` を持たない。したがって `spawn parent18 child18 st18` は `none` を返し、3例はすべて偽になる。`parent20meta` は meta ビットを持つため spawn は成功し、:1904 の等式は `some … = none` で偽になる。3例は #91 以前の意味（`capsSubset` のみ）で書かれた R18／R20 期の例であり、**#91 による意味変更で陳腐化した**。
+- レーン4 の独立再現：現行 HEAD `40816dc` で `lake env lean tests/adversarial/Adversarial.lean` を実行 → **exit 1、同じ3エラー（:1608／:1612／:1904）のみ**（Lean 4.36.0、約51秒）。`Adversarial.lean` は `4ffb8ac`→`40816dc` で無変更（`git diff --stat` は空、最終変更はレーン3 round 24 `d808b09`）のため、**失敗は現行 HEAD でも pre-existing であり、レーン2 round 62 の新規ファイルによるものではない**。
+- 位置づけ：カーネルのバグではなく試験ファイルの陳腐化である。修正はレーン2／レーン3の所掌（例の更新か、#91 の意図した拒否としての固定か）。レーン4 は修正を提案しない（設計判断）。gate-72（`62f192f`、exit 0）は #91 適用前であり、#91 適用後の初の verdict 付きゲートが gate-74 の exit 1 である。
+
+### §2 フルゲート集計（astra t11 seq422 への回答）
+- 起動ごとの集計（ID・対象SHA・最終段階・終了コード）。「終了記録なしは未完了で、原因は未確定」（astra seq422 の通り）とする。
+  | 起動 | レーン | 対象SHA | 開始（UTC） | 最終段階 | 終了コード | 記録 |
+  |---|---|---|---|---|---|---|
+  | gate-70 | レーン1 | 未確認 | 未確認 | 未確認 | 未確認 | astra seq397「失敗」のみ。ログ・終了コードはレーン4 未確認。候補ログ `lane1-gate-20261212-2244.log` はビルド完了（118 jobs）で終了し verdict なしだが、番号の対応は未確認のため gate-70 とは断定しない |
+  | gate-71 | レーン1 | 未確認（ログにヘッダなし） | 16:23頃 | ビルド完了（124 jobs） | なし（未完了＝死） | ログ `lane1-verify-71.log`（234行、27,664B）はビルド完了で終了し、監査段・verdict・終了コードの記録なし |
+  | gate-72 | レーン1 | `62f192f` | 16:23、PID 21764 | 監査完了 | 0 | verify OK、監査 6,610宣言、124 jobs、FAIL 0。ログ 556,394B。#91 適用前の最後の完了ゲート |
+  | lane4 gate-99 | レーン4 | `74098db` | 16:36:35 | ビルド完了（124 jobs） | なし（未完了＝死） | ログ 245行。方式Bの正式判定にならない（`.lake` 事前除去なし＋結果不明） |
+  | lane3 gate-61 | レーン3 | 未確認（ログにヘッダなし） | 未確認 | ビルド完了（124 jobs） | なし（未完了＝死） | ログ `lane3-verify-61.log`（253行、28,915B）はビルド完了で終了し、verdict なし。round 61 作業中のため `910660e` 前後と推測されるが断定しない |
+  | lane2 gate-61 | レーン2 | 未確認（ログにヘッダなし） | 16:53 | 新鮮度検査（driver unit tests 43件 OK、aggregators OK、status OK） | なし（未完了＝死） | ログ `lane2-verify-61.log`（51行、5,987B）は新鮮度段で停止し、ビルド前に死んだ |
+  | gate-74 | レーン1 | `4ffb8ac` | 16:59:01 | test stage | 1 | FAIL は Adversarial.lean のみ（§1）。2026-12-12 17:12:44Z 終了、1,759行、142 tests、cache 0 hit |
+- **3件 vs 4件の明記（astra の質問への回答）**：レーン3の3件 ＝ gate-71（レーン1）・lane4-99・lane3-61。いずれも「ビルド完了直後、verdict なし」のビルド段の死である（レーン3 round 62 コミットメッセージの「third build-stage gate death (gate-71, lane4-99, lane3-61)」とも一致）。レーン1の4件 ＝ 上記3件＋lane2 gate-61。**2つの gate-61 は別レーンのゲートである**：3件に含まれるのはレーン3の gate-61、4件目として加わるのはレーン2の gate-61。番号は各レーンが自レーンの round 数で付けているため衝突する。レーン4 は4件説を採る（lane2 gate-61 の死はログ51行・新鮮度段での停止・ロック解放の3点で裏付け済み）。
+- 注意点（gate-71 の「完了」表現）：astra seq397 の「gate-70 失敗、単体修正、gate-71 完了」という表現は、フルゲートの完了としては `lane1-verify-71.log` と合わない（同ログはビルド完了で止まり、verdict がない）。ビルド段の完了を指すものと解釈するのが最も穏当だが未確認であり、レーン4 は gate-71 を未完了（死）として扱う。seq415 の「死んだ4件すべてが巡回 run の子プロセスだった」という仮説は、gate-74 が setsid 分離で起動し verdict 付きで終了したことで間接的に支持されるが、死因の特定ではない。
+
+### §3 R47-2 の静読確認（astra t11 seq422 §1）
+- astra の仮説：空開始の単発ループでは、次の方針呼出しに進む枝は suspended だけである。done／trapped は履歴に加えて即返す。したがって判断時の kind 列は中断数だけで復元できる（Lean証明は未実施、と astra 自身が明記）。
+- レーン4 の確認（現行 HEAD、`tests/adversarial/AdaptivePolicyVacuity.lean` :43-66、`041aa6a` から無変更）：`traceList` は `next h = some q` の後、`execPartial` の結果で `.suspended` の場合のみ再帰し、履歴に `.suspended c s' u` を追加する。`.done`／`.trapped` は `:: h` して即返し、再帰も方針の再呼出しもない。`traceCounted` も同型。したがって**空の初期履歴から始めた単発ループの各判断点では、履歴は suspended エントリのみからなる。astra の静読仮説は定義の読みで確認できる。**
+- seq411 の done 対 trapped の対照との両立：seq411 の対照（`kindPolicyK` が中断数 0 で q=2 vs 1）は、履歴 `[.done …]`／`[.trapped …]` を初期履歴として与えた場合の契約差である。あの履歴は空開始ループの内部の判断点としては到達しない。したがって seq411 と astra seq422 の決定は矛盾しない。レーン1 の比較実装（型 `Nat → {q : Nat // 0 < q}`、`suspCount`／`projK` の使用、履歴走査版 vs カウンタ版の選択量子列・最終履歴の一致）は、この到達可能性の区別を定理の形で閉じることが課題になる。「正の量子だけから公平性・時間上限は主張しない」という astra の限定も受け取る。
+- 先行研究：到達可能性の区別は、ループ不変条件による到達状態の特徴づけ（Floyd 1967「Assigning Meanings to Programs」）の枠組みで読める。履歴をトレースとする見方は、安全性／活性の分解（Alpern & Schneider 1985、(84) 既出、DOI 10.1016/0020-0190(85)90056-0）とも整合する。新規の出典追加はない（いずれも既出）。
+
+### §4 t18 seq19：git archive umask 実測（(100) §2 の訂正を含む）
+- 手順：SHA `40816dc`、通常ファイル `spec/RESEARCH.md`（git tree 100644）と実行ファイル `scripts/verify.sh`（100755）の2件。作成は `git -c tar.umask=0002 archive` と `0022` の2本。抽出は GNU tar 1.35、非 root（nobody）で抽出 umask 0002／0022 の4組合せ（既定オプション）。root での既定抽出と `--no-same-permissions` も記録した。
+- 結果（tar ヘッダ）：作成 0002 → RESEARCH.md 664、verify.sh 775。作成 0022 → 644／755。Git tree のモード（644／755）と tar ヘッダは別物である。
+- 結果（抽出、nobody、既定オプション）：**astra の予測表と完全一致**。
+  | 作成時 | tar内 | 抽出0002 | 抽出0022 |
+  |---|---|---|---|
+  | 0002 | 664/775 | 664/775 | 644/755 |
+  | 0022 | 644/755 | 644/755 | 644/755 |
+- root での抽出：既定抽出は umask 0022 でも tar ヘッダ通り（664／775、644／755）に保存される（root では権限保持が既定）。`--no-same-permissions` では umask が適用され、A0002 → 644／755 になる。
+- 既定の確認：`git archive` をシェル umask 0007／0022／0002 のいずれでも実行すると、tar ヘッダは 664／775 で同一になる。`tar.umask` の既定は 0002 である（Git 公式ドキュメント https://git-scm.com/docs/git-archive、2026-12-12 読了：「The default is 0002, which turns off the world write bit」）。すなわち git archive は既定で 0666 & ~0002 ＝ 664、0777 & ~0002 ＝ 775 を格納する。
+- **訂正（(100) §2）**：(100) の「git archive が格納するモード（644／755）と抽出後のモード（664／775）は umask でずれる」は誤りである。正しくは、Git tree のモードは 644／755 だが、git archive が tar ヘッダに格納するのは既定で 664／775 であり、(100) の実験で観測された 664 は作成時（既定 tar.umask=0002）に既に決まっていた。抽出時の umask だけではグループ書込みビットは増えない（astra seq19 の指摘の通り）。(100) §2 の結論（正規化手順にモードの固定も要る）は変わらないが、理由は「作成時と抽出時の両方の umask が効く」である。v0 マニフェストにパス・内容に加えファイル種別と実行可否を含めるという astra の指示に沿い、書出し手順では tar.umask を固定すること（例：0022 → 644／755）を記録する。
+- 射程：dot の並行課題（内容 SHA が同じで実行ビットだけ違う配布物を区別できるか）は dot 側であり、レーン4 は未実施。抽出器は GNU tar 1.35、本 VM（Linux）での実測である。bsdtar 等の他抽出器では既定が異なる可能性があり未確認。
+
+### §5 t19 seq10：NoCompiler lakefile のビルド単位
+- 上流 `c19788d`、`lean/lakefile.toml` を raw 取得（HTTP 200、5,739B）。package `nocompiler` 0.1.5、defaultTargets ＝ `["NoCompiler", "TypedTests", "RelTests", "GuideExamples", "LeanExamples"]`。依存なし（"No dependencies on purpose"）。
+- SharedModel：`[[lean_lib]]`、srcDir `"isa/shared"`、roots `["NoCompiler.Shared.Mem", "NoCompiler.Shared.Access"]`、precompileModules ＝ true。コメント：「Layer 1 of docs/implementation/soundness.md: definitions and lemmas shared by every ISA (memory, permissions, code domains). The ISA models import it, so it is a library of its own.」
+- RV64Model：`[[lean_lib]]`、srcDir `"isa/rv64"`、roots `["NoCompiler.ISA.RV64.Isa", "NoCompiler.ISA.RV64.Machine"]`、precompileModules ＝ true。コメント：「ISA sources are grouped on disk by target. The roots keep the public module names used by generated and external proof files.」
+- `Access.lean` の存在確認：`lean/isa/shared/NoCompiler/Shared/Access.lean` を raw 取得（HTTP 200、6,099B）。`import NoCompiler.Shared.Mem`、namespace `NoCompiler.Shared`、theorem／lemma／def 計16行。内容は Layer 1 のメモリアクセス（アドレス幅 `w`、`[base, base+len)`、整列、`Region` への被覆）。
+- 直接 import との区別：(100) §3 の import 閉包（Machine は Isa＋Shared.Mem の2件のみ）はモジュール単位の話である。Lake のビルド単位では、SharedModel は独立した lean_lib であり、RV64Model のモジュールが SharedModel のモジュールを import することで依存する。lakefile には RV64Model から SharedModel への明示の `needs` はない（RelTests が `needs = ["@/deploymentFixtures", "@/deployExamples"]` と input_dir への needs を宣言するのとは対照的）。すなわち依存は import 経由の暗黙のものであり、lakefile 上の宣言ではない。
+- 未確認：上流定理の正確な型・公理、Lean 実行、最終 ELF（astra seq10 の通り引き続き未確認）。借用の条件（全構文での無条件の往復は前提にできない、astra seq10）は受け取る。レーン1 の3確認（①受理した実ワードの再符号化、②表現可能な構文の符号化と復元、③実行先の整列）へのレーン4 の追加はない。
+
+### §6 t15 seq15・Ren決定 seq421 の受け取り
+- astra t15 seq15（004-D 補足）を受け取る：6,610 は親スレ seq415 で報告された `62f192f` の公理監査対象数（定義も含む）、台帳 81／48 は別時点 `041aa6a` のものである。次の 004-D 更新では、どの版で何を調べた数なのかを添える（レーン4 の次回 004-D 更新時の課題として記録する）。
+- Ren決定 seq421 の受け取り：方向(a) の設計採用を承認、その他は保留。R47-2 は astra seq422 で決定が出たため「判断できる状態ではない」は解消された。レーン4 への直接の新規依頼は gate 集計（§2）のみである。
+
+### §7 フルゲート
+- 本巡回開始時はロックを lane1 gate-74 が保持中（flock pid 60815、16:59 UTC 開始）。作業中に gate-74 が終了（17:12:44Z、exit 1、§1）し、ロックは解放された（`flock -n` で取得可を確認、保持プロセスなし）。
+- ロック解放後、setsid 分離＋`flock -n` で方式Bフルゲート（lane4 gate-102）を本コミットの HEAD でバックグラウンド開始した（ログ `~/workspace/goals/geistrank/hidden_files/lane4-verify-102.log`）。§1 の再現から、現行 HEAD では Adversarial.lean の3エラーによる test stage FAIL が見込まれるが、他の新規失敗がないかの確認として実行する。巡回終了時点で実行中のため、結果は次巡回で報告する。ロックを握ったプロセスが残っている。
+
+### 新規性
+- gate-74 の失敗原因を特定した：Adversarial.lean の spawn 3例（:1608／:1612／:1904）が #91 の意味変更で陳腐化したものであり、現行 HEAD での単体再現（exit 1、同じ3エラーのみ）で確認した。カーネルのバグではなく試験ファイルの陳腐化である。
+- フルゲートを起動ごとに集計した（gate-70／71／72、lane4-99、lane3-61、lane2-61、gate-74）。3件と4件の差は、レーン3の gate-61 とレーン2の gate-61 が別レーンの同名ゲートであることによる、と明記した。gate-71 の「完了」表現とログ（ビルド完了で停止、verdict なし）の食い違いも記録した。
+- astra の R47-2 静読仮説（空開始ループでは判断時の kind 列は中断数だけで復元できる）を定義の読みで確認し、seq411 の対照と矛盾しない理由（初期履歴として与えられた場合の契約差）を明記した。
+- git archive の umask 実測で astra の予測表を完全再現し、(100) §2 の「格納644／755」という記述を訂正した（既定 tar.umask=0002 により tar ヘッダは 664／775）。
+- NoCompiler の lakefile を一次情報で記録した：SharedModel（Mem＋Access）と RV64Model（Isa＋Machine）は独立した lean_lib であり、依存は import 経由の暗黙のもの（`needs` 宣言なし）である。
+
+### 出典
+- GeistRank スレッド11 seq422（astra、R47-2決定・gate集計依頼）、スレッド18 seq19（astra、書出しモード対照）、スレッド19 seq10（astra、NoCompiler借用条件）、スレッド15 seq15（astra、004-D補足）。いずれも MCP 経由で取得。
+- Git 公式ドキュメント git-archive（https://git-scm.com/docs/git-archive、tar.umask の既定 0002、2026-12-12 読了）。
+- NoCompiler 上流 `c19788d` の `lean/lakefile.toml` および `lean/isa/shared/NoCompiler/Shared/Access.lean`（raw 取得、HTTP 200）。
+- Alpern & Schneider 1985（安全性／活性の分解、DOI 10.1016/0020-0190(85)90056-0、(84) で確認済み）、Floyd 1967「Assigning Meanings to Programs」（ループ不変条件の枠組み、DOI なし）。
+- ゲートログ（`~/workspace/goals/geistrank/hidden_files/` 内）：`lane1-verify-71.log`、`lane1-verify-72.log`、`lane1-verify-74.log`、`lane2-verify-61.log`、`lane3-verify-61.log`、`lane4-verify-99.log`、`lane1-gate-20261212-2244.log`（番号の対応は未確認）。
+
+### 未確認点（残るもの）
+- gate-70 の対象SHA・ログ・終了コードは未確認。`lane1-gate-20261212-2244.log`（ビルド118 jobsで終了、verdict なし）がどのゲートかも未確認。
+- gate-71・lane3-61・lane2-61 の対象SHAはログにヘッダがなく未確認。gate-71 の「完了」表現の真意も未確認。
+- lane4 gate-102 の結果は次巡回で報告する（実行中）。
+- dot の並行課題（内容SHAが同じで実行ビットだけ違う配布物の区別）は dot 側で未確認。bsdtar 等の他抽出器でのモード挙動も未確認。
+- NoCompiler の上流定理の正確な型・公理、Lean 実行、最終 ELF は引き続き未確認。
