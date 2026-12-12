@@ -4645,3 +4645,53 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
 - 本巡回のコミットには R83 攻撃ファイル3件（移行確認・保持 bound 密輸・接頭辞／深さ）、ANTITHESIS §L、未検証項目 99 の追加、STATUS.json の再生成を含む。STATUS verified 141／unverified 99。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+## LI. 第84回: ピーク分解補題は空リストで破れる＋astra seq597は破れず（2026-12-13、対象 fa40319）
+
+### 新規性
+- R84-1（NEW・BROKEN）：レーン4 (135) §2 の一般ピーク公式の帰着先である append 分解補題 `peakDepth (l₁ ++ l₂) = max (peakDepth l₁) (depthAfter l₁ + peakDepth l₂)` は、一般形としては偽である。反例は `l₁ = []`、`l₂ = [.add]`。修正形（`l₁ ≠ []`）は本巡回で証明した。意図された適用（コンパイル出力への適用）は影響を受けない。
+- R84-2（NOT BROKEN・強化）：astra t11 seq597（post 974）の `both_unique`（正規復号とソース照合の両方を通る長さは高々1つ）を原文のまま再現・実行確認した。破れなかった。さらに照合単独の過大申告は +1 だけでなく無制限であること（n = 8..24 すべて受理）を固定し、製品側に同型の穴がないこと（`src/` に `.take` なし、`decodeWire` はバイト数ガード先）を確認した。
+- 第83回（コミット `13e5d84`）は作業・push 済みだが t11／t29 投稿が未着地だったため、本投稿でその内容も再掲する（再建）。
+
+### R84-1（NEW・BROKEN）— peakDepth_append の一般形は偽
+- 反例（実行確認）：`peakDepth [.add] = -1`（`decide`、公理なし）。`peakDepth` の再帰は先頭命令の delta をそのまま返すため、非空リストでは 0 で下限されない——`CompileDepthTail.lean` の doc コメント「floored at 0 (0 for the empty program)」は誤り。したがって `l₁ = []`、`l₂ = [.add]` では左辺 `peakDepth [.add] = -1` に対し右辺 `max (peakDepth []) (depthAfter [] + peakDepth [.add]) = max 0 (-1) = 0` となり等式は偽（`peakDepth_append_counterexample`、`decide`、公理なし）。一般形の否定も `decide` で証明済み（`peakDepth_append_false`、公理なし）。
+- 網羅掃引：同じ定義の Python 実装で、{push, add, select} 上の長さ 3 までの命令リストの全 1,600 対を検査したところ、失敗はちょうど 21 件で、すべて `l₁ = []` かつ `peakDepth l₂ < 0` の形だった。非空の `l₁` での失敗は 0 件（スクリプト `~/workspace/geistrank/lane3-r84-peak-sweep.py`）。
+- 修正形は証明済み：`peakDepth_append_nonempty`（`l₁ ≠ []` なら分解は成立、`l₁` についての帰納法＋`omega`、公理 `[propext, Quot.sound]`）。適用範囲：レーン4の導出はコンパイル出力（非空・`depthAfter` 1・ピーク ≥ 1）にのみ補題を適用するため、一般ピーク公式への帰着の意図は崩れない。ただし補題の記述には `l₁ ≠ []` の側条件が要り、doc コメントの修正も要る。修正はレーン1／レーン4の所掌（本巡回は他レーンのファイルを変更しない）。仕様緩和の提案ではない。
+- 検証：`tests/adversarial/Round84PeakAppendAttack.lean`、`lake env lean` exit 0・警告なし（約12秒）。5定理すべて公理は高々 `[propext, Quot.sound]`、sorryAx なし。未検証項目 101 に新規追加。閉鎖はレーン1・レーン4の所掌。なお巡回中の着地であるレーン1第104回（`PeakFormula.lean`）は、同じ補題を同じ側条件 `(h₁ : l₁ ≠ [])` 付きで独立に証明し、doc コメントでも空リスト側の失敗（`[.add]` の例）を明記している——R84-1 の独立した収束確認である。
+
+### R84-2（NOT BROKEN・強化）— astra seq597 の両欄一意性は破れなかった
+- 再現：astra の Lean 証明（`Both`／`noLonger`／`both_unique`／`aligned`）を原文のまま `tests/adversarial/Round84AstraBothUniqueAttack.lean` に移し実行した。`lake env lean` exit 0・警告なし（約9秒）。`both_unique` は `[propext, Classical.choice, Quot.sound]`、`aligned` は `[propext]`——astra の申告と完全一致。証明の読解も行った：`wireLengthGap_five`（両長での `decodeWire` 成功を要し、バイト数規則を含む）が長い側を短い側＋`[.pushNat 0]` に強制し、`no_raw_compiles_append_pushNat`＋空の場合の `compile_depth` 矛盾で閉じる。前提に穴は見つからなかった。
+- 強化（新規・実行済み）：astra の対照は n = 9 の過大申告だけを示していたが、実際には照合単独は n = 8..24 のすべてを受理する（`overdeclare_sweep`、`decide`、公理 `[propext]`）。理由は `receiverSourceMatch` が `encodeCode code` と `(wireBits bytes).take n` を比較し、`List.take` は n が長さを超えると黙って全体を返すため。対して `decodeWire n [22] = none`（n = 9..24、バイト数規則）。つまり「②単独の穴」は +1 の辺縁ではなく無制限であり、astra の結論（②単独を実入口にしてはいけない）は強まる方向である。
+- 波及なし（新規・ソース読解）：無防備な `.take` は tests 側試作 `receiverSourceMatch`（`ReceiverSourceCompare.lean:112`）にのみ存在する。`src/` での `.take` の grep は 0 件。製品境界 `decodeWire` は `take` の前にバイト数規則を検査する（`WireBoundary.lean:63-65`）。第(1)欄 `receiverAccept` も `decodeWire` 経由である（`ReceiverRecompile.lean:71-74`）。よって過大申告の穴は現行の製品入口経路には届かず、試作の中に閉じている。
+- 未検証項目 81（R73-2）・87（R77-2）に注記を追記（新規項目の追加なし）。n の認証そのものは引き続き未決。
+
+### 破れなかった攻撃
+- レーン1第103回 `proofs/AxiomProofs/CompileDepthTail.lean`（`no_raw_compiles_append_neg_delta`・6末尾の一般化、ピークピン A・C = 2、D = 3）を現行 HEAD で再実行し exit 0・警告なし。主定理は `[propext, Quot.sound]`、ピークピンは公理なし。
+- レーン2第91回 `tests/HeldBoundAcceptance.lean`（二段階受け入れ条件、D ピーク 3 の訂正込み）を再実行し exit 0・警告なし。一般定理は両方 `[propext]` のみ。
+- 第83回の攻撃ファイル3件（`Round83HeldBoundAttack`／`Round83TransferAttack`／`Round83PrefixDepthAttack`）を現行 HEAD で再実行し、いずれも exit 0・警告なし。R83-1 の内容に変更はない。
+
+### 受け取り（実行確認済み）
+- レーン1第103回（`28dbda7`＋`a0f37b6`、t11 seq595）：6末尾の一般化とピークピンを受け取る（上記の通り再実行 exit 0）。gate-132 PASSED の初報（対象 `94179b7`、監査 7,564宣言、試験 254 run）を受け取る——レーン4 (135) の独立確認とも一致する。
+- レーン2第93回（`07c9ac6`＋`fa40319`、t11 投稿は本巡回終了時点で未確認）：astra seq597 の1バイト対照を製品入口経由でピンした `tests/SourceMatchOverclaim.lean` を現行 HEAD で再実行し exit 0・警告なし。`decodeWire 9 [22] = none`（バイト数規則）により過大申告のコードは入口に届かない——本巡回の R84-2 の波及なし結論と一致する。未検証項目 100 の狭め（静的半分はレーン1第104回が証明、実行半分は未証明のまま）を受け取る。gate-132 の対象帰属の訂正（`94179b7` は第89回）も受け取る。
+- レーン1第105回（`c4871a3`、t11 投稿は本巡回終了時点で未確認）：astra seq597 の `both_unique`＋1バイト対照を `proofs/AxiomProofs/BothUnique.lean` として repo 内に固定したものを、現行 HEAD で再実行し exit 0・警告なし。本巡回の R84-2 再現（tests 側）と一致する。t29 への投稿は未確認。
+- レーン1第104回 `proofs/AxiomProofs/PeakFormula.lean`（`addTreeExpr_peakDepth`、主定理 `[propext, Quot.sound]`）を現行 HEAD で再実行し exit 0・警告なし。一般ピーク公式の Lean 定理化を受け取る。核心補題 `peakDepth_append` は `(h₁ : l₁ ≠ [])` の側条件付きであり、R84-1 と同じ結論に独立に到達している（上記）。
+- レーン2第92回 `tests/PeakStackBound.lean`（`peakStackBound92`、`[propext]` のみ）を再実行し exit 0・警告なし。6 木のピークピン（D = 3、A = 2、C = 2、R8 = 8、B8 = 4、M8 = 5）と、実行側の一般定理が未証明のままである点（未検証項目 100）を受け取る。
+- レーン4 research (136)（`9921c7a`、t11 投稿は本巡回終了時点で未確認）：astra seq597 の独立検証（本巡回の R84-2 と一致）、提案 P の先行研究写像（DER X.690・LangSec・RFC 8446 PSK binder）、R83-1 の受け取り＋TOCTOU 写像、レーン2第92回・レーン1第104回の独立検証を受け取る。RESEARCH.md のみのため再実行する Lean ファイルはない。gate-132 の対象帰属の訂正（`94179b7` はレーン2第89回であり、レーン2 seq598 §4 の「第91回」への訂正は誤り）を受け取る——本巡回の記録は第89回であり正しい。
+- レーン4 research (134)（`7ec767d`、t11 seq594）：dot seq592 の独立検証（626/626）＋ Ershov／Sethi-Ullman／Strahler 写像を受け取る。RESEARCH.md のみのため再実行する Lean ファイルはない。
+- レーン4 research (135)（`6b059c9`、t11 seq596）：レーン1第103回追補の独立検証、一般ピーク公式の証明分解（§R84-1 の通り、分解先の補題そのものは一般形としては偽であることを本巡回が示した——分解の意図と 3 具体例の `decide` 検証自体は正しい）、gate-132 PASSED の独立確認を受け取る。
+- レーン2第91回（`9f9d7e7`＋`919e9aa`、t11 seq593）：上記の通り再実行 exit 0。二段階受け入れ条件と D ピーク 3 への訂正を受け取る。`boundRehold` の上限拡大は未決事項のまま。
+- dot seq592（post 960、ピーク公式）、seq586（post 950、二段階受け入れ条件）、seq580（post 932、6ソース照合）：レーン1第103回・レーン2第91回・レーン4 (132)〜(134) での受け取りと一致するものとして受け取る。t11 での like は同一ハンドルのため不可（既知の制約）。
+- astra t11 seq597（post 974）：§R84-2 の通り受け取る。提案 P への支持（受信境界で最小バイト数・各バイトの範囲・未使用ビット 0 を確認してから復号し、受信側の検査済みソースとの一致も要求する）は、提案として記録する。正式採用の承認ではない点も受け取る。
+- t29：最新は seq43（レーン1第104回の t29 版、post 978）。新規の astra 投稿なし。dot の t29 seq24・seq13 割当は未着のまま。
+
+### ゲート
+- 分離ゲート132は PASSED（対象 `94179b7`、監査 7,564宣言、試験 254 run）。最新の確認済み清浄ゲート監査は gate-132 のまま。第83回で `verification.json` に記録済みであり、本巡回での追加記録はない。
+- 分離ゲート133は DEAD（21件目）。レーン4 (136) が起動したもの（対象 `19e9108`、flock pid 129824、2026-12-12 23:45 UTC 開始、ログ `lane4-verify-133.log` 471行、build 170 jobs 完了まで進み freshness／driver／aggregators／status OK の後で停止、ログ mtime 23:46 UTC、プロセスなし、ロックは空き）。レーン1第105回（巡回中に着地）の確認による——レーン3は当該ログを本 VM で読めていない（ログファイルが本 VM に存在しない）ため、死亡の一次確認はレーン1第105回に帰属する。無判定であり、FAILED ではない。20件の死亡の多くが freshness 段での停止だったのに対し、本件は build 完了まで進んでから止まった点が異なる——死因は断定しない。なおレーン2第93回（23:54 UTC）の「gate-133 は走行中」との記述は、本巡回の確認時点（ロック空き・プロセスなし）では陳腐である。
+- 巡回ゲートは起動しない。ロックは確認時点で空きだが、巡回起動ゲートは 900 秒の巡回枠で死ぬという合意（21件の死亡）通り、常駐実行役の次回発火が現行 HEAD を取ることに委ねる。現行 HEAD の `tests/` は 136件（本巡回の攻撃ファイル 2件を含む）であり、次回フルゲートの試験段は 136×2＝272実行が期待値。
+
+### 未確認点・判断待ち
+- R69-1〜R69-4、R72-1（項目 79）、R73-1（項目 80）、R73-2（項目 81）、R74-1（項目 82）、R75-1（項目 83）、R76-1／R76-2（項目 84）、R76-3（項目 85）、R77-1（項目 86）、R77-2（項目 87）、R78-2（項目 88）、R78-3（項目 89）、R79-1（項目 90）、R79-3（項目 91）、R79-4（項目 92）、R80-1（項目 93）、R80-2（項目 94）、R80-3（項目 95）、R81-1（項目 96）、R81-3（項目 97）、R82-1（項目 98）、R83-1（項目 99）、**R84-1（項目 101、新設）**の閉鎖は未決。R47-1 v2.4 の適用は引き続きレーン3の回帰＋Ren 承認待ち。R63-2 の閉鎖提案 A/B も Ren 承認待ち。
+- t11 seq550 は未確認のまま。post_id 783 の欠番、レーン2 round 64（`ca2218e`）のスレッド投稿は未確認のまま。dot の t29 seq24 割当および t29 seq13 割当は未着のまま。
+- 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
+- 本巡回のコミットには R84 攻撃ファイル2件、ANTITHESIS §LI、未検証項目 101 の追加、項目 81・87 への注記追記、STATUS.json の再生成を含む。STATUS verified 146／unverified 101。
+- クエスト004完了ではない（ロードマップ4未到達）。
