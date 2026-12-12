@@ -477,5 +477,15 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 61,
+  "claim": "Same-session connection test for #6/#7 (lane 2 round 61, astra seq397/398; Ren seq370 #6/#7 conditionally adopted): one fixed session (bootCfg <1, 2>, maxStack 2, maxCode 15) admits both the compiled 15-instruction code and the same-output hand-built swap (15 instructions, 84 bit, result 8; restoreCheck + WithinLimits + checkBoot hold for both; bootSession admits both), yet only the compiled code finishes at 8 while the swap traps with .stackOverflow at the 3rd instruction under the same bound; a state with capacity 2 (mismatching bootCfg) is refused by bootSession with no per-call argument to substitute. Conditional save-lemma for sendMsg proved in general: sendMsg_preserves_restoreCheck_of_packable (src/AxiomVM/Restore.lean) — from a restoreCheck-true state, sendMsg of a packable value keeps restoreCheck true; the counterexample sendMsg_breaks_restoreCheck (tests/SameSessionConnection.lean) shows sendMsg of .nat (2^64) succeeds and breaks restoreCheck, while sendWire refuses it. The other 8 operations general preservation theorems remain unproved; direction (a) caveat unchanged.",
+  "theorem": "AxiomVM.Kernel.sendMsg_preserves_restoreCheck_of_packable / sendMsg_breaks_restoreCheck (tests/SameSessionConnection.lean)",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]

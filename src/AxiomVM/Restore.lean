@@ -127,6 +127,99 @@ theorem restoreCheck_sound {cfg : BootConfig} {st : KernelState}
   obtain ⟨hboot, hwire, hhist, hlen⟩ := restoreCheckBase_sound hbase
   exact ⟨hboot, hwire, hhist, hch ▸ hlen, hcap, hch⟩
 
+/-- Conditional preservation by `sendMsg` (lane 2 round 61,
+    astra seq397 §2 save-lemma classification): `sendMsg` keeps a
+    `restoreCheck`-true state checked provided the sent value packs
+    (`(packValue v).isSome`). Without that premise preservation
+    fails: `sendMsg` of `.nat (2 ^ 64)` succeeds and breaks the
+    packability conjunct (pinned as `sendMsg_breaks_restoreCheck`
+    in `tests/SameSessionConnection.lean`). This is the exact
+    dividing premise — `sendWire` enforces it by construction, and
+    the unconditional save-lemma for `sendMsg` does not hold. -/
+theorem sendMsg_preserves_restoreCheck_of_packable {cfg : BootConfig}
+    {st st' : KernelState} {pid chan : Nat} {v : Value}
+    (hpack : (packValue v).isSome = true)
+    (hr : restoreCheck cfg st = true)
+    (h : sendMsg st pid chan v = some st') :
+    restoreCheck cfg st' = true := by
+  simp only [restoreCheck, restoreCheckBase, Bool.and_eq_true,
+    decide_eq_true_eq] at hr ⊢
+  obtain ⟨⟨⟨⟨⟨hboot, hhist⟩, hall⟩, hlen⟩, hcap⟩, hch⟩ := hr
+  obtain ⟨hnodupR, hnodupB, hstack, hentry, hdisj, hbound⟩ :=
+    of_decide_eq_true hboot
+  obtain ⟨hq, hready, hfin, htrap⟩ := sendMsg_queue h
+  obtain ⟨hqlen, hcap'⟩ := sendMsg_queue_length_le h
+  obtain ⟨hboxlen, hmax'⟩ := sendMsg_boxes_length_le h
+  have hst' : st' =
+      { st with boxes := setQueue st.boxes chan (queueOf st.boxes chan ++ [v]) } := by
+    unfold sendMsg at h
+    cases hfind : findProcess st.ready pid with
+    | none => simp [hfind] at h
+    | some p =>
+        simp only [hfind] at h
+        split at h
+        · injection h with h; exact h.symm
+        · simp at h
+  have hboxes : st'.boxes =
+      setQueue st.boxes chan (queueOf st.boxes chan ++ [v]) := by rw [hst']
+  have hmaxCaps : st'.maxCaps = st.maxCaps := by rw [hst']
+  have hnodupB' : (st'.boxes.map Prod.fst).Nodup := by
+    rw [hboxes]; exact setQueue_chan_nodup chan _ hnodupB
+  have hboot' : checkBoot st' = true := by
+    unfold checkBoot
+    rw [decide_eq_true_eq]
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+    · rw [hready]; exact hnodupR
+    · exact hnodupB'
+    · intro p hp; rw [hready] at hp; exact hstack p hp
+    · intro e he
+      rw [hboxes] at he
+      unfold setQueue at he
+      rw [List.mem_append] at he
+      rcases he with he | he
+      · have heSt : e ∈ st.boxes := (List.mem_filter.mp he).1
+        rw [hcap']
+        exact hentry e heSt
+      · simp only [List.mem_singleton] at he
+        subst he
+        have hqeq : queueOf st'.boxes chan =
+            queueOf st.boxes chan ++ [v] := by
+          rw [hboxes]; exact queueOf_setQueue_same _ _ _
+        rw [← hqeq, hcap']
+        exact hqlen
+    · intro p hp; rw [hready] at hp; rw [hfin, htrap]; exact hdisj p hp
+    · intro p hp; rw [hready] at hp; rw [hmaxCaps]; exact hbound p hp
+  refine ⟨⟨⟨⟨⟨hboot', ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩
+  · rw [hfin, htrap]; exact hhist
+  · rw [List.all_eq_true]
+    intro e he
+    rw [hboxes] at he
+    unfold setQueue at he
+    rw [List.mem_append] at he
+    rcases he with he | he
+    · have heSt : e ∈ st.boxes := (List.mem_filter.mp he).1
+      have hallE := List.all_eq_true.mp hall e heSt
+      rw [List.all_eq_true]
+      intro v' hv'
+      exact List.all_eq_true.mp hallE v' hv'
+    · simp only [List.mem_singleton] at he
+      subst he
+      rw [List.all_eq_true]
+      intro v' hv'
+      rw [List.mem_append] at hv'
+      rcases hv' with hv' | hv'
+      · obtain ⟨e₀, he₀, hv₀⟩ := queueOf_mem_entry hv'
+        have hallE := List.all_eq_true.mp hall e₀ he₀
+        exact List.all_eq_true.mp hallE v' hv₀
+      · simp only [List.mem_singleton] at hv'
+        subst hv'
+        exact hpack
+  · rw [hmax']; exact hboxlen
+  · rw [hcap']; exact hcap
+  · rw [hmax']; exact hch
+
+#print axioms sendMsg_preserves_restoreCheck_of_packable
+
 /-- The byte bound in the boot configuration's numbers: all queued
     frames together serialize to at most
     `9 * maxChannels * capacity` bytes of the trusted configuration. -/
