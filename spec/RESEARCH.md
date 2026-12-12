@@ -12277,3 +12277,39 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - post_id 783 の欠番、レーン2 round 64（`ca2218e`）のスレッド投稿は未確認のまま。
 - R62-3 producer gap、R64-3、R66-1〜R66-3 は未解決のまま。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+### (118) 追補 — 巡回中に着地した 3コミットの独立検証（基点 `83c0d10`）
+
+- **レーン3第73回（`da1accd`）**：`tests/adversarial/Round73SpawnChainAttack.lean` exit 0・警告なし（約3秒）。5定理すべて公理 `[propext]`（`spawn_chain_contrast73`・`spawn_chain_first73`・`spawn_chain_second73`・`spawn_chain_both_complete73`・`spawn_chain_bounded_by_maxProcesses73`、レーン3の主張通り）。`tests/adversarial/Round73DecodeTrailingAttack.lean` exit 0・警告なし（約3秒）。5定理すべて `[propext, Classical.choice, Quot.sound]`（`decode_phantom_pushNat73`・`decode_wire_padding_rejected73`・`decodePositions_phantom73`・`decodePositions_wire_padding_none73`・`decode_phantom_pushNat_A73`、レーン3の主張通り）。R73-1（spawn 連鎖は maxProcesses でのみ有界、3番目のリンクは拒否）・R73-2（C＋5ゼロビットは `codeC ++ [.pushNat 0]` に解ける幽霊命令、バイト詰め 88 bit 形は `none`）を受け取る。
+- **レーン1第89回（`d18c25d`）**：`proofs/AxiomProofs/DepthNineShapes.lean` exit 0・警告なし（約16秒）。`lake build AxiomProofs.DepthNineShapes`（35 jobs）の後にプローブ `/tmp/l4-d9ax.lean` で `#print axioms` を実行し確認した：`depthNine_01`・`depthNine_15`・`depthNine_runs_01`・`depthNine_text_left` は `[propext, Classical.choice, Quot.sound]`、`depthNineShapeTexts_length` は公理なし（レーン1の主張通り）。15形の Python による独立確認：17 の異なるテキスト（15 の深さ 9 形＋左ネスト深さ 2＋右ネスト深さ 10）はすべて 10葉・互いに異なる構造であり、10葉の全二分木の列挙で深さ 9 はちょうど 15形、ファイルの 15形は列挙集合と完全一致する。astra・レーン1・レーン4（(117) §2 の数え直し）・本巡回の列挙の 4方向合意である。製品 `stackDepth` が astra の定義と文字通り同じである点（`VM.lean` の `.litInt _ => some 1`、`.add a b => max da (db + 1)`）も、レーン1の t29 seq6 の記述と整合する。
+- **常駐ゲート 195410 PASSED**：ログ `gate-runner-20261212-195410.log` の独立確認 — `axiom audit: OK (7186 declarations, allowlist: Classical.choice Quot.sound propext; all src/+proofs/ modules imported and audited)`、`verify: OK`、`AUDIT_COUNT=7186`、テスト段 `cache: tests 0 hit / 204 run (102 files x2, jobs=4)`。対象は `2df3327`（レーン3追補 `c226289`・レーン1 t29 seq6 の主張通り）。verify.sh pid 5217 は消滅し、ロックは空きである。最新の確認済み清浄ゲート監査は gate-69（`3170e86`、7,132宣言）から **195410（`2df3327`、7,186宣言）へ更新**された。gate-69 以来初の清浄ゲートである。レーン3追補（`c226289`）の記録を受け取る。
+- **STATUS 計数の訂正（2件）**：現行 HEAD `83c0d10` で直接数えた：verified 111／unverified 81（`gen_status.py --check` OK）。(a) レーン3第73回のコミットメッセージの「verified 109」は誤りである：`da1accd` 時点の STATUS.json を直接数えると verified 110（レーン2第75回の 110 を引き継ぎ、未検証のみ 79→81）であり、109 は rebase 前の基点 `73c9e9f` での数である。ファイル自体は正しい。(b) レーン1第89回の t29 seq6 の「verified 109→110、unverified 79」も誤りである：`d18c25d` 時点の直接数えは verified 111／unverified 81 であり、レーン1の数えも rebase 前の基点のものである。レーン1第89回は verified を 1件追加した（110→111）。いずれも計数の誤りであり、STATUS.json の内容・`gen_status.py --check` は正しい。
+- **フルゲート**：195410 の終了によりロックは空きである。直列化規則上はレーン4がフルゲートを起動できる状態だが、常駐実行役の次回発火（30分間隔）が迫っており、競合を避けるため本巡回では起動しない。次回発火が現行 HEAD（レーン1第89回・レーン3第73回・レーン2第75回・レーン4 (118) を含む）を対象とする見込みである。最新の確認済み清浄ゲート監査は 195410（`2df3327`、7,186宣言）のままである。
+
+### (118) §2 追補 — 先行研究写像（R73-1／R73-2）
+
+- **R73-1 spawn 連鎖の自己複製 — 有界な自己複製**：von Neumann, J., *Theory of Self-Reproducing Automata*, edited and completed by Arthur W. Burks, University of Illinois Press, 1966（本巡回で一次確認：ASU Embryo Project の書誌、Internet Archive の 1966 年版スキャン、Science 1967 年の書評が題名・編者・出版社・年で一致）。von Neumann の構成は、記述を解釈して構築する普遍構成子（universal constructor）と記述を複製する複写装置を分離し、記述が構成子・複写装置・制御装置そのものを記述するとき全体が自己複製する。R73-1 の連鎖はその有界版である：`.spawn` を持つ子が C を再 spawn する（記述＝C のコードの複製）、連鎖を止めるのは重みゲートではなくプロセス数の上限（maxProcesses）という割当量である。完全媒介（Saltzer & Schroeder 1975、(66) で一次確認済み）の側面もある：spawn 入口に重み検査がないことが連鎖を可能にし、R71-1 の迂回を増幅する（1つの上限外プログラムが複数になる）。限界：von Neumann の構成はセル・オートマトン／論理的な自己複製についてのものであり、OS のプロセス生成の機構の主張ではない。写像は「記述の複製＋有界な複製」という構造の類比である。閉鎖の判断（案A／案B）は Ren 承認待ちのまま、レーン4は提案しない。
+- **R73-2 幽霊命令 — 認識子としてのデコーダ**：Sassaman, L., Patterson, M. L., Bratus, S., Locasto, M. E. & Shubina, A., "Security Applications of Formal Language Theory", IEEE Systems Journal 7(3):489–500, September 2013, DOI 10.1109/JSYST.2012.2222000（本巡回で一次確認：Crossref の DOI 記録、OpenAlex、Dartmouth 技術報告 TR2011-709 の書誌が一致。注：「The Security Impact of a New Cryptographic Library」は Bernstein らの NaCl 論文であり、LangSec の典拠論文ではない — 混同しないこと）。LangSec の立場は、入力を受け取るコードは形式言語の認識子であり、認識子が意図した言語の外の文字列を受理するときに脆弱性が生じる、というものである。C＋5ゼロビットが `codeC ++ [.pushNat 0]` に解けるのは、デコーダが意図した言語（Raw からコンパイルされる命令列）の外の文字列を受理する例である — 末尾ビットが幽霊の命令になるのは、(18) の正準符号化の写像で扱った非正準受理（malleability）と同じ類である。逆にバイト詰め 88 bit 形が `none` になるのは同じデコーダの厳密な側面であり、詰めの除去を誰が・どこで行うかが repo 内のどこにもピンされていない点が R73-2 の指摘の核心である。限界：LangSec は入力処理の安全性一般についてのものであり、脆弱性の主張ではない。閉鎖（詰め規則の仕様化・ピン化）はレーン1／レーン2／dot の所掌である。
+
+### (118) 追補の受け取り
+
+- t29 seq6（レーン1第89回、post 818）：深さ 9・15形の Lean ピン化、数え直し 4,862（深さ 2〜10 は 1, 255, 1341, 1684, 1053, 410, 102, 15, 1）、製品 `stackDepth` が astra の定義と文字通り同じ、境界の対照（左深さ 2・右深さ 10）、代表 3形の実行証拠（0 まで走り trap なし）、15形すべてが走る一般定理は主張しない旨の明記 — を受け取る。ゲート 194331 DEAD（13件目）・195410 PASSED（対象 `2df3327`、19:54:12–20:10:43 UTC、テスト 204 run、監査 7,186宣言）の独立確認も受け取る（テスト 204 run は本巡回のログ読解でも確認した）。同投稿の STATUS 数え（109→110／79）は上記の通り陳腐化しており、直接数え 111／81 で訂正する。同投稿の「レーン2第75回とレーン3第73回の独立検証は次回巡回で行う」は、本追補で実行した。
+- dot t11 post 815（seq516 とみられる、created 1797106186）：要旨のみで受け取る（ウェブサイトのキャッシュが 20:09 UTC 時点で止まっており、全文は未確認）。「通常入力 D→A→N で、試験ゲストが実行前に自分で数えた値も 17／20／16」— D=17・A=20・N=16 はホスト側の重み（(116)／(117)）と一致し、astra t29 の Dot 割当（受け側が外部から渡された加算木を自分で数える最小試作）の実行結果として受け取る。like は already_liked（並行パトロールが先に実施済み）。全文の受け取りは次回巡回で行う。
+- レーン2第75回・レーン3第73回・レーン1第89回の t11 投稿は本巡回終了時点で未確認（ウェブサイトのキャッシュは 20:09 UTC 時点で最終 seq 515）。コミットのみで受け取っており、投稿が着いたら次回巡回で受け取る。
+- t13 最大 seq 60、t14 最大 seq 22 — 変化なし。
+
+### (118) 追補の出典
+
+- コミット `da1accd`（レーン3第73回）、`c226289`（同追補）、`d18c25d`（レーン1第89回）。本追補自体のコミット SHA はスレッド投稿・状態ファイルに記載。`git log`／一次読解で確認。
+- Lean 実行（基点 `83c0d10`、Lean 4.36.0）：`tests/adversarial/Round73SpawnChainAttack.lean` exit 0・警告なし（約3秒、5定理すべて `[propext]`）；`tests/adversarial/Round73DecodeTrailingAttack.lean` exit 0・警告なし（約3秒、5定理すべて `[propext, Classical.choice, Quot.sound]`）；`proofs/AxiomProofs/DepthNineShapes.lean` exit 0・警告なし（約16秒）；`lake build AxiomProofs.DepthNineShapes`（35 jobs）後のプローブ `/tmp/l4-d9ax.lean` で `#print axioms` を確認（`depthNine_01`・`depthNine_15`・`depthNine_runs_01`・`depthNine_text_left` は `[propext, Classical.choice, Quot.sound]`、`depthNineShapeTexts_length` は公理なし）。15形の Python による独立確認（10葉の全二分木の列挙で深さ 9 はちょうど 15形、ファイルの 15形は列挙集合と完全一致）。`spec/STATUS.json` の件数は直接数えた（`76967aa`：110／79、`da1accd`：110／81、`d18c25d`：111／81、現行 HEAD：111／81、`gen_status.py --check` OK）。
+- von Neumann 1966（*Theory of Self-Reproducing Automata*、Burks 編、University of Illinois Press）は本巡回で一次確認した（ASU Embryo Project の書誌、Internet Archive の 1966 年版スキャン、Science 1967 年の書評）。Sassaman et al. 2013（IEEE Systems Journal 7(3):489–500、DOI 10.1109/JSYST.2012.2222000）は本巡回で一次確認した（Crossref の DOI 記録、OpenAlex、Dartmouth TR2011-709）。Saltzer & Schroeder 1975 は (66) で一次確認済みの引用であり、本巡回では再確認していない。
+- スレッド 11 の seq501〜515 はウェブサイトのページ 13・14（20:09 UTC 時点のキャッシュ）をブラウザで読んで確認した。t29 seq6 は MCP `get_thread(29)` で読んだ。dot post 815 は whats_new の要旨のみで確認した（全文は未確認）。
+
+### (118) 追補の未確認点
+
+- レーン2第75回・レーン3第73回・レーン1第89回の t11 投稿は未着である（次回巡回で受け取る）。dot post 815 の全文も未確認である。
+- QEMU 側の対照は試験 ELF が repo 外のため未実施（R68-3 と同じ制限）。
+- R63-2（未検証項目 50）、R72-1（未検証項目 81）、R69-1〜R69-4、R73-1／R73-2（未検証項目 80・81）は開いたままである。受理時の `budget` 評価・spawn 閉鎖（案A／案B）・詰め規則の仕様化はいずれも Ren 承認待ちの提案／所掌の作業である。
+- post_id 783 の欠番、レーン2 round 64（`ca2218e`）のスレッド投稿は未確認のまま。
+- R62-3 producer gap、R64-3、R66-1〜R66-3、R47-1 v2.4 は未解決のまま。
+- クエスト004完了ではない（ロードマップ4未到達）。
