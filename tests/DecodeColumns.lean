@@ -141,6 +141,87 @@ theorem decodeColumns_roundTrip :
     decodeCode (encodeCode codeOnes7) = some codeOnes7 :=
   ⟨decodeCode_encodeCode _, decodeCode_encodeCode _, decodeCode_encodeCode _⟩
 
+/-- Round 77: C's decode column, and the wire form / phantom
+    extension, through THIS file's walker (an independent
+    implementation of the product decoder, not the product
+    `decodePositions` itself).
+
+    Lane 3 round 73 (`Round73DecodeTrailingAttack.lean`) pinned the
+    same two facts with the product decoder, and lane 1 round 90
+    (`DecoderPadding.lean`) re-pinned them from the 22-hex-digit
+    wire form `14290520a4148290520a40`. What was still missing was
+    the third side: the tests-side walker, which walks the bitstream
+    with `decodeInstr` one instruction at a time and records the
+    cumulative end positions. The three implementations now agree:
+
+    * C's 84-bit encoding decodes to 15 positions ending at 84
+      (the column lane 1 pinned in `GuestStackColumns.lean` and dot
+      seq510 matched against two QEMU UART logs);
+    * the 88-bit wire form (84 bits + 4 zero pad bits) decodes to
+      `none` — the pad is not ignored, it breaks the decode;
+    * 84 bits + 5 zero bits decode to 16 positions ending at 89 —
+      the phantom `.pushNat 0` (tag `0000` + unary `0`).
+
+    The `codeOnes8` / `rawOnes8` definitions are written out here
+    (test files cannot import each other); the compile pin below
+    fixes them against the product compiler at cap 23, so the list
+    is not trusted handwriting. Scope: host-side Lean checks only;
+    the padding rule itself (strip at transport vs reject in the
+    decoder) is still an open spec decision (R73-2, item 81), and
+    the claim "no Raw compiles to `codeC ++ [.pushNat 0]`" stays
+    unproved (lane 1 round 90 states this explicitly; it needs a
+    compile-surjectivity argument). -/
+def rawOnes8 : Raw :=
+  .add (.add (.add (.add (.add (.add (.add (.litInt 1) (.litInt 1))
+    (.litInt 1)) (.litInt 1)) (.litInt 1)) (.litInt 1)) (.litInt 1)) (.litInt 1)
+
+/-- The compiled instruction list for C: 15 instructions. -/
+def codeOnes8 : List Instr :=
+  [.pushInt 1, .pushInt 1, .add, .pushInt 1, .add, .pushInt 1, .add,
+   .pushInt 1, .add, .pushInt 1, .add, .pushInt 1, .add, .pushInt 1, .add]
+
+example : (checkClosedWeighted 23 .int rawOnes8).bind compile
+    = some codeOnes8 := by decide
+
+example : (encodeCode codeOnes8).length = 84 := by decide
+
+/-- C's decode column through the tests-side walker: exactly lane 1
+    round 87's `decodePositions_C` and dot seq510's QEMU match. -/
+theorem decodeColumns_C :
+    decodePositions (encodeCode codeOnes8) =
+      some [7, 14, 18, 25, 29, 36, 40, 47, 51, 58, 62, 69, 73, 80, 84] := by
+  decide
+
+/-- The 88-bit wire form (84 bits + 4 zero pad bits) is rejected by
+    the tests-side walker too: the pad is not silently ignored. -/
+theorem decodeColumns_C_wire88_none :
+    decodePositions (encodeCode codeOnes8 ++ [false, false, false, false])
+      = none := by
+  decide
+
+/-- 84 bits + 5 zero bits decode to 16 positions ending at 89: the
+    phantom `.pushNat 0` (tag `0000` + unary `0`). -/
+theorem decodeColumns_C_phantom89 :
+    decodePositions
+        (encodeCode codeOnes8 ++ [false, false, false, false, false])
+      = some [7, 14, 18, 25, 29, 36, 40, 47, 51, 58, 62, 69, 73, 80, 84,
+              89] := by
+  decide
+
+/-- The three wire-form facts, as one theorem. -/
+theorem decodeColumns_C_wire77 :
+    decodePositions (encodeCode codeOnes8) =
+        some [7, 14, 18, 25, 29, 36, 40, 47, 51, 58, 62, 69, 73, 80, 84] ∧
+    decodePositions (encodeCode codeOnes8 ++ [false, false, false, false])
+        = none ∧
+    decodePositions
+        (encodeCode codeOnes8 ++ [false, false, false, false, false])
+      = some [7, 14, 18, 25, 29, 36, 40, 47, 51, 58, 62, 69, 73, 80, 84,
+              89] :=
+  ⟨decodeColumns_C, decodeColumns_C_wire88_none, decodeColumns_C_phantom89⟩
+
+#print axioms decodeColumns_C_wire77
+
 /-- Host chain, end to end in one theorem: lane 1's text parser
     produces the D / D' Raw, which compiles to the pinned code, whose
     encoding decodes to astra's columns. -/

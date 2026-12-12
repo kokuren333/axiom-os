@@ -605,5 +605,13 @@
       "Classical.choice",
       "Quot.sound"
     ]
+  },
+  {
+    "_order": 77,
+    "claim": "C decode column + wire form + phantom extension through the tests-side walker (lane 2 round 77, R73-2 follow-up): tests/DecodeColumns.lean -- decodeColumns_C (tests walker: C's 84-bit encoding decodes to [7, 14, 18, 25, 29, 36, 40, 47, 51, 58, 62, 69, 73, 80, 84], exactly lane 1 round 87's decodePositions_C and dot seq510's QEMU match), decodeColumns_C_wire88_none (84 bits + 4 zero pad bits = 88-bit wire form decodes to none), decodeColumns_C_phantom89 (84 bits + 5 zero bits decode to 16 positions ending at 89, the phantom .pushNat 0). Summary theorem decodeColumns_C_wire77, axioms [propext]. codeOnes8/rawOnes8 are written out in the file (test files cannot import each other) and fixed against the product compiler at cap 23 by a decide pin, so the list is not trusted handwriting. Third independent implementation agreeing with lane 3 round 73's product-decoder pins and lane 1 round 90's hex-literal pins (DecoderPadding.lean). Scope: host-side Lean checks only; the padding rule (strip at transport vs reject in the decoder) stays an open spec decision, and 'no Raw compiles to codeC ++ [.pushNat 0]' stays unproved.",
+    "theorem": "decodeColumns_C_wire77",
+    "axioms": [
+      "propext"
+    ]
   }
 ]
