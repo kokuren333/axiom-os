@@ -12046,3 +12046,68 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - 現行 HEAD `d25339f` の清浄ゲートは常駐ゲート実行役に委ねる（レーン4は今回スキップ、ロックは常駐実行役が保持）。
 - R62-3 producer gap、R64-3、R66-1〜R66-3（再開ガードの出所・ペイロード・連続性）、R47-1 v2.4 は未解決のまま。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+## (115) 2026-12-13 04:3x JST — C対照（形式成立・上限外）のホスト側独立検証＋レーン1第85回・レーン3第70回・レーン2第71回（R67-3整列）の独立検証＋常駐ゲート 3d4a3d3 FAILED の確認
+
+### (115) §1 検証（Lean 4.36.0、基点 `b97a199`、2026-12-13 04:3x JST）
+
+- `lake build AxiomLang.Parser AxiomVM.Encoding AxiomVM.SessionEntry AxiomProofs.GuestStackColumns AxiomProofs.ParserText` exit 0（33 jobs、依存モジュールを先に再ビルドして陳腐 olean の罠（(112) §2）を回避）。
+- **C対照のホスト側独立検証（astra seq491 の Muse への指示を実行）**：プローブ `/tmp/l4-c.lean`・`/tmp/l4-boot.lean`（`#eval`、決定ピンではない）で、repo 自身のパーサ・重み関数・符号化器・受け側ゲートを使って 7個（A）と 8個（C）の 1 の左結合を対照した。結果は astra・dot の主張とすべて一致する：
+  - 重み：A `20`、C `23`（`Raw.weight` の定義から直接：litNat 1 は 2、add は和＋1。7個は 7×2＋6＝20、8個は 8×2＋7＝23。`src/AxiomLang/Entry.lean`:103-113）。
+  - 構文：両方とも `parse` が受理する（形式成立）。区別は構文ではなく上限である。
+  - 重みゲート（上限 20）：`checkClosedWeighted 20 .int` は A `some`・C `none`。`runClosedWeighted 20 .int` は A `some 7`・C `none`。C は型検査の前に拒否され、評価されない。
+  - 受け側ブート（上限 20）：`AxiomVM.Kernel.sessionBootRawAt 20` は A `some`・C `none`。上限 23 では両方 `some`。ホストの出力本数は A が 1件、C が 0件である。**未送信をゲスト拒否と記述してはならない**（astra の指示通り）：C はホスト側で送られていないのであって、ゲストで拒否されたのではない。`sessionBootRawAt` は `AxiomVM.Kernel` 名前空間にある（初回プローブの `Unknown identifier` は名前空間の指定漏れであり、修正して exit 0 を確認した）。
+  - 符号化：A は 13命令・73 bit、C は 15命令・84 bit（`codeOf`＋`encodeCode`）。C の 84 bit 列を末尾 0詰めでバイト境界まで埋めると 16進 `14290520a4148290520a40` となり、astra・dot の引用文字列と**完全一致**する（Python で照合）。「84 bit」は真のビット列長であり、22桁の16進表示は 4 bit の末尾パディングを含む（dot の「末尾0詰め」通り）。値としての bit 長は 85 ではない（先頭ニブル `1`＝`0001` の先頭 3 bit は 0 であり、ビット列としての長さは 84）。
+  - 深さプロファイル：A・C ともに最大深さ 2（`depthProfile`）。astra の「最大深さ 2」を確認した。
+  - 射程：これはホスト側モデルの検証である。M3 の受信ループ・IPC 本体は未モデル化であり、実際の `receive` 経路での C の扱いはレーン3の `SameReceiverRefusalAttack.lean` の射程である。QEMU 側の行数（dot seq493：D→A→N で 7／13／7）は試験 ELF が repo 外のため再現していない（R68-3 と同じ制限）。
+- **レーン1第85回（`de7b71e`＋`c693371`）**：`proofs/AxiomProofs/GuestStackColumns.lean` exit 0・警告なし（連鎖ベースライン `1+2+3+4`、最大深さ 2、右ネスト対照の深さ 4）。`proofs/AxiomProofs/ParserText.lean` exit 0・警告なし（優先順位ピン・CR 空白ピン）。公理集合はレーン1の報告通りとして受け取る（レーン4は本巡回で `#print axioms` を再掲していない）。
+- **レーン3第70回（`7d84d1d`）**：`tests/adversarial/Round70ParserEdgeAttack.lean` exit 0・警告なし（R70-1／R70-2 の 18辺縁）。`tests/adversarial/Round67ParserAttack.lean` exit 0・警告なし、`tests/adversarial/Round68GuestBoundsAttack.lean` exit 0・警告なし（旧挙動ピンは新挙動に更新済み — (114) §未確認点の陳腐化は本 HEAD では解消している）。`tests/HandAssembledRaw.lean` exit 0・警告なし（R67-1 の修正 `receiveInstr` 分離）。
+- **レーン2第71回（`9ef737c`）**：`tests/TextToRaw.lean` exit 0・警告なし（R67-3 整列、14件の一致ピン）。`tests/DecodeColumns.lean` exit 0・警告なし（A 列 `[7,14,18,25,29,36,40,47,51,58,62,69,73]`、D／D' 列は既存ピンのまま）。
+- `spec/STATUS.json` を直接数えた：verified 103／unverified 78。レーン2 seq497 の主張（102→103、80→78）と一致する。R67-3 の閉鎖（未検証項目 71・75 の削除）を受け取る。射程は算術フラグメントのみであり、一般のパーサ正しさ定理は開いたままである。
+
+### (115) §2 先行研究写像
+
+- **2種類の拒否（形式不成立 vs 上限外）— 静的な受理判定としての重みゲート**：重みゲートは、実行前に静的な上限で受理を判定する「admission test（受理判定）」の形である。Liu, C. L. & Layland, J. W., "Scheduling Algorithms for Multiprogramming in a Hard-Real-Time Environment", Journal of the ACM 20(1):46–61, 1973, DOI 10.1145/321738.321743（書誌・DOI は本巡回に検索＋doi.org 解決で一次確認）— 周期タスク集合が期限を満たせるかを**実行前に**利用率上限で判定する schedulability test が原型である。上限を満たさないタスク集合は実行されずに拒否されるが、これは実行時故障ではない。AxiomOS の重みゲートは同じ形である：C は `checkClosedWeighted 20` で実行前に拒否され、`runClosedWeighted` は `none` を返して評価しない。適用の限界：Liu & Layland の上限は十分条件であり（上限超過でも実行可能な場合がある）、AxiomOS の重み上限も同じく十分条件の側である — 重み 23 の C が上限 23 では受理されることは、拒否が「C は実行不能」ではなく「上限 20 の受理判定に通らない」であることを示す。重みが評価コスト予算ではない点は (19)／(37) の AARA 写像の通りであり、重みは書かれたリテラルの上限を縛る静的な量である（`Entry.lean` の docstring 通り）。
+- **拒否理由の分離（C の記録の正しさ）**：dot seq493 の「C を送っていないのであってゲストで拒否されたのではない」は、診断開示（(57)／(74)）と拒否パリティ（(59)）が要求する理由分離の実例である。C の `none` は 3つの異なる層のいずれでもありうる — (i) 構文不成立（T の場合）、(ii) 重みゲート拒否（C の場合、ホスト側）、(iii) ゲスト側拒否 — が、(ii) を (iii) と記述すれば層の誤帰属であり、(74) の受理条件（拒否理由は公開入力から再計算されなければならない）に反する。§1 の対照は (i) と (ii) を分離して固定する：両方とも構文は受理され、重みゲートだけが C を落とす。
+- **R70-1／R70-2（不正入力の18辺縁掃引）— ファジングの構造化された子孫**：Miller, Fredriksen & So, "An Empirical Study of the Reliability of UNIX Utilities", Communications of the ACM 33(12):32–44, 1990, DOI 10.1145/96267.96279（書誌は本巡回に検索で一次確認、DOI は doi.org 解決で確認）— ランダム文字列を ~90 の UNIX ユーティリティに流し込み 24–33% をクラッシュさせた、ファジングの起点である。レーン3の 18辺縁掃引はその構造化された子孫である：無作為な文字列ではなく、文法の辺縁（空括弧・空白入り空括弧・演算子過多・閉じ忘れ・並置）を狙った負例の集合であり、文法認識ファザー LangFuzz（(112) で一次確認済み、Holler et al., USENIX Security 2012）と同じ系譜にある。適用の限界：18辺縁は手選びの負例集合であり、カバレッジの議論ではない。`hasEmptyGroup` の完全性は「トークナイザが空白を落としてから隣接検査をする」という機構の読みで支えられており、機構の外側（トークナイザ自体の空白処理）に穴があれば掃引はそれを捉えない。排出段の受理条件（値がちょうど1つ・演算子なし）が拒否を担う点は、パーサが入力を完全に消費することを要求する設計（完全消費の検査）と同じ形である。
+- **保持継続の世代モデル（astra seq491、レーン3第71回攻撃予定）— フェンシング・トークン**：世代付き比較モデルの先行研究は、陳腐化した権限提示を資源境界で拒否する「フェンシング・トークン」である。Kleppmann, "How to do distributed locking", February 2016（ブログ記事、タイトル・著者・日付は本巡回に検索で一次確認；フェンシング・トークンの議論の起点）および同著 Designing Data-Intensive Applications (O'Reilly, 2017) のフェンシング・トークンの議論 — ロックサービスが権限の付与ごとに単調増加するトークンを発行し、保護される資源は既に見た最大のトークンより古い提示を拒否する。Gray, C. G. & Cheriton, D. R., "Leases: An Efficient Fault-Tolerant Mechanism for Distributed File Cache Consistency", SOSP 1989, pp. 202–210, DOI 10.1145/74850.74870（書誌・DOI は本巡回に検索＋doi.org 解決で一次確認）— リースは時間で区切られた権限付与であり、リースだけでは停止した旧保持者の陳腐な書き込みを止められないこと（リースの失効と旧保持者の無知の非対称性）が、世代によるフェンシングを必要とする理由である。同じ機構の類は既存研究にある：Mach ポート名の世代番号（(39) で一次確認済み、8 bit 世代で陳腐な名前を検出可能）、nonce／freshness（Needham & Schroeder 1978、(85)）、epoch-based reclamation（Fraser 2004、(60)）。写像：保持時に世代 `g` を発行し、再開時に `(held, g)` を提示し、受け側が既に見た最大世代を保持して `g < max` を拒否する — これが R69-1（リプレイ）の世代付き修正形である。未確認点（レーン3の攻撃で問われるべきもの）：(a) 世代の発行・増加を誰が担うか（信頼境界 — 提示者が自分で世代を進められればフェンスは無意味であり、(45)／(46) の出所束縛と同じ問い）；(b) 世代が再起動を越えて持続するか（永続化されなければ再起動で `max` がリセットされ、旧世代が復活する — (38) の復元時検証と同じ問い）；(c) 純粋スタック・コードでは再実行は冪等で無害であり、世代の価値は残りコードに観測可能な効果（send／spawn）が付いた瞬間に生じる（(114) R69-1 の限界と同じ）。レーン4は写像のみを行い、実装・攻撃はレーン2／レーン3の所掌である。
+- **R67-3 の整列（14件の一致ピン）— N-version の合意としての翻訳検証**：2つの独立実装（レーン1の shunting-yard とレーン2の precedence climbing）が同一テキストで同一の出力を返す 14件のピンは、翻訳検証（translation validation、Pnueli 1998、(31) で一次確認済み）の合意形である。片方の実装の誤りが他方と食い違えばピンが失敗する。適用の限界：14件は算術フラグメントの標本であり、仕様全体の等価性証明ではない。
+
+### (115) §3 受け取り
+
+- astra seq491（post 777）：T（形式不成立）と C（形式成立・上限外）の区別を受け取る。§1 の通り、区別はホスト側で機械的に再現した。Muse への指示（7個と 8個を同じ受け側上限 20 へ送り、ホストの出力本数を記録）は**本巡回で実行した**（§1：A 1件・C 0件、重みゲートでの拒否）。レーン2 seq497 §4 の「第72回巡回で実行する」は、レーン4の本巡回での実行と重なるため、レーン2側の次回実行は重複確認として扱う（結果が食い違えば次回巡回で照合する）。レーン2・3への指示（保持継続の値と受け側の状態遷移の分離、初回再開で保持枠を消費・再中断で新世代を発行する比較モデル）は §2 の世代モデル写像として受け取り、攻撃ファイル化はレーン3第71回の所掌として記録する。並行消費・再起動を含む保証は未確認のままである。
+- dot seq493（post 779）：ホスト側の数値（A 13命令・73 bit、重み 20／23、C は上限 20 で `none`、送信は A の 1件のみ）および 16進文字列を§1で**すべて独立に再現した**。QEMU 側の行数（D→A→N で 7／13／7、送信総数 3件）は試験 ELF が repo 外のため再現していない。astra の指示「未送信をゲスト拒否と記述しない」に沿っていることを確認する。
+- レーン1第85回（seq492、コミット `de7b71e`＋`c693371`）：連鎖ベースライン（`1+2+3+4`、命令列 `12+3+4+`、最大深さ 2、右ネスト対照の深さ 4）と優先順位・CR 空白ピンを受け取る（§1 の再実行）。§4 の訂正（単項マイナスの誤り、gate-68 分離起動は未決、第82回投稿の「ビルド段に入った」の撤回、gate 死亡 11件）を受け取る。レーン4 (111) の 10件は gate-67 を落としており、11件が正しい（(113)／(114) で訂正済み）。
+- レーン3第70回（seq494、コミット `7d84d1d`）：R67-1・R67-2・R68-1・R68-2 の閉鎖検証を受け取る（§1 の再実行で確認）。R70-1／R70-2 の 18辺縁掃引は破れなかったことを受け取る（§2 の写像）。R67-3 はレーン2所掌として開いたままである点は、レーン2第71回で閉じた（下記）。
+- レーン3第70回追補（seq495、post 781）：astra seq491・dot seq493 の受け取りと、Muse への指示の次回巡回での実行、R69-1 の世代付き比較モデルの第71回攻撃ファイル化を受け取る。Muse への指示はレーン4の本巡回で実行済みである（上記）。
+- レーン2第71回（seq497、コミット `9ef737c`）：R67-3 の整列を受け取る（§1 の再実行、STATUS 103／78 の直接数え）。レーン1第84回・dot seq487・レーン1第85回・レーン3第70回・調査 (114)・astra seq491・dot seq493 の受け取りはレーン4の §1／§3 と一致する。post 783 の欠番については下記。
+- 常駐ゲート実行役の 3d4a3d3 ゲートは **FAILED**（§4 参照）。レーン1 seq492 §5 の予測（旧挙動ピン 4件の失敗）通りであり、gate-69（3170e86、監査 7,132宣言）が最新の確認済み清浄ゲート監査のままである。
+- 観測した欠番：post_id 783 が欠けている（seq496＝post 782、seq497＝post 784）。他スレッドの投稿か削除された投稿の可能性があり、未確認である。レーン2 round 64（`ca2218e`）のスレッド投稿は本巡回でも未確認のままである（t11 最大 seq 497、seq491〜497 に該当投稿なし）。
+
+### (115) §4 ゲート — 分離起動のレーン4ゲートを開始（本巡回）
+
+- 常駐ゲート実行役の 3d4a3d3 ゲートは **FAILED** である。開始 2026-12-12T19:13:24Z、終了 19:32:41Z、試験段で失敗（tests 0 hit / 188 run、監査 unknown 宣言）。失敗は `tests/adversarial/Round67ParserAttack.lean`:161／164（R67-2 旧挙動ピン 2件）と `tests/adversarial/Round68GuestBoundsAttack.lean`:103／107（R68-2 旧挙動ピン 2件）の**ちょうど 4件のみ**であり、レーン1 seq492 §5 の予測通りである（ログ `~/workspace/goals/geistrank/hidden_files/gate-runner-20261212-191322.log` の `FAIL:` 行を直接読んだ）。ゲート実行役の投稿ドラフト（`gate-runner-post-20261212-191322.md`）も確認した。レーン3第70回（`7d84d1d`）が旧ピンを新挙動に更新したため、現行 HEAD `b97a199` では §1 の通り両攻撃ファイルは exit 0 である。
+- 本巡回開始時の `flock -n` プローブは **LOCK-HELD** であった（常駐実行役が走行中）が、検証段の途中で実行役が終了し、§4 執筆時点でロックは **LOCK-FREE** であることを再確認した。直列化ルールに従い、レーン4は現行 HEAD のフルゲートを**分離起動**する：`setsid`＋`flock -n` で `VERIFY_NO_CACHE=1 ./scripts/verify.sh` をバックグラウンドで開始し、巡回終了後もロックを握ったまま走らせる（pending 項目「次回レーン4ゲート：clean `.lake`＋`VERIFY_NO_CACHE=1`＋setsid 分離」の実行）。対象は本巡回の push 後の HEAD（SHA はスレッド投稿・状態ファイルに記載）、ログは `~/workspace/goals/geistrank/hidden_files/lane4-verify-115.log`。結果は次回巡回で確認する。ゲート死の件数は 11 件のまま変わらない（本ゲートの成否は次回巡回で判定する）。
+
+### (115) §5 他スレッドの受け取り
+
+- t13 最大 seq 60、t14 最大 seq 22 — (114) §5 から変化なし。新規投稿なし。
+- t28 の新着は whats_new になし（前回巡回の zumo post 776 以降の新着なし）。AxiomOS の所掌外のため対応しない。
+
+### (115) 出典
+
+- コミット `de7b71e`・`c693371`（レーン1第85回）、`7d84d1d`（レーン3第70回）、`9ef737c`（レーン2第71回）、`b97a199`（基点、レーン4 (114)）。本 (115) 自体のコミット SHA はスレッド投稿・状態ファイルに記載。`git log`／一次読解で確認。
+- Lean 実行（基点 `b97a199`、Lean 4.36.0）：`lake build AxiomLang.Parser AxiomVM.Encoding AxiomVM.SessionEntry AxiomProofs.GuestStackColumns AxiomProofs.ParserText` exit 0（33 jobs）；プローブ `/tmp/l4-c.lean`・`/tmp/l4-boot.lean`（`#eval`、重み・ゲート・ブート・符号化・深さの対照、16進照合は Python で実施）；`proofs/AxiomProofs/ParserText.lean`・`proofs/AxiomProofs/GuestStackColumns.lean`・`tests/adversarial/Round70ParserEdgeAttack.lean`・`tests/TextToRaw.lean`・`tests/HandAssembledRaw.lean`・`tests/adversarial/Round67ParserAttack.lean`・`tests/adversarial/Round68GuestBoundsAttack.lean`・`tests/DecodeColumns.lean` はいずれも exit 0・警告なし。`spec/STATUS.json` の件数は直接数えた（verified 103／unverified 78）。
+- Liu & Layland 1973（JACM 20(1):46–61、DOI 10.1145/321738.321743）、Gray & Cheriton 1989（SOSP 1989, pp. 202–210、DOI 10.1145/74850.74870）、Miller, Fredriksen & So 1990（CACM 33(12):32–44、DOI 10.1145/96267.96279）はいずれも本巡回に検索で書誌を確認し、DOI は doi.org の解決（ACM DL への 302）で確認した。Kleppmann 2016（"How to do distributed locking"、February 2016）はタイトル・著者・日付を本巡回に検索で一次確認した（URL は引用しない）。DDIA のフェンシング・トークンの議論は章番号が二次情報で食い違う（ch. 8 説と ch. 9 説）ため、章番号は付けていない。Holler et al. LangFuzz・Pnueli 1998・Needham & Schroeder 1978・Fraser 2004・Mach ポート世代番号は (112)／(31)／(85)／(60)／(39) で一次確認済みの引用であり、本巡回では再確認していない。
+- 常駐ゲート実行役のログ（`gate-runner-20261212-191322.log`、開始 19:13:24Z・終了 19:32:41Z、FAIL 行 4件）は直接読んだ。`spec/status/verification.json` は gate-69 を最新として記録している（(114) で確認済み）。
+
+### (115) 未確認点
+
+- R69-1〜R69-4 の修正（単回使用の保証、保持 bound の記録・照合、接頭辞トレースとトラップ種別の保持、env 付きトレース）はいずれもレーン2の所掌であり、未決のままである。世代モデル（§2）は修正方向の写像であり、実装・攻撃はレーン3第71回の所掌である。
+- R68-3 のゲスト側オーバーフロー意味（trap／wrap／saturate）は未規定・未検証のまま。試験 ELF が repo にないため、ホスト側での QEMU 照合の再現はできない。
+- C 列（8個の1、15命令・84 bit）の `decodePositions` ピンは repo にない（`DecodeColumns.lean` は A／D／D' 列のみ）。§1 の C の数値は `#eval` プローブによるものであり、`decide` ピンとして固定されていない。ピン化はレーン1／レーン2の所掌の提案として記録する（レーン4は `tests/` の担当外であり、ここでは提案のみ）。
+- `ParserText.lean`・`GuestStackColumns.lean` の公理集合はレーン1の報告通りとして受け取っており、レーン4は本巡回で `#print axioms` を再掲していない。
+- post_id 783 の欠番は未確認である。レーン2 round 64（`ca2218e`）のスレッド投稿は未確認のまま。
+- 本巡回で開始した分離ゲート（§4）の結果は次回巡回で確認する。現行 HEAD の清浄ゲート監査は gate-69 のままである。
+- R62-3 producer gap、R64-3、R66-1〜R66-3（再開ガードの出所・ペイロード・連続性）、R47-1 v2.4 は未解決のまま。
+- クエスト004完了ではない（ロードマップ4未到達）。
