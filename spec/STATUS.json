@@ -437,6 +437,15 @@
         "propext",
         "Quot.sound (runBudgetCounted_spent_le_budget only, through runBudget_spent_le_budget)"
       ]
+    },
+    {
+      "claim": "public layer for Ren-approved decisions (thread 11 seq 63; src/AxiomVM/Kernel.lean): Effect/requiredCap with kernel-side holdsEffect lookup (authority never a caller-supplied value, sendWire_holdsEffect); PublicCall/dispatch exposes sendWire as the only public IPC send (no raw-send constructor) with sender-input-only rejection reasons (sendWireInputReject outOfRange iff packValue none; shared-state failures return reason-free none); Cap.delegate separate delegation bit, grantDelegated requires use+delegation rights and copies use right only (no re-delegation by default), revokeHeldCap holder-scoped; every dispatch call preserves WireFormed (dispatch_wireFormed, incl. grantDelegated_wireFormed/revokeHeldCap_wireFormed); BootWellFormed (WellFormed + cross-list PidDisjoint + CapsBounded) with decidable checkBoot admission proved sound (checkBoot_sound/admitBoot_some). NOT claimed: raw sendMsg/grantCap lower layers still exist and are name-reachable (sole-entry claim awaits reachability audit/migration); derivation-chain revocation and recipient consent unimplemented; fuel-report loop position remains open in AxiomVM.Diagnose",
+      "evidence": "src/AxiomVM/Kernel.lean public-layer section; spec/KERNEL.md item 26",
+      "axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+      ]
     }
   ],
   "unverified": [

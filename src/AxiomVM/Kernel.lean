@@ -93,13 +93,20 @@ namespace AxiomVM.Kernel
 
 open AxiomVM
 
-/-- Capabilities a process may hold.  `send`/`recv` name a channel;
-    IPC itself is not modelled in this slice. -/
+/-- Capabilities a process may hold.  `send`/`recv` name a channel.
+    `delegate c` is the delegation right for `c`, a separate bit
+    from the use right `c` itself (Ren-approved decision, thread 11
+    seq 63): holding `c` alone does not authorise granting it, and
+    the delegation right is never granted implicitly -- a grant
+    through the public layer below copies `c` only, so the
+    recipient cannot re-delegate unless separately given
+    `delegate c`. -/
 inductive Cap where
   | send (chan : Nat)
   | recv (chan : Nat)
   | spawn
   | emitLog
+  | delegate (c : Cap)
 deriving DecidableEq, Repr
 
 /-- Capability attenuation order: every capability in `a` is in `b`. -/
@@ -3260,6 +3267,394 @@ example :
     let st : KernelState := { ready := [parent], finished := [], trapped := [], boxes := [] }
     (spawn parent greedy st).isNone = true
       ∧ (spawn parent modest st).isSome = true := by
+  decide
+
+/-! ## Public layer: Ren-approved decisions (thread 11, seq 63)
+
+Five trust-boundary decisions were approved by Ren on 2026-12-12
+(thread 11 seq 63), after discussion with kokuren-dot (seq 59) and
+kokuren-duet (seq 61).  This section implements the kernel-side
+parts additively; the lower transitions above are unchanged.
+
+1. Capability/language integration: before any effect types, fix
+   how language-level operations name authority.  Authority is
+   never a value a program can fabricate: the public API names an
+   `Effect` and its required capability, and the kernel looks the
+   capability up in the resident process record (`holdsEffect`).
+2. `sendWire` is the only *new public* IPC send.  The raw
+   `sendMsg` lower layer still exists in the model and is still
+   reachable by name, so this file does **not** claim it is the
+   only entry overall; that claim waits for the reachability
+   audit and migration of existing callers.  Rejection reasons
+   exposed to the sender are only those determined by the
+   sender's own input (`sendWireInputReject`, currently only
+   out-of-range values); every other failure -- shared-state
+   failures (queue full, channel limit) and, in this slice,
+   a missing capability too -- returns plain `none` with no
+   reason, so a sender cannot probe other processes' state
+   through error detail.  Exposing a missing-capability reason
+   (the sender's own record, seq 61) is left open, not claimed.
+3. Delegation is a separate bit (`Cap.delegate`), off by
+   default: `grantDelegated` requires the source to hold both
+   the capability and its delegation right, and copies only the
+   capability, so re-delegation is not inherited.  Revocation
+   through the public layer is holder-scoped
+   (`revokeHeldCap`): it removes the capability from the named
+   holder only; derivation-chain revocation is a separate
+   specification and proof, not claimed here.  Recipient consent
+   is deferred, as approved.
+4. Pid uniqueness across ready/finished/trapped is part of the
+   boot/restore invariant (`BootWellFormed`), checked once by
+   `checkBoot` at admission; operations preserve `WellFormed`
+   as already proved, and no per-tick full scan is introduced.
+5. No loop-count cap: fuel is the single resource knob (the
+   loop VM and its fuel accounting live in `AxiomVM.Loop` /
+   `AxiomVM.Diagnose`; adding the failing loop's position to
+   the fuel report remains open there, not in this file). -/
+
+/-- Effects the public API can name.  Each effect has exactly one
+    required capability; a program names the effect, never the
+    capability value. -/
+inductive Effect where
+  | send (chan : Nat)
+  | recv (chan : Nat)
+  | spawn
+  | emitLog
+deriving DecidableEq, Repr
+
+/-- The capability an effect requires. -/
+def Effect.requiredCap : Effect → Cap
+  | .send chan => .send chan
+  | .recv chan => .recv chan
+  | .spawn => .spawn
+  | .emitLog => .emitLog
+
+/-- Kernel-side authority lookup: `pid` may perform `effect` iff
+    the resident record found in `ready` holds the required
+    capability.  The caller supplies only a pid and an effect
+    name; there is no capability value to forge. -/
+def holdsEffect (st : KernelState) (pid : Nat) (effect : Effect) :
+    Prop :=
+  ∃ p ∈ st.ready, p.pid = pid ∧ effect.requiredCap ∈ p.caps
+
+/-- A successful public wire send implies the sender held the
+    send effect, by kernel lookup. -/
+theorem sendWire_holdsEffect {st st' : KernelState}
+    {pid chan : Nat} {v : Value}
+    (h : sendWire st pid chan v = some st') :
+    holdsEffect st pid (.send chan) := by
+  have hsend : sendMsg st pid chan v = some st' := by
+    unfold sendWire at h
+    cases hp : packValue v with
+    | none => simp [hp] at h
+    | some w =>
+        simp only [hp, Option.bind_some] at h
+        rwa [unpackValue_packValue hp] at h
+  obtain ⟨p, hp, hpid, hcap⟩ := sendMsg_requires_cap hsend
+  exact ⟨p, hp, hpid, hcap⟩
+
+/-- Sender-input rejection reasons for the public wire send.
+    Only facts about the sender's own value are exposed. -/
+inductive SendReject where
+  | outOfRange
+deriving DecidableEq, Repr
+
+/-- The rejection reason determined by the value alone, if any.
+    Shared-state failures deliberately have no constructor here. -/
+def sendWireInputReject (v : Value) : Option SendReject :=
+  if packValue v = none then some .outOfRange else none
+
+theorem sendWireInputReject_some_iff {v : Value} :
+    sendWireInputReject v = some .outOfRange
+      ↔ packValue v = none := by
+  unfold sendWireInputReject
+  by_cases h : packValue v = none <;> simp [h]
+
+/-- An input-rejected value is rejected by `sendWire` in every
+    state: the reason really is a function of the input alone. -/
+theorem sendWire_none_of_inputReject {st : KernelState}
+    {pid chan : Nat} {v : Value}
+    (h : sendWireInputReject v = some .outOfRange) :
+    sendWire st pid chan v = none :=
+  sendWire_rejects_out_of_range
+    (sendWireInputReject_some_iff.mp h)
+
+/-- Grant through the public layer: the source must hold both
+    the capability and its separate delegation right.  Only the
+    capability is copied; the delegation right stays with the
+    source, so the recipient cannot re-delegate by default. -/
+def grantDelegated (st : KernelState) (src dst : Nat) (cap : Cap) :
+    Option KernelState :=
+  match findProcess st.ready src with
+  | some s =>
+      if cap ∈ s.caps ∧ Cap.delegate cap ∈ s.caps then
+        grantCap st src dst cap
+      else none
+  | none => none
+
+/-- Holding the use right alone is not enough to grant: without
+    the delegation bit the public grant refuses. -/
+theorem grantDelegated_none_of_no_delegation
+    {st : KernelState} {src dst : Nat} {cap : Cap} {s : Process}
+    (hs : findProcess st.ready src = some s)
+    (hnot : Cap.delegate cap ∉ s.caps) :
+    grantDelegated st src dst cap = none := by
+  unfold grantDelegated
+  rw [hs]
+  simp [hnot]
+
+/-- A non-resident source grants nothing through the public
+    layer either. -/
+theorem grantDelegated_none_of_source_absent
+    {st : KernelState} {src dst : Nat} {cap : Cap}
+    (h : findProcess st.ready src = none) :
+    grantDelegated st src dst cap = none := by
+  unfold grantDelegated
+  rw [h]
+
+/-- A successful public grant means the source held both the
+    capability and its delegation right, and the transition is
+    exactly the underlying `grantCap`. -/
+theorem grantDelegated_some {st st' : KernelState}
+    {src dst : Nat} {cap : Cap}
+    (h : grantDelegated st src dst cap = some st') :
+    ∃ s ∈ st.ready, s.pid = src ∧ cap ∈ s.caps
+      ∧ Cap.delegate cap ∈ s.caps
+      ∧ grantCap st src dst cap = some st' := by
+  unfold grantDelegated at h
+  cases hs : findProcess st.ready src with
+  | none => simp [hs] at h
+  | some s =>
+      simp only [hs] at h
+      by_cases hcond : cap ∈ s.caps ∧ Cap.delegate cap ∈ s.caps
+      · rw [ite_eq_left hcond] at h
+        exact ⟨s, (findProcess_some_mem hs).1,
+          (findProcess_some_mem hs).2, hcond.1, hcond.2, h⟩
+      · simp [hcond] at h
+
+/-- The recipient of a public grant holds the capability
+    afterwards (inherited from `grantCap_target_mem`). -/
+theorem grantDelegated_target_mem {st st' : KernelState}
+    {src dst : Nat} {cap : Cap}
+    (h : grantDelegated st src dst cap = some st')
+    {q : Process} (hq : q ∈ st'.ready) (hpid : q.pid = dst) :
+    cap ∈ q.caps := by
+  obtain ⟨-, -, -, -, -, hgrant⟩ := grantDelegated_some h
+  exact grantCap_target_mem hgrant hq hpid
+
+/-- Public revocation is holder-scoped by construction: it is
+    `revokeCap` under its approved name.  It removes the
+    capability from the named holder's record(s) only; copies
+    already granted to other holders are untouched, and
+    derivation-chain revocation is not claimed. -/
+def revokeHeldCap (st : KernelState) (pid : Nat) (cap : Cap) :
+    KernelState :=
+  revokeCap st pid cap
+
+theorem revokeHeldCap_target_not_mem {st : KernelState}
+    {pid : Nat} {cap : Cap} {q : Process}
+    (hq : q ∈ (revokeHeldCap st pid cap).ready)
+    (hpid : q.pid = pid) :
+    cap ∉ q.caps :=
+  revokeCap_target_not_mem hq hpid
+
+theorem revokeHeldCap_other_unchanged {st : KernelState}
+    {pid : Nat} {cap : Cap} {q : Process}
+    (hq : q ∈ (revokeHeldCap st pid cap).ready)
+    (hpid : q.pid ≠ pid) :
+    q ∈ st.ready :=
+  revokeCap_other_unchanged hq hpid
+
+/-- Public calls.  Note there is deliberately no raw-send
+    constructor: the only IPC send the public layer exposes is
+    the wire-gated one.  (The lower `sendMsg` still exists in
+    the model; see the section header for the audit caveat.) -/
+inductive PublicCall where
+  | sendWire (pid chan : Nat) (v : Value)
+  | recv (pid chan : Nat)
+  | grant (src dst : Nat) (cap : Cap)
+  | revoke (pid : Nat) (cap : Cap)
+deriving DecidableEq, Repr
+
+/-- Dispatch a public call.  Receive returns only the successor
+    state here; delivering the value to the caller is the host
+    boundary's concern, outside this model. -/
+def dispatch (st : KernelState) : PublicCall → Option KernelState
+  | .sendWire pid chan v => sendWire st pid chan v
+  | .recv pid chan => (recvMsg st pid chan).map Prod.snd
+  | .grant src dst cap => grantDelegated st src dst cap
+  | .revoke pid cap => some (revokeHeldCap st pid cap)
+
+/-- A successful public send queues a packable value and
+    preserves wire-formedness. -/
+theorem dispatch_sendWire_wireFormed {st st' : KernelState}
+    {pid chan : Nat} {v : Value} (hw : WireFormed st)
+    (h : dispatch st (.sendWire pid chan v) = some st') :
+    WireFormed st' ∧ (packValue v).isSome = true :=
+  ⟨sendWire_wireFormed hw h, (sendWire_queue h).2⟩
+
+/-- A successful public grant required the delegation bit. -/
+theorem dispatch_grant_delegation {st st' : KernelState}
+    {src dst : Nat} {cap : Cap}
+    (h : dispatch st (.grant src dst cap) = some st') :
+    ∃ s ∈ st.ready, s.pid = src ∧ Cap.delegate cap ∈ s.caps := by
+  obtain ⟨s, hs, hpid, -, hdel, -⟩ := grantDelegated_some h
+  exact ⟨s, hs, hpid, hdel⟩
+
+/-- Grant and revoke do not touch mailboxes, so they preserve
+    wire-formedness (the gap noted in seq 61 for the
+    `sendWire`-only public layer). -/
+theorem grantDelegated_wireFormed {st st' : KernelState}
+    {src dst : Nat} {cap : Cap} (hw : WireFormed st)
+    (h : grantDelegated st src dst cap = some st') :
+    WireFormed st' := by
+  obtain ⟨-, -, -, -, -, hgrant⟩ := grantDelegated_some h
+  obtain ⟨-, -, -, -, -, hboxes, -⟩ := grantCap_some hgrant
+  intro c x hx
+  rw [hboxes] at hx
+  exact hw c x hx
+
+theorem revokeHeldCap_wireFormed {st : KernelState}
+    {pid : Nat} {cap : Cap} (hw : WireFormed st) :
+    WireFormed (revokeHeldCap st pid cap) := by
+  intro c x hx
+  have hboxes : (revokeHeldCap st pid cap).boxes = st.boxes := rfl
+  rw [hboxes] at hx
+  exact hw c x hx
+
+/-- Every public call preserves wire-formedness: a state that
+    starts wire-formed and is driven only through `dispatch`
+    keeps every queued value packable, so the
+    `9 * maxChannels * capacity` byte bound keeps applying.
+    This is a statement about the public layer only; the raw
+    lower-layer `sendMsg` remains reachable by name in the
+    model (audit caveat in the section header). -/
+theorem dispatch_wireFormed {st st' : KernelState}
+    {call : PublicCall} (hw : WireFormed st)
+    (h : dispatch st call = some st') : WireFormed st' := by
+  cases call with
+  | sendWire pid chan v => exact sendWire_wireFormed hw h
+  | recv pid chan =>
+      simp only [dispatch, Option.map_eq_some_iff] at h
+      obtain ⟨⟨v, st''⟩, hrecv, hst⟩ := h
+      simp only at hst
+      subst hst
+      exact recvMsg_wireFormed hw hrecv
+  | grant src dst cap => exact grantDelegated_wireFormed hw h
+  | revoke pid cap =>
+      simp only [dispatch, Option.some.injEq] at h
+      subst h
+      exact revokeHeldCap_wireFormed hw
+
+/-- Ready pids do not collide with finished/trapped history:
+    the cross-list uniqueness `WellFormed` alone does not state
+    (Lane 3 round 5, `spec/ANTITHESIS.md` §J). -/
+def PidDisjoint (st : KernelState) : Prop :=
+  ∀ p ∈ st.ready,
+    p.pid ∉ st.finished.map Prod.fst
+      ∧ p.pid ∉ st.trapped.map Prod.fst
+
+/-- The boot/restore invariant: well-formedness, cross-list pid
+    uniqueness, and the capability-list bound, established once
+    at admission.  Operations preserve `WellFormed` and
+    `CapsBounded` (proved above); `spawn` additionally keeps new
+    pids fresh against history, so admission is the only place
+    the full invariant must be established. -/
+def BootWellFormed (st : KernelState) : Prop :=
+  WellFormed st ∧ PidDisjoint st ∧ CapsBounded st
+
+/-- Decidable boot/restore admission check over the finite
+    parts of `BootWellFormed` (the queue bound is checked per
+    channel entry; with unique entries that covers every
+    channel). -/
+def checkBoot (st : KernelState) : Bool :=
+  decide ((st.ready.map Process.pid).Nodup
+    ∧ (st.boxes.map Prod.fst).Nodup
+    ∧ (∀ p ∈ st.ready, p.stack.length ≤ p.maxStack)
+    ∧ (∀ e ∈ st.boxes, e.2.length ≤ st.capacity)
+    ∧ (∀ p ∈ st.ready,
+        p.pid ∉ st.finished.map Prod.fst
+          ∧ p.pid ∉ st.trapped.map Prod.fst)
+    ∧ (∀ p ∈ st.ready, p.caps.length ≤ st.maxCaps))
+
+/-- Admission is sound: a state passing `checkBoot` satisfies
+    the full boot invariant, including the per-channel queue
+    bound for channels with no entry (empty queue). -/
+theorem checkBoot_sound {st : KernelState}
+    (h : checkBoot st = true) : BootWellFormed st := by
+  unfold checkBoot at h
+  obtain ⟨hnodup, hboxes, hstack, hentry, hdisjoint, hbound⟩ :=
+    of_decide_eq_true h
+  refine ⟨⟨hnodup, hboxes, hstack, ?_⟩, hdisjoint, hbound⟩
+  intro chan
+  by_cases hmem : chan ∈ st.boxes.map Prod.fst
+  · obtain ⟨⟨c, q⟩, hq, hc⟩ := List.mem_map.mp hmem
+    simp only at hc
+    subst hc
+    rw [queueOf_eq_of_mem hboxes hq]
+    exact hentry (c, q) hq
+  · rw [queueOf_eq_nil_of_not_mem hmem]
+    exact Nat.zero_le _
+
+/-- Admit a state at boot/restore, or refuse it.  The admitted
+    state is the state itself; admission adds no authority. -/
+def admitBoot (st : KernelState) : Option KernelState :=
+  if checkBoot st = true then some st else none
+
+theorem admitBoot_some {st st' : KernelState}
+    (h : admitBoot st = some st') :
+    st' = st ∧ BootWellFormed st' := by
+  unfold admitBoot at h
+  by_cases hc : checkBoot st = true
+  · rw [ite_eq_left hc] at h
+    injection h with h
+    subst h
+    exact ⟨rfl, checkBoot_sound hc⟩
+  · rw [ite_eq_right hc] at h
+    simp at h
+
+/-- The empty kernel state is admitted. -/
+example :
+    let st : KernelState :=
+      { ready := [], finished := [], trapped := [], boxes := [] }
+    admitBoot st = some st := by
+  rfl
+
+/-- A state with a pid both ready and finished is refused at
+    admission, closing the §J overlap at the boundary instead
+    of scanning every tick. -/
+example :
+    let p : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [p], finished := [(1, [])], trapped := [],
+        boxes := [] }
+    admitBoot st = none := by
+  rfl
+
+/-- Delegation bit example: holding `send 0` alone cannot grant
+    it through the public layer; holding `delegate (send 0)` as
+    well can, and the recipient receives `send 0` without the
+    delegation right, so it cannot re-grant. -/
+example :
+    let p₁ : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.send 0], maxStack := 4 }
+    let p₂ : Process :=
+      { pid := 2, code := [], env := [], stack := [],
+        caps := [.send 0, .delegate (.send 0)], maxStack := 4 }
+    let p₃ : Process :=
+      { pid := 3, code := [], env := [], stack := [],
+        caps := [], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [p₁, p₂, p₃], finished := [], trapped := [],
+        boxes := [] }
+    grantDelegated st 1 3 (.send 0) = none
+      ∧ (grantDelegated st 2 3 (.send 0)).map
+          (fun st' => st'.ready.map Process.caps)
+        = some [[.send 0], [.send 0, .delegate (.send 0)],
+            [.send 0]] := by
   decide
 
 end AxiomVM.Kernel

@@ -321,6 +321,34 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
     予算0で無実行。**プロセスごとの生涯予算**（pid 別課金、予算
     切れプロセスの扱い）は未決定・未実装のまま。
 
+26. **公開層と承認済み決定5点**（スレッド11 seq63、Ren承認
+    2026-12-12。`Effect` / `holdsEffect` / `sendWireInputReject` /
+    `Cap.delegate` / `grantDelegated` / `revokeHeldCap` /
+    `PublicCall` / `dispatch` / `dispatch_wireFormed` / `PidDisjoint` / `BootWellFormed` /
+    `checkBoot` / `admitBoot`）: ①権限は値にせず、公開APIは
+    効果名と必要Capabilityを対応付け（`Effect.requiredCap`）、
+    判定は常駐レコードからのカーネル参照（`holdsEffect`、
+    `sendWire_holdsEffect`）。②新規公開IPC送信は `sendWire`
+    のみで、`PublicCall` に生送信の構成子はない。ただし下層
+    `sendMsg` はモデル内に残り名前で到達可能なため、「唯一の
+    入口」とは宣言しない（到達可能性監査と既存呼び出し移行が
+    先）。送信者へ返す拒否理由は送信者自身の入力で決まるもの
+    のみ（`sendWireInputReject`、現状は範囲外値のみ）で、共有状態理由
+    （満杯・チャネル上限）と本スライスでは権限不足も理由なしの
+    `none`（権限不足理由の公開は未実施として残す）。公開層の
+    全呼び出しは `WireFormed` を保存する（`dispatch_wireFormed`。
+    grant/revoke の保存定理を含む）。
+    ③委譲権は使用権と別ビット `Cap.delegate c` で既定なし。
+    `grantDelegated` は両方保持を要求し、コピーするのは使用権
+    のみなので再委譲は継承されない。失効は保持者スコープ
+    （`revokeHeldCap`）と明記し、派生連鎖失効は別仕様・別証明。
+    受領同意は後回し（承認済み）。④ready/finished/trapped
+    間のpid非重複は起動・復元時の不変条件 `BootWellFormed`
+    に入れ、`checkBoot` の受理健全性（`checkBoot_sound`）を
+    証明。毎tick全件走査はしない。⑤ループ回数上限は置かず
+    燃料一本化（ループVM側。燃料不足ログへの位置追加は
+    `AxiomVM.Diagnose` 側の残件）。
+
 finished / trapped 履歴の増大は、プロセス総数保存
 （`tick_count_preserved`）と spawn 資源上限（21）により
 `maxProcesses` 以下に抑えられるが、履歴の破棄・再利用方針は
@@ -336,9 +364,10 @@ finished / trapped 履歴の増大は、プロセス総数保存
   無制限であり、ヒープ／カーネル全体のメモリ境界は未閉鎖。
   フレームのバイト列エンコード／デコードは証明済み（20）だが、
   実デバイス／ソケットへの接続は未実装
-- Capability 譲渡（23）・失効（22）はカーネルレベル遷移として
-  証明済みだが、起動権限の帰属とコピー／移動意味論の選択は
-  未決定（信頼境界、人間承認待ち）
+- Capability 譲渡・失効の公開層（26）は承認済み決定で実装済み
+  だが、下層 `grantCap` / `sendMsg` はモデル内に残るため
+  到達可能性監査と既存呼び出しの移行が未実施。派生連鎖失効・
+  受領同意は未実装（別仕様・後回しとして承認済み）
 - Capability リスト長上限（24）は証明済みだが、`Cap` 内の
   チャネル id 自体の大きさ（バイト数）は無制限のまま
 - 公平性（ラウンドロビン順序以上の保証、飢餓回避の定理）: 未証明
