@@ -165,6 +165,14 @@
         "propext",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "M3 second slice IPC mailboxes: capability-checked FIFO queues per channel (send requires Cap.send chan, recv requires Cap.recv chan, no-cap gives none), send appends at tail, recv returns head leaving exact tail, other channels unchanged, empty recv is none, send-then-recv on empty channel returns sent value leaving empty. Messages are Values only (cannot carry capabilities); queues unbounded, non-blocking only, not integrated into Proof Gate/language effects (trust-boundary proposal pending human approval)",
+      "theorem": "AxiomVM.Kernel.sendMsg_requires_cap / recvMsg_requires_cap / sendMsg_no_cap / recvMsg_no_cap / sendMsg_queue / recvMsg_fifo / sendMsg_other_unchanged / recvMsg_empty / sendMsg_recvMsg_empty",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [
@@ -175,7 +183,7 @@
     "VM compile of lam/app/repeat (closures/loops not built); jump instructions (ite uses both-branch select, pure fragment only)",
     "VM compact binary encoding (LEB128 etc.), byte packing and file format (v0 unary bitstream only); heap memory bound (stack bound only)",
     "VM stack budget (stackDepth) minimality (sufficiency only); value-dependent budget for repeat dynamic count (loops not built)",
-    "capability model integration into Proof Gate / language effects (model only, human approval pending); IPC/mailboxes, capability grant/revocation (not built)",
+    "capability model integration into Proof Gate / language effects (model only, human approval pending); IPC blocking/wait queues, channel creation/destruction, queue-length bound (unbounded FIFO model only); capability grant/revocation (not built)",
     "scheduler fairness beyond round-robin order, priority/deadlines, per-process lifetime fuel budget (not proved/built)"
   ],
   "assumptions": [

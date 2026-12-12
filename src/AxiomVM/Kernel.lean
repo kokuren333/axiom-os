@@ -41,8 +41,9 @@ Proved here (no `sorry`, no added axioms):
   capabilities are a subset of its parent's, and spawn adds no other
   process.
 
-Not modelled (see `spec/KERNEL.md`): IPC/mailboxes, capability grant
-or revocation between running processes, priority/fairness beyond
+Second slice: capability-checked FIFO IPC mailboxes (below).
+Not modelled (see `spec/KERNEL.md`): capability grant
+or revocation between running processes, blocking receive, queue bounds, priority/fairness beyond
 round-robin order, heap bounds, effects in the language, and any
 hardware (M4).  Determinism of `tick` is by construction (it is a
 plain function); no separate determinism theorem is claimed as a
@@ -443,6 +444,192 @@ theorem attenuate_subset {p q : Process} {keep : List Cap}
     subst h
     exact ⟨capsSubset_iff.mp hcond, rfl⟩
   · simp at h
+
+
+/-! ## IPC mailboxes (M3, second slice)
+
+Bounded-scope model: one FIFO queue per channel, held as an
+association list.  Sending requires `Cap.send chan`, receiving
+requires `Cap.recv chan`; there is no operation that creates a
+capability, so IPC cannot amplify authority.  Messages are VM
+`Value`s only -- a message cannot carry a capability in this slice
+(capability grant/revocation remains unmodelled).  Queues are
+unbounded here; a per-channel bound is future work, stated in
+`spec/KERNEL.md`, not silently assumed. -/
+
+/-- Channel queues as an association list (channel, FIFO queue). -/
+abbrev Mailboxes := List (Nat × List Value)
+
+/-- Queue for a channel; absent channels have the empty queue. -/
+def queueOf : Mailboxes → Nat → List Value
+  | [], _ => []
+  | (c, q) :: rest, chan => if c = chan then q else queueOf rest chan
+
+/-- Replace (or create) a channel's queue, leaving others untouched. -/
+def setQueue : Mailboxes → Nat → List Value → Mailboxes
+  | [], chan, q => [(chan, q)]
+  | (c, q₀) :: rest, chan, q =>
+      if c = chan then (c, q) :: rest
+      else (c, q₀) :: setQueue rest chan q
+
+theorem queueOf_setQueue_same (boxes : Mailboxes) (chan : Nat)
+    (q : List Value) :
+    queueOf (setQueue boxes chan q) chan = q := by
+  induction boxes with
+  | nil => simp [setQueue, queueOf]
+  | cons hd rest ih =>
+      obtain ⟨c, q₀⟩ := hd
+      by_cases h : c = chan
+      · simp [setQueue, queueOf, h]
+      · simp [setQueue, queueOf, h, ih]
+
+theorem queueOf_setQueue_other (boxes : Mailboxes) {chan other : Nat}
+    (h : other ≠ chan) (q : List Value) :
+    queueOf (setQueue boxes chan q) other = queueOf boxes other := by
+  induction boxes with
+  | nil => simp [setQueue, queueOf, Ne.symm h]
+  | cons hd rest ih =>
+      obtain ⟨c, q₀⟩ := hd
+      by_cases hc : c = chan
+      · subst hc
+        simp [setQueue, queueOf, Ne.symm h]
+      · by_cases ho : c = other
+        · subst ho; simp [setQueue, queueOf, hc]
+        · simp [setQueue, queueOf, hc, ho, ih]
+
+/-- Send a value to a channel.  Requires the `send` capability for
+    exactly that channel; appends at the tail (FIFO). -/
+def sendMsg (p : Process) (chan : Nat) (v : Value)
+    (boxes : Mailboxes) : Option Mailboxes :=
+  if Cap.send chan ∈ p.caps then
+    some (setQueue boxes chan (queueOf boxes chan ++ [v]))
+  else
+    none
+
+/-- Receive the head value from a channel.  Requires the `recv`
+    capability for exactly that channel; empty queue gives `none`
+    (non-blocking model; blocking/wait queues are not modelled). -/
+def recvMsg (p : Process) (chan : Nat)
+    (boxes : Mailboxes) : Option (Value × Mailboxes) :=
+  if Cap.recv chan ∈ p.caps then
+    match queueOf boxes chan with
+    | [] => none
+    | v :: rest => some (v, setQueue boxes chan rest)
+  else
+    none
+
+theorem sendMsg_requires_cap {p : Process} {chan : Nat} {v : Value}
+    {boxes boxes' : Mailboxes}
+    (h : sendMsg p chan v boxes = some boxes') :
+    Cap.send chan ∈ p.caps := by
+  unfold sendMsg at h
+  split at h
+  · assumption
+  · simp at h
+
+theorem sendMsg_no_cap {p : Process} {chan : Nat} {v : Value}
+    {boxes : Mailboxes} (h : Cap.send chan ∉ p.caps) :
+    sendMsg p chan v boxes = none := by
+  simp [sendMsg, h]
+
+theorem sendMsg_queue {p : Process} {chan : Nat} {v : Value}
+    {boxes boxes' : Mailboxes}
+    (h : sendMsg p chan v boxes = some boxes') :
+    queueOf boxes' chan = queueOf boxes chan ++ [v] := by
+  unfold sendMsg at h
+  split at h
+  · injection h with h
+    subst h
+    exact queueOf_setQueue_same boxes chan _
+  · simp at h
+
+theorem sendMsg_other_unchanged {p : Process} {chan other : Nat}
+    {v : Value} {boxes boxes' : Mailboxes} (hne : other ≠ chan)
+    (h : sendMsg p chan v boxes = some boxes') :
+    queueOf boxes' other = queueOf boxes other := by
+  unfold sendMsg at h
+  split at h
+  · injection h with h
+    subst h
+    exact queueOf_setQueue_other boxes hne _
+  · simp at h
+
+theorem recvMsg_requires_cap {p : Process} {chan : Nat}
+    {boxes : Mailboxes} {v : Value} {boxes' : Mailboxes}
+    (h : recvMsg p chan boxes = some (v, boxes')) :
+    Cap.recv chan ∈ p.caps := by
+  unfold recvMsg at h
+  split at h
+  · assumption
+  · simp at h
+
+theorem recvMsg_no_cap {p : Process} {chan : Nat}
+    {boxes : Mailboxes} (h : Cap.recv chan ∉ p.caps) :
+    recvMsg p chan boxes = none := by
+  simp [recvMsg, h]
+
+theorem recvMsg_empty {p : Process} {chan : Nat} {boxes : Mailboxes}
+    (h : queueOf boxes chan = []) :
+    recvMsg p chan boxes = none := by
+  unfold recvMsg
+  split
+  · simp [h]
+  · rfl
+
+/-- FIFO: a successful receive returns the queue head and leaves
+    exactly the tail; other channels are unchanged. -/
+theorem recvMsg_fifo {p : Process} {chan : Nat}
+    {boxes : Mailboxes} {v : Value} {boxes' : Mailboxes}
+    (h : recvMsg p chan boxes = some (v, boxes')) :
+    ∃ rest, queueOf boxes chan = v :: rest
+      ∧ queueOf boxes' chan = rest
+      ∧ ∀ other ≠ chan, queueOf boxes' other = queueOf boxes other := by
+  unfold recvMsg at h
+  split at h
+  · cases hq : queueOf boxes chan with
+    | nil => simp [hq] at h
+    | cons w rest =>
+        simp [hq] at h
+        obtain ⟨rfl, h'⟩ := h
+        subst h'
+        exact ⟨rest, rfl, queueOf_setQueue_same boxes chan rest,
+          fun other hne => queueOf_setQueue_other boxes hne rest⟩
+  · simp at h
+
+/-- Send then receive on an initially empty channel returns the sent
+    value and leaves the channel empty (no duplication, no loss). -/
+theorem sendMsg_recvMsg_empty {sender receiver : Process}
+    {chan : Nat} {v : Value} {boxes boxes' : Mailboxes}
+    (hrecv : Cap.recv chan ∈ receiver.caps)
+    (hempty : queueOf boxes chan = [])
+    (hsend : sendMsg sender chan v boxes = some boxes') :
+    ∃ boxes'', recvMsg receiver chan boxes' = some (v, boxes'')
+      ∧ queueOf boxes'' chan = [] := by
+  have hq : queueOf boxes' chan = [v] := by
+    rw [sendMsg_queue hsend, hempty]; rfl
+  unfold recvMsg
+  simp only [hrecv, hq]
+  exact ⟨setQueue boxes' chan [], rfl,
+    queueOf_setQueue_same boxes' chan []⟩
+
+/-- IPC example: authorised send/receive round-trip; a process
+    without the channel capability can neither send nor receive. -/
+example :
+    let sender : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.send 7], maxStack := 4 }
+    let receiver : Process :=
+      { pid := 2, code := [], env := [], stack := [],
+        caps := [.recv 7], maxStack := 4 }
+    let outsider : Process :=
+      { pid := 3, code := [], env := [], stack := [],
+        caps := [.send 8, .recv 8], maxStack := 4 }
+    (sendMsg outsider 7 (.nat 42) []).isNone = true
+      ∧ (recvMsg outsider 7 [(7, [.nat 42])]).isNone = true
+      ∧ ((sendMsg sender 7 (.nat 42) []).bind
+           fun boxes => (recvMsg receiver 7 boxes).map Prod.fst)
+          = some (.nat 42) := by
+  decide
 
 /-! ## Examples (checked at build time) -/
 
