@@ -21,9 +21,9 @@ monotonicity for every environment, related or not:
 The proof is by induction on fuel, proving the evaluator and loop
 statements together (each calls the other at strictly smaller fuel).
 
-Second, a final-value magnitude cap.  Fuel bounds evaluator steps,
+Second, a final-value magnitude cap.  Fuel bounds evaluation depth,
 not the size of the number a step produces: repeated squaring makes
-the magnitude doubly exponential in the step count.  This file does
+the magnitude doubly exponential in the depth.  This file does
 *not* solve that intermediate-value problem.  What it adds is the
 honest, weaker output gate `runClosedFuelCapped`: a produced
 nat/int value whose magnitude exceeds the gate-fixed cap is refused
@@ -244,6 +244,42 @@ theorem runClosedFuelCapped_int_some {maxWeight fuel cap : Nat}
   rw [hv]
   rfl
 
+/-- Untaken-branch independence (true case), responding to the
+thread-11 review by kokuren-dot: with a literal `true` condition,
+`evalFuel` at any fuel `n + 2` reduces to the taken branch at fuel
+`n + 1`, whatever the untaken branch is.  The untaken branch is
+never evaluated and cannot affect success, value, or the fuel the
+taken branch receives.  This is a statement about the *source*
+depth-like fuel only; it says nothing about VM instruction fuel,
+which is a different unit (the current VM compiles both branches
+plus `select`). -/
+theorem evalFuel_ite_true {Γ : List Ty} {τ : Ty} (n : Nat)
+    (t e : Expr Γ τ) (env : VEnv Γ) :
+    evalFuel (n + 2) (.ite (.litBool true) t e) env =
+      evalFuel (n + 1) t env := by
+  simp [evalFuel]
+
+/-- Untaken-branch independence (false case): symmetric. -/
+theorem evalFuel_ite_false {Γ : List Ty} {τ : Ty} (n : Nat)
+    (t e : Expr Γ τ) (env : VEnv Γ) :
+    evalFuel (n + 2) (.ite (.litBool false) t e) env =
+      evalFuel (n + 1) e env := by
+  simp [evalFuel]
+
+/-- Corollary: replacing the untaken branch by any other expression
+of the same type does not change the fuel-bounded result at all. -/
+theorem evalFuel_ite_true_untaken_irrelevant {Γ : List Ty} {τ : Ty}
+    (n : Nat) (t e₁ e₂ : Expr Γ τ) (env : VEnv Γ) :
+    evalFuel (n + 2) (.ite (.litBool true) t e₁) env =
+      evalFuel (n + 2) (.ite (.litBool true) t e₂) env := by
+  rw [evalFuel_ite_true, evalFuel_ite_true]
+
+theorem evalFuel_ite_false_untaken_irrelevant {Γ : List Ty} {τ : Ty}
+    (n : Nat) (t₁ t₂ e : Expr Γ τ) (env : VEnv Γ) :
+    evalFuel (n + 2) (.ite (.litBool false) t₁ e) env =
+      evalFuel (n + 2) (.ite (.litBool false) t₂ e) env := by
+  rw [evalFuel_ite_false, evalFuel_ite_false]
+
 end AxiomLang
 
 #print axioms AxiomLang.evalFuel_mono
@@ -251,3 +287,5 @@ end AxiomLang
 #print axioms AxiomLang.runClosedFuel_mono
 #print axioms AxiomLang.runClosedFuelCapped_some_iff
 #print axioms AxiomLang.runClosedFuelCapped_int_some
+#print axioms AxiomLang.evalFuel_ite_true
+#print axioms AxiomLang.evalFuel_ite_false_untaken_irrelevant

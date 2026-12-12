@@ -13,9 +13,13 @@ proved, but termination is not a resource bound.
 This module adds the missing execution-time half: a fuel-bounded
 evaluator `evalFuel`.  Every expression node consumes one unit of
 fuel, and every `repeat` iteration consumes one unit, so a
-gate-fixed fuel budget bounds the total number of evaluation steps
-the evaluator will take before refusing (`none`) instead of running
-on.  Values are first-class closures (`Value`), not Lean functions,
+gate-fixed fuel budget bounds the evaluation *depth* before refusing
+(`none`) instead of running on.  It is not a total-step budget:
+each subexpression receives `fuel - 1`, so sibling subexpressions
+each get nearly the whole budget and total evaluated nodes can
+exceed (for balanced trees, exponentially exceed) the fuel number.
+`repeat` iterations are the exception: they decrement sequentially,
+so an iteration count above the fuel is refused.  Values are first-class closures (`Value`), not Lean functions,
 so applying a function also goes through the fuel accounting: there
 is no path where a returned Lean function evaluates a body for free.
 
@@ -33,8 +37,10 @@ What is proved in `proofs/AxiomProofs/Fuel.lean`:
   refusal at a given fuel means "budget exceeded", never "different
   program".
 
-Honest limits: one fuel unit is one evaluator step in *this*
-semantics, not a wall-clock or memory bound.  Integer arithmetic is
+Honest limits: fuel here is a depth-like budget in *this*
+semantics, not a total-step, wall-clock or memory bound, and not
+the VM lane's instruction fuel (different unit; the VM currently
+compiles both `ite` branches plus `select`).  Integer arithmetic is
 on arbitrary-precision `Int`/`Nat`, so a single step can still
 produce a huge number (value-size costing is not modelled here).
 Connecting this fuel to the VM lane's compiled-code budget is not
@@ -179,7 +185,7 @@ submission (closed, expected type, weight within the gate-fixed
 bound), then the accepted program runs under the gate-fixed fuel
 budget.  This is the entry point a gate that fixed both bounds
 must call; `runClosedWeighted` alone would run the accepted
-program with no step budget.  Refusal (`none`) is either gate
+program with no depth budget.  Refusal (`none`) is either gate
 rejection or fuel exhaustion; the two are distinguished by the
 theorems in `proofs/AxiomProofs/Fuel.lean`. -/
 def runClosedFuel (maxWeight fuel : Nat) (τ : Ty) (r : Raw) :
@@ -201,7 +207,7 @@ when the produced base value's magnitude exceeds the gate-fixed
 `cap`.  Closures are not capped (they carry no magnitude here).
 This bounds the returned value only, not intermediate magnitudes
 computed on the way to it: repeated squaring can still make an
-intermediate value doubly exponential in the fuel step count.
+intermediate value doubly exponential in the fuel depth.
 That intermediate-value problem is not solved here. -/
 def runClosedFuelCapped (maxWeight fuel cap : Nat) (τ : Ty)
     (r : Raw) : Option (Value τ) :=

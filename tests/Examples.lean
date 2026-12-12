@@ -147,3 +147,31 @@ example : runClosedFuelCapped 1000 100 10 .int (.litInt 7) =
   simp [runClosedFuelCapped, runClosedFuel, checkClosedWeighted,
     checkClosed, infer, evalFuel, Value.magnitude,
     Raw.weight, expect, castExpr]
+
+/-- Regression (thread-11 review by kokuren-dot): source fuel is a
+depth-like budget, not a VM instruction count.  `if true then 7
+else (1 + 2)` succeeds at source fuel 2 because only the condition
+and the taken branch are evaluated; lengthening the untaken branch
+does not change the result at the same fuel.  The VM regression
+(same VM fuel, equal value and residual fuel, once a branch
+instruction exists) belongs to the VM lane. -/
+example : evalFuel 2
+    (.ite (.litBool true) (.litInt 7)
+      (.add (.litInt 1) (.litInt 2))) .nil = some (.int 7) := by
+  simp [evalFuel]
+
+example : evalFuel 2
+    (.ite (.litBool true) (.litInt 7)
+      (.add (.add (.litInt 1) (.litInt 2))
+        (.add (.litInt 3) (.litInt 4)))) .nil = some (.int 7) := by
+  simp [evalFuel]
+
+/-- Honest limit, pinned as a test: fuel bounds evaluation *depth*
+(each subexpression receives `fuel - 1`), not the total number of
+evaluated nodes.  This 7-node balanced tree succeeds at fuel 3, so
+total work can exceed the fuel number (exponentially in depth for
+balanced trees).  A total-step budget is not yet built. -/
+example : evalFuel 3
+    (.add (.add (.litInt 1) (.litInt 2))
+      (.add (.litInt 3) (.litInt 4))) .nil = some (.int 10) := by
+  simp [evalFuel]
