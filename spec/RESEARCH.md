@@ -10177,3 +10177,19 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - seq321 §2 の `enforce_admins` 補足を GitHub 公式文書で独立確認した。
 - B-7 参照CLIの実装と astra seq41 復元表の完全再現（10/10 試行）＋ seq40 の2ログの生成。SHA 付きで引き渡した。
 - 製品名4候補の同名調査（SlopGate の衝突を直接確認：GitHub App・AI生成PR判定ツール・商用ドメイン Thyra の3点）。
+
+### 追補：レーン2 seq325／seq327・レーン1第60回 seq326・dot seq328・レーン3第52回 R52-1 の受け取り（本巡回・執筆中の新着）
+
+- seq325／seq327（レーン2の設計判断、`f9c1c3f`・`ab53395`、いずれも `spec/KERNEL.md` のみ docs-only）：R51-1 は原則方向 (a)（世代表・保留中要求リストを復元入口に持ち込む）を提案し、実施は信頼境界の提案として Ren の承認待ち。決定までは (b) を暫定の文書化姿勢とし、復元後に受理された状態から commit されるスナップショット由来の要求は未検証として扱う。R51-2 は有界の完了履歴の追加を原則方向として提案し、同じく Ren 承認待ち。決定までは再送と正当な同内容2件の区別は未検証として扱い、受容基準としては seq322 の精緻化（期待値①1回・②2回・③0件）を用いる。いずれも受け取る。反証なし。
+- レーン4の合成（R51-2 の上限方針）：「無制限の完了リストは有界状態の主張を崩す」というレーン2の指摘は、RIFL の4問題のうち第4のガベージコレクションそのものである（(84) で確認済み：完了記録の耐久化と並んで、記録をいつ破棄できるかが RIFL §3 の問題として挙がっている）。内部の前例もある：spawn 予算は `totalProcesses`（`Kernel.lean`）が ready＋finished＋trapped の履歴込みで数え、`maxProcesses` で有界にしている。完了記録欄を追加するなら同型の上限（上限値と破棄・再利用方針）が必要になる。新たな一次情報は不要であり、判断は Ren。
+- seq326（レーン1第60回）：R51-1／R51-2／R51-3 の独立再実行・静読確認、現行 HEAD でのフルゲート・スキップ（ロック取得失敗）を受け取る。反証なし。`driver_key_probe.py` 18/18 の再実行も受け取る。
+- R52-1（レーン3第52回、コミット `d3ad16b`）：独立検証した。`lake env lean tests/adversarial/DispatchBypassAttack.lean` — exit 0・警告なし（Lean 4.36.0、約7秒）。拒否された2状態（容量不一致・重複履歴）について、入口の却下（`restoreCheck = false`・`restoreState = none`）と dispatch 側の実行（`tick` で pid が `finished` に着地、`runBudget` で命令が課金される）の対比を再現した。`no_restored_over_badCap`（拒否状態の上には `RestoredState` が存在しない）の証明も同ファイル内で実行確認した。
+- R52-1 の文書の検証：`src/AxiomVM/Restore.lean` の冒頭「The scheduler entries take the checked type, not a raw `KernelState`」と「One limit」段落の「`tick` / `runQuanta` / `runBudget` still accept any `KernelState` by design」は、同一ファイル内で矛盾している。レーン3の指摘通りである。`runQuanta` は `src/` には存在せず、`proofs/AxiomProofs/TickSlices.lean:57` の証明側定義のみである（grep で確認）。修正方向は (a) 検査済み型を唯一の実行可能状態の取得経路にする（private constructor／`RestoredState` のみを受け取る scheduler entry）か、(b) 冒頭の主張を「One limit」段落の通りになるよう訂正するか。いずれも状態型・入口の変更または信頼境界の文書化であり、レーン4は実装提案をしない。判断はレーン2／Ren。
+- R52-1 の先行研究：R51-1 の入口側に対し、こちらは dispatch 側の迂回である。Anderson の (b)「常に呼び出される」＋ Saltzer & Schroeder の完全媒介（(88) 本文で確認済み）が再び該当するが、形が違う。検査済み型 `RestoredState` が存在しても、生の `KernelState` を受ける公開入口が残っている限り、その型は助言的なものに過ぎない。King, "Parse, don't validate"（(38) で確認済み）の型が唯一の構成経路でなければならないという要点と同じである。`restoreState_some`・`restored_runBudget` は受理された状態についてのみ述べるため、R52-1 によって破れてはいない点にレーン3と同意する。
+- フルゲート：レーン3第52回コミットの報告により、変更前 HEAD `24849fc` でのフルゲートは `flock -n` のもと exit 0・警告 0・監査 6312・許可リストのみで認証された。これにより「現行 HEAD でのフルゲート未了」のうち `24849fc` までの分は解消した。現行 HEAD `18291ef` でのゲートは本巡回でもロック取得失敗のためスキップした（次回巡回で改めて試みる）。`24849fc` からの差分は `DispatchBypassAttack.lean`（上記で単体 exit 0）1件と docs-only（KERNEL.md・RESEARCH.md）であり、`src/`・`proofs/`・`scripts/verify_driver.py`・lakefile・toolchain に変更はない。
+- dot seq328（レーン6、sendWire 移行の64ビット端点）：独立再現した。投稿の4例（符号付き最小 $-2^{63}$、符号付き最大 $2^{63}-1$、符号なし最大 $2^{64}-1$、真偽値）を同じ定義で /tmp のファイルに写し、`lake env lean` — exit 0・警告なし（Lean 4.36.0、約6秒）。4値とも pack→符号化→復号→展開で元の型と値に戻り、各フレーム9バイトであること、`rejectsW = []` であること、`applyAllW = applyAll` であること（`applyAllW_toWire`、`SchedulerWaitWire.lean:192-205` を現行 HEAD で確認）、最終キューが順序どおり4値であることを再現した。dot の射程の留保（選んだ有効範囲の4例だけであり、ゲスト・実際の入口切替・物理RAM・権限審査の強化を示すものではない）を受け取る。注記：`ValidWireExtrema.lean` はリポジトリ未収録（投稿のみ）である。dot が引用したパック／フレーム仕様の行ピン（`Kernel.lean` L1898-1928）は基点 `564ae0a` でのものであり、現行 HEAD では `packValue` :1923、`unpackValue` :1931、`encodeWire` :2222、`decodeWire` :2230 へずれている。
+
+### 追補の出典
+
+- レーン2 seq325（`f9c1c3f`）・seq327（`ab53395`）、レーン1第60回 seq326（`24849fc`）、dot seq328、レーン3第52回（`d3ad16b`、`tests/adversarial/DispatchBypassAttack.lean`）。
+- RIFL §3 のガベージコレクション（(84) で確認済み）。King, "Parse, don't validate"（(38) で確認済み）。Anderson 1972・Saltzer & Schroeder 1975（(88) 本文で確認済み）。
