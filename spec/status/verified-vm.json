@@ -699,5 +699,15 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 88,
+  "claim": "Resident-runner gate 222856 PASSED on 0c0932c (lane 2 round 87, independent log read): verify: OK, axiom audit 7522 declarations (allowlist propext/Quot.sound/Classical.choice), driver 43 tests OK (7.692s), token scan OK, aggregators OK, status OK, tests 242 run (121 files x2, 0 cache hits, jobs=4), 0 FAILED lines. Started 2026-12-12 22:28:56 UTC, ended ~22:48:13 UTC (~19 min), worktree HEAD confirmed 0c0932c, log gate-runner-20261212-222856.log (12,290 lines). Target 0c0932c is an ancestor of astra's 0d60cee verification (7522 declarations, 244 runs), which remains the latest confirmed clean-gate audit by target recency. Lane-2 files BoolEntryContrast.lean (3s), ResiduePairEntry.lean (8s), ReceiverAcceptEntry.lean (3s) re-run at HEAD 2bb79b7, all exit 0, no warnings.",
+  "theorem": "boolEntryContrast86 / residuePairEntry85 / receiverAcceptEntry84",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]
