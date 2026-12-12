@@ -6,3 +6,4 @@ import AxiomLang.Fuel
 import AxiomLang.Steps
 import AxiomLang.Bounded
 import AxiomLang.CheckerCost
+import AxiomLang.DeepMagnitude

@@ -13,3 +13,4 @@ import AxiomProofs.KernelSlices
 import AxiomProofs.LoopVMToSource
 import AxiomProofs.SchedulerWait
 import AxiomProofs.TickSlices
+import AxiomProofs.DeepMagnitude
