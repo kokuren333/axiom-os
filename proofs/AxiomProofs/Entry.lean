@@ -199,6 +199,129 @@ theorem runClosedBounded_none_iff {maxSize : Nat} {τ : Ty} {r : Raw} :
         · simp [checkClosed_none_iff.mpr hnot]
         · rfl
 
+
+/-- Every type annotation has positive size. -/
+theorem Ty.size_pos (τ : Ty) : 0 < τ.size := by
+  cases τ <;> simp [Ty.size]
+
+/-- Node count is bounded by literal-aware weight: a weight bound is
+at least as strong as the same numeric size bound. -/
+theorem Raw.size_le_weight (r : Raw) : r.size ≤ r.weight := by
+  induction r <;> simp [Raw.size, Raw.weight] <;> omega
+
+/-- Every written natural-number literal is bounded by the weight:
+in particular a written `repeat` count cannot exceed the weight of
+the whole submission, however small its node count. -/
+theorem Raw.maxNatLit_le_weight (r : Raw) : r.maxNatLit ≤ r.weight := by
+  induction r <;>
+    simp [Raw.maxNatLit, Raw.weight] <;> omega
+
+/-- A lambda's annotation size is bounded by the weight of the whole
+lambda, so a deeply nested arrow annotation cannot slip under a
+weight bound for free. -/
+theorem Raw.lam_tySize_le_weight (dom : Ty) (body : Raw) :
+    dom.size ≤ (Raw.lam dom body).weight := by
+  simp only [Raw.weight]; omega
+
+/-- Weighted-gate soundness: acceptance implies closed declarative
+typing at `τ`, the weight bound, erasure fidelity, and consequently
+bounds on node count and on every written natural-number literal. -/
+theorem checkClosedWeighted_some {maxWeight : Nat} {τ : Ty} {r : Raw}
+    {e : Expr [] τ} (h : checkClosedWeighted maxWeight τ r = some e) :
+    HasType [] r τ ∧ r.weight ≤ maxWeight ∧ e.erase = r ∧
+      r.size ≤ maxWeight ∧ r.maxNatLit ≤ maxWeight := by
+  unfold checkClosedWeighted at h
+  split at h
+  · rename_i hw
+    exact ⟨checkClosed_hasType h, hw, checkClosed_erase h,
+      Nat.le_trans r.size_le_weight hw,
+      Nat.le_trans r.maxNatLit_le_weight hw⟩
+  · cases h
+
+/-- Weighted-gate completeness: a closed program of type `τ` within
+the weight bound is accepted. -/
+theorem hasType_checkClosedWeighted {maxWeight : Nat} {τ : Ty}
+    {r : Raw} (htype : HasType [] r τ) (hw : r.weight ≤ maxWeight) :
+    ∃ e : Expr [] τ, checkClosedWeighted maxWeight τ r = some e := by
+  obtain ⟨e, he⟩ := hasType_checkClosed htype
+  exact ⟨e, by simp [checkClosedWeighted, hw, he]⟩
+
+/-- Weighted-gate rejection is exact: rejection iff overweight or no
+closed declarative typing at `τ`. -/
+theorem checkClosedWeighted_none_iff {maxWeight : Nat} {τ : Ty}
+    {r : Raw} :
+    checkClosedWeighted maxWeight τ r = none ↔
+      maxWeight < r.weight ∨ ¬ HasType [] r τ := by
+  constructor
+  · intro hnone
+    by_cases hw : r.weight ≤ maxWeight
+    · right
+      intro htype
+      obtain ⟨e, he⟩ := hasType_checkClosedWeighted htype hw
+      rw [hnone] at he
+      cases he
+    · left
+      omega
+  · intro h
+    cases h with
+    | inl hw =>
+        simp [checkClosedWeighted, Nat.not_le.mpr hw]
+    | inr hnot =>
+        unfold checkClosedWeighted
+        split
+        · exact checkClosed_none_iff.mpr hnot
+        · rfl
+
+/-- Weighted execution, soundness: a produced value means the
+weighted gate accepted (typing, weight bound, fidelity, literal
+bound) and the value is that program's evaluation. -/
+theorem runClosedWeighted_some {maxWeight : Nat} {τ : Ty} {r : Raw}
+    {v : τ.denote} (h : runClosedWeighted maxWeight τ r = some v) :
+    ∃ e : Expr [] τ, checkClosedWeighted maxWeight τ r = some e ∧
+      e.eval .nil = v ∧ e.erase = r ∧ HasType [] r τ ∧
+      r.weight ≤ maxWeight ∧ r.maxNatLit ≤ maxWeight := by
+  unfold runClosedWeighted at h
+  cases hc : checkClosedWeighted maxWeight τ r with
+  | none => simp [hc] at h
+  | some e =>
+      simp [hc] at h
+      obtain ⟨htype, hw, herase, _, hmax⟩ := checkClosedWeighted_some hc
+      exact ⟨e, rfl, h, herase, htype, hw, hmax⟩
+
+/-- Weighted execution, completeness: every closed program of type
+`τ` within the weight bound runs to some value. -/
+theorem hasType_runClosedWeighted {maxWeight : Nat} {τ : Ty}
+    {r : Raw} (htype : HasType [] r τ) (hw : r.weight ≤ maxWeight) :
+    ∃ v : τ.denote, runClosedWeighted maxWeight τ r = some v := by
+  obtain ⟨e, he⟩ := hasType_checkClosedWeighted htype hw
+  exact ⟨e.eval .nil, by simp [runClosedWeighted, he]⟩
+
+/-- Weighted execution rejection is exact: refusal iff overweight or
+no closed declarative typing at `τ`. -/
+theorem runClosedWeighted_none_iff {maxWeight : Nat} {τ : Ty}
+    {r : Raw} :
+    runClosedWeighted maxWeight τ r = none ↔
+      maxWeight < r.weight ∨ ¬ HasType [] r τ := by
+  constructor
+  · intro hnone
+    by_cases hw : r.weight ≤ maxWeight
+    · right
+      intro htype
+      obtain ⟨v, hv⟩ := hasType_runClosedWeighted htype hw
+      rw [hnone] at hv
+      cases hv
+    · left
+      omega
+  · intro h
+    cases h with
+    | inl hw =>
+        simp [runClosedWeighted, checkClosedWeighted, Nat.not_le.mpr hw]
+    | inr hnot =>
+        unfold runClosedWeighted checkClosedWeighted
+        split
+        · simp [checkClosed_none_iff.mpr hnot]
+        · rfl
+
 end AxiomLang
 
 #print axioms AxiomLang.checkClosed_hasType
@@ -215,3 +338,13 @@ end AxiomLang
 #print axioms AxiomLang.runClosedBounded_some
 #print axioms AxiomLang.hasType_runClosedBounded
 #print axioms AxiomLang.runClosedBounded_none_iff
+#print axioms AxiomLang.Ty.size_pos
+#print axioms AxiomLang.Raw.size_le_weight
+#print axioms AxiomLang.Raw.maxNatLit_le_weight
+#print axioms AxiomLang.Raw.lam_tySize_le_weight
+#print axioms AxiomLang.checkClosedWeighted_some
+#print axioms AxiomLang.hasType_checkClosedWeighted
+#print axioms AxiomLang.checkClosedWeighted_none_iff
+#print axioms AxiomLang.runClosedWeighted_some
+#print axioms AxiomLang.hasType_runClosedWeighted
+#print axioms AxiomLang.runClosedWeighted_none_iff

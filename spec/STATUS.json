@@ -157,6 +157,14 @@
         "propext",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "literal-aware weighted gate checkClosedWeighted/runClosedWeighted: Raw.weight charges nat literals by value, int literals by absolute value, var indices by value, lambda annotations by Ty.size; acceptance iff closed declarative typing at tau and weight <= gate-fixed maxWeight, rejection exact; size <= weight and maxNatLit (largest written nat literal, incl. written repeat counts) <= weight, so acceptance bounds node count and every written nat literal. Weight is not an evaluation-cost budget: computed counts (nested repeat) are not bounded by it",
+      "theorem": "AxiomLang.Raw.size_le_weight / Raw.maxNatLit_le_weight / Raw.lam_tySize_le_weight / checkClosedWeighted_some / hasType_checkClosedWeighted / checkClosedWeighted_none_iff / runClosedWeighted_some / hasType_runClosedWeighted / runClosedWeighted_none_iff",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [

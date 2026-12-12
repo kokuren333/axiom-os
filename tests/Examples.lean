@@ -70,3 +70,16 @@ example : checkClosed .int (.lam .int (.var 0)) = none := rfl
 
 /-- Entry gate rejects a well-typed program at the wrong expected type. -/
 example : checkClosed .bool (.litInt 1) = none := rfl
+
+/-- Weighted gate rejects a huge written repeat count that the
+node-count size bound alone would wave through (size 5, weight huge). -/
+example :
+    runClosedWeighted 1000 .int
+      (.repeat (.litNat 1000000000)
+        (.lam .int (.add (.var 0) (.litInt 1))) (.litInt 0)) = none := rfl
+
+/-- Weighted gate runs a small closed program within the bound. -/
+example :
+    runClosedWeighted 1000 .int
+      (.repeat (.litNat 5)
+        (.lam .int (.add (.var 0) (.litInt 3))) (.litInt 0)) = some 15 := rfl
