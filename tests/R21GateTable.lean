@@ -2,6 +2,7 @@ import AxiomLang.Entry
 import AxiomVM.Kernel
 import AxiomVM.VM
 import AxiomVM.Turn
+import AxiomProofs.RestoreLimits
 
 open AxiomLang AxiomVM AxiomVM.Kernel
 
@@ -175,3 +176,42 @@ def st21 : KernelState :=
 example : checkBoot st21 = true := by decide
 set_option maxRecDepth 10000 in
 example : (tick 200 st21).finished = [(1, [.int 100])] := by decide
+
+/-! ## Positive connection samples (astra seq365)
+
+The four states above are refutation samples: they keep `maxCode := 0`
+while carrying 15 / 199 instructions. `checkBoot` passes because it
+does not bound code length — but `WithinLimits`
+(`proofs/AxiomProofs/RestoreLimits.lean`, lane 5) requires
+`p.code.length ≤ st.maxCode`, so `checkBoot` passing and
+`WithinLimits` holding cannot both be true for those states. The
+refutation samples stay as they are. The two states below are the
+separate positive samples astra seq365 asked for: every condition
+aligned (`maxCode` ≥ code length, `maxStack` ≤ `maxStackLimit`,
+one process ≤ `maxProcesses`), so `checkBoot` passes,
+`WithinLimits` holds, and `tick` still runs the exact compiled
+code to the same result. -/
+
+/-- Small positive sample: the exact compiled code of `ones21 7`
+    (15 instructions) in a state whose `maxCode` admits it. -/
+def stSmallPos : KernelState :=
+  { ready := [pSmallCompiled], finished := [], trapped := [], boxes := [],
+    capacity := 1, maxChannels := 1,
+    maxProcesses := 1, maxCode := 15, maxEnv := 0, maxStackLimit := 9, maxCaps := 0 }
+
+example : checkBoot stSmallPos = true := by decide
+example : AxiomVM.Kernel.RestoreLimits.WithinLimits stSmallPos := by decide
+example : (tick 16 stSmallPos).finished = [(1, [.int 8])] := by decide
+
+/-- Large positive sample: the exact compiled code of `ones21 99`
+    (199 instructions) in a state whose `maxCode` admits it. -/
+def stLargePos : KernelState :=
+  { ready := [pLargeCompiled], finished := [], trapped := [], boxes := [],
+    capacity := 1, maxChannels := 1,
+    maxProcesses := 1, maxCode := 199, maxEnv := 0, maxStackLimit := 200, maxCaps := 0 }
+
+example : checkBoot stLargePos = true := by decide
+set_option maxRecDepth 10000 in
+example : AxiomVM.Kernel.RestoreLimits.WithinLimits stLargePos := by decide
+set_option maxRecDepth 10000 in
+example : (tick 200 stLargePos).finished = [(1, [.int 100])] := by decide
