@@ -200,6 +200,15 @@
         "propext",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "M3 bounded IPC queues: KernelState.capacity is kernel configuration fixed at state creation and changed by no operation (tick/spawn/send/recv capacity preservation); sendMsg succeeds only below capacity, a full channel rejects regardless of capability (no drop/overwrite), successful send leaves queue length <= capacity enforced by the send itself; WellFormed extended with per-channel queue length <= capacity and preservation re-proved. Bound is per channel only: channel count and single-message Value size unbounded, total memory bound not closed; blocking receive/grant/revocation still not modelled",
+      "theorem": "AxiomVM.Kernel.sendMsg_full / sendMsg_queue_length_le / tick_capacity / spawn_capacity / recvMsg_capacity / sendMsg_wellFormed / recvMsg_wellFormed",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [
@@ -210,7 +219,7 @@
     "VM compile of lam/app/repeat (closures/loops not built); jump instructions (ite uses both-branch select, pure fragment only)",
     "VM compact binary encoding (LEB128 etc.), byte packing and file format (v0 unary bitstream only); heap memory bound (stack bound only)",
     "VM stack budget (stackDepth) minimality (sufficiency only); value-dependent budget for repeat dynamic count (loops not built)",
-    "capability model integration into Proof Gate / language effects (model only, human approval pending); IPC blocking/wait queues, channel creation/destruction, queue-length bound (unbounded FIFO model only); capability grant/revocation (not built)",
+    "capability model integration into Proof Gate / language effects (model only, human approval pending); IPC blocking/wait queues, channel creation/destruction (non-blocking FIFO only); queue-length bound proved per channel, but channel count and single-message Value size unbounded so total memory bound not closed; capability grant/revocation (not built)",
     "scheduler fairness beyond round-robin order, priority/deadlines, per-process lifetime fuel budget (not proved/built)"
   ],
   "assumptions": [
@@ -220,6 +229,6 @@
   "verification": {
     "command": "./scripts/verify.sh",
     "last_run": "2026-12-12",
-    "result": "exit 0, no warnings. Axiom audit enumerates the Lean environment via collectAxioms (1681 declarations in AxiomLang/AxiomProofs/AxiomVM modules, including private/macro-generated) against allowlist [propext, Quot.sound, Classical.choice], and fails if any src/+proofs/ .lean file is not an imported/audited module. Token scan, warning gate and all-tests execution retained."
+    "result": "exit 0, no warnings. Axiom audit enumerates the Lean environment via collectAxioms (1694 declarations in AxiomLang/AxiomProofs/AxiomVM modules, including private/macro-generated) against allowlist [propext, Quot.sound, Classical.choice], and fails if any src/+proofs/ .lean file is not an imported/audited module. Token scan, warning gate and all-tests execution retained."
   }
 }

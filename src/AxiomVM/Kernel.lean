@@ -54,8 +54,9 @@ Proved here (no `sorry`, no added axioms):
   ready count), so enough ticks drain the queue.  Quantum 0 is
   outside this guarantee (it rotates without executing);
 - `WellFormed` (ready pids unique, channel entries unique, every
-  ready stack within bound) is preserved by `tick`, `spawn`,
-  `sendMsg`, and `recvMsg`.
+  ready stack within bound, every channel queue within the
+  kernel-fixed `capacity`) is preserved by `tick`, `spawn`,
+  `sendMsg`, and `recvMsg`; no operation changes `capacity`.
 
 Second slice: capability-checked FIFO IPC mailboxes (below),
 strengthened after Lane 3 round 3: send/receive take a pid and
@@ -63,8 +64,14 @@ read capabilities from the resident process record in the state
 (a fabricated process value confers no authority), mailboxes live
 inside `KernelState`, and duplicate channel entries are
 normalised by `queueOf`/`setQueue` instead of shadowing messages.
+Queues are bounded: `sendMsg` fails when the channel already holds
+`st.capacity` messages, where `capacity` is kernel configuration
+fixed in the state at creation and changed by no operation (the
+bounded-queue option (a) of lane 4 research (8), `spec/RESEARCH.md`;
+the bound is per channel -- the number of channels itself is not
+bounded, and one message's `Value` size is not bounded either).
 Not modelled (see `spec/KERNEL.md`): capability grant
-or revocation between running processes, blocking receive, queue bounds, priority/fairness beyond
+or revocation between running processes, blocking receive, priority/fairness beyond
 round-robin order, heap bounds, effects in the language, and any
 hardware (M4).  Determinism of `tick` is by construction (it is a
 plain function); no separate determinism theorem is claimed as a
@@ -207,6 +214,13 @@ structure KernelState where
   finished : List (Nat × List Value)
   trapped : List (Nat × Trap)
   boxes : Mailboxes
+  /-- Per-channel IPC queue capacity: kernel configuration fixed
+      when the state is created.  No operation in this file changes
+      it (`tick_capacity` / `spawn_capacity` / `sendMsg_capacity` /
+      `recvMsg_capacity`), so a process cannot raise its own bound.
+      The literal default only keeps existing state literals
+      elaborating; a real kernel initialisation sets it explicitly. -/
+  capacity : Nat := 1024
 deriving Repr
 
 /-- Outcome of running a bounded quantum.  `used` counts executed
@@ -792,13 +806,16 @@ theorem findProcess_eq_some_of_mem :
         · exact hmem
 
 /-- Send a value to a channel as the resident process `pid`.
-    Requires that process to hold `Cap.send chan`; appends at the
-    tail (FIFO).  Only `boxes` changes. -/
+    Requires that process to hold `Cap.send chan` and the channel
+    queue to be below the kernel-fixed `st.capacity` (a full queue
+    fails the send; nothing is dropped or overwritten); appends at
+    the tail (FIFO).  Only `boxes` changes. -/
 def sendMsg (st : KernelState) (pid chan : Nat) (v : Value) :
     Option KernelState :=
   match findProcess st.ready pid with
   | some p =>
-      if Cap.send chan ∈ p.caps then
+      if Cap.send chan ∈ p.caps
+          ∧ (queueOf st.boxes chan).length < st.capacity then
         some { st with
           boxes := setQueue st.boxes chan (queueOf st.boxes chan ++ [v]) }
       else none
@@ -829,9 +846,9 @@ theorem sendMsg_requires_cap {st st' : KernelState} {pid chan : Nat}
   | some p =>
       simp only [hfind] at h
       split at h
-      · rename_i hcap
+      · rename_i hcond
         obtain ⟨hmem, hpid⟩ := findProcess_some_mem hfind
-        exact ⟨p, hmem, hpid, hcap⟩
+        exact ⟨p, hmem, hpid, hcond.1⟩
       · simp at h
 
 theorem recvMsg_requires_cap {st st' : KernelState} {pid chan : Nat}
@@ -914,6 +931,77 @@ theorem sendMsg_other_unchanged {st st' : KernelState}
         exact queueOf_setQueue_other st.boxes hne _
       · simp at h
 
+/-- A full channel rejects the send: at or above `capacity` queued
+    messages, `sendMsg` is `none` whatever capabilities the sender
+    holds.  Nothing is dropped or overwritten to make room. -/
+theorem sendMsg_full {st : KernelState} {pid chan : Nat} {v : Value}
+    (h : st.capacity ≤ (queueOf st.boxes chan).length) :
+    sendMsg st pid chan v = none := by
+  unfold sendMsg
+  cases findProcess st.ready pid with
+  | none => rfl
+  | some p => simp [Nat.not_lt.mpr h]
+
+/-- A successful send leaves the channel queue within capacity:
+    the bound is enforced by the send itself, not assumed of the
+    initial state. -/
+theorem sendMsg_queue_length_le {st st' : KernelState} {pid chan : Nat}
+    {v : Value} (h : sendMsg st pid chan v = some st') :
+    (queueOf st'.boxes chan).length ≤ st.capacity
+      ∧ st'.capacity = st.capacity := by
+  unfold sendMsg at h
+  cases hfind : findProcess st.ready pid with
+  | none => simp [hfind] at h
+  | some p =>
+      simp only [hfind] at h
+      split at h
+      · rename_i hcond
+        injection h with h
+        subst h
+        refine ⟨?_, rfl⟩
+        rw [queueOf_setQueue_same]
+        simp only [List.length_append, List.length_singleton]
+        omega
+      · simp at h
+
+/-- No operation changes the kernel-fixed capacity: a process
+    cannot raise its own queue bound by scheduling, spawning, or
+    sending/receiving. -/
+theorem tick_capacity (quantum : Nat) (st : KernelState) :
+    (tick quantum st).capacity = st.capacity := by
+  unfold tick
+  split
+  · rfl
+  · split <;> rfl
+
+theorem spawn_capacity {parent child : Process} {st st' : KernelState}
+    (h : spawn parent child st = some st') :
+    st'.capacity = st.capacity := by
+  unfold spawn at h
+  split at h
+  · injection h with h
+    subst h
+    rfl
+  · simp at h
+
+theorem recvMsg_capacity {st st' : KernelState} {pid chan : Nat}
+    {v : Value} (h : recvMsg st pid chan = some (v, st')) :
+    st'.capacity = st.capacity := by
+  unfold recvMsg at h
+  cases hfind : findProcess st.ready pid with
+  | none => simp [hfind] at h
+  | some p =>
+      simp only [hfind] at h
+      split at h
+      · cases hq : queueOf st.boxes chan with
+        | nil => simp [hq] at h
+        | cons w rest =>
+            simp [hq] at h
+            obtain ⟨-, h'⟩ := h
+            subst h'
+            rfl
+      · simp at h
+
 theorem recvMsg_empty {st : KernelState} {pid chan : Nat}
     (h : queueOf st.boxes chan = []) :
     recvMsg st pid chan = none := by
@@ -980,7 +1068,8 @@ theorem sendMsg_recvMsg_empty {st st' : KernelState}
 /-! ## Well-formedness invariant
 
 Ready pids unique, channel entries unique, every ready stack
-within its bound.  Each operation preserves it; `spawn`'s checks
+within its bound, every channel queue within the kernel-fixed
+capacity.  Each operation preserves it; `spawn`'s checks
 additionally keep the new pid fresh against finished/trapped.
 An initially malformed state is not repaired by this invariant
 (duplicate channel entries are still handled losslessly by
@@ -991,14 +1080,15 @@ preservation from a well-formed one. -/
 def WellFormed (st : KernelState) : Prop :=
   (st.ready.map Process.pid).Nodup
     ∧ (st.boxes.map Prod.fst).Nodup
-    ∧ ∀ p ∈ st.ready, p.stack.length ≤ p.maxStack
+    ∧ (∀ p ∈ st.ready, p.stack.length ≤ p.maxStack)
+    ∧ ∀ chan, (queueOf st.boxes chan).length ≤ st.capacity
 
 theorem tick_wellFormed {quantum : Nat} {st : KernelState}
     (hwf : WellFormed st) : WellFormed (tick quantum st) := by
-  obtain ⟨hnodup, hchan, hstack⟩ := hwf
+  obtain ⟨hnodup, hchan, hstack, hqueue⟩ := hwf
   unfold tick
   cases hready : st.ready with
-  | nil => exact ⟨by simp [hready], hchan, by simp [hready]⟩
+  | nil => exact ⟨by simp [hready], hchan, by simp [hready], hqueue⟩
   | cons p rest =>
       have hpstack : p.stack.length ≤ p.maxStack :=
         hstack p (by rw [hready]; simp)
@@ -1015,16 +1105,16 @@ theorem tick_wellFormed {quantum : Nat} {st : KernelState}
       cases hrun : execPartial p.maxStack p.env quantum p.code p.stack with
       | done s u =>
           simp only [hrun]
-          exact ⟨hrestnodup, hchan, hreststack⟩
+          exact ⟨hrestnodup, hchan, hreststack, hqueue⟩
       | trapped t u =>
           simp only [hrun]
-          exact ⟨hrestnodup, hchan, hreststack⟩
+          exact ⟨hrestnodup, hchan, hreststack, hqueue⟩
       | suspended code s u =>
           simp only [hrun]
           have hsbound : s.length ≤ p.maxStack :=
             (execPartial_stack_bound p.maxStack p.env quantum p.code
               p.stack hpstack).2 code s u hrun
-          refine ⟨?_, hchan, ?_⟩
+          refine ⟨?_, hchan, ?_, hqueue⟩
           · simp only [List.map_append, List.map_cons, List.map_nil,
               List.nodup_append]
             refine ⟨hrestnodup, by simp, ?_⟩
@@ -1041,13 +1131,13 @@ theorem tick_wellFormed {quantum : Nat} {st : KernelState}
 theorem spawn_wellFormed {parent child : Process}
     {st st' : KernelState} (hwf : WellFormed st)
     (h : spawn parent child st = some st') : WellFormed st' := by
-  obtain ⟨hnodup, hchan, hstack⟩ := hwf
+  obtain ⟨hnodup, hchan, hstack, hqueue⟩ := hwf
   obtain ⟨-, -, -, hfresh, -, -, hchildstack⟩ := spawn_requires h
   unfold spawn at h
   split at h
   · injection h with h
     subst h
-    refine ⟨?_, hchan, ?_⟩
+    refine ⟨?_, hchan, ?_, hqueue⟩
     · simp only [List.map_append, List.map_cons, List.map_nil,
         List.nodup_append]
       exact ⟨hnodup, by simp,
@@ -1064,22 +1154,31 @@ theorem spawn_wellFormed {parent child : Process}
 theorem sendMsg_wellFormed {st st' : KernelState} {pid chan : Nat}
     {v : Value} (hwf : WellFormed st)
     (h : sendMsg st pid chan v = some st') : WellFormed st' := by
-  obtain ⟨hnodup, hchan, hstack⟩ := hwf
+  obtain ⟨hnodup, hchan, hstack, hqueue⟩ := hwf
   unfold sendMsg at h
   cases hfind : findProcess st.ready pid with
   | none => simp [hfind] at h
   | some p =>
       simp only [hfind] at h
       split at h
-      · injection h with h
+      · rename_i hcond
+        injection h with h
         subst h
-        exact ⟨hnodup, setQueue_chan_nodup chan _ hchan, hstack⟩
+        refine ⟨hnodup, setQueue_chan_nodup chan _ hchan, hstack, ?_⟩
+        intro c
+        by_cases hc : c = chan
+        · subst hc
+          rw [queueOf_setQueue_same]
+          simp only [List.length_append, List.length_singleton]
+          omega
+        · rw [queueOf_setQueue_other st.boxes hc]
+          exact hqueue c
       · simp at h
 
 theorem recvMsg_wellFormed {st st' : KernelState} {pid chan : Nat}
     {v : Value} (hwf : WellFormed st)
     (h : recvMsg st pid chan = some (v, st')) : WellFormed st' := by
-  obtain ⟨hnodup, hchan, hstack⟩ := hwf
+  obtain ⟨hnodup, hchan, hstack, hqueue⟩ := hwf
   unfold recvMsg at h
   cases hfind : findProcess st.ready pid with
   | none => simp [hfind] at h
@@ -1092,7 +1191,19 @@ theorem recvMsg_wellFormed {st st' : KernelState} {pid chan : Nat}
             simp [hq] at h
             obtain ⟨-, h'⟩ := h
             subst h'
-            exact ⟨hnodup, setQueue_chan_nodup chan _ hchan, hstack⟩
+            refine ⟨hnodup, setQueue_chan_nodup chan _ hchan, hstack,
+              ?_⟩
+            intro c
+            by_cases hc : c = chan
+            · subst hc
+              rw [queueOf_setQueue_same]
+              show rest.length ≤ st.capacity
+              have hle := hqueue c
+              rw [hq] at hle
+              simp only [List.length_cons] at hle
+              omega
+            · rw [queueOf_setQueue_other st.boxes hc]
+              exact hqueue c
       · simp at h
 
 /-- IPC example: authorised resident send/receive round-trip; a
@@ -1118,6 +1229,26 @@ example :
       ∧ ((sendMsg { st with boxes := [] } 1 7 (.nat 42)).bind
            fun st' => (recvMsg st' 2 7).map Prod.fst)
           = some (.nat 42) := by
+  decide
+
+/-- Bounded queue: capacity 1, one message queued -- a further
+    authorised send is rejected (nothing dropped); after a receive
+    drains the channel, sending succeeds again. -/
+example :
+    let sender : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.send 7], maxStack := 4 }
+    let receiver : Process :=
+      { pid := 2, code := [], env := [], stack := [],
+        caps := [.recv 7], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [sender, receiver], finished := [], trapped := [],
+        boxes := [(7, [.nat 1])], capacity := 1 }
+    (sendMsg st 1 7 (.nat 2)).isNone = true
+      ∧ ((recvMsg st 2 7).bind
+           fun r => (sendMsg r.2 1 7 (.nat 2)).map
+             (fun st' => queueOf st'.boxes 7))
+          = some [.nat 2] := by
   decide
 
 /-! ## Examples (checked at build time) -/
