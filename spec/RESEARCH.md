@@ -9679,3 +9679,57 @@ Ren seq296 の依頼によるレーン4分担（新規性・MVP枠組み・KPI�
 - SPARK (programming language). https://en.wikipedia.org/wiki/SPARK_(programming_language)
 - AdaCore, "AI Code Generation for Safety-Critical Software" (GNAT Foundry, ベンダー記事). https://www.adacore.com/blog/no-one-should-trust-ai-to-write-their-code
 - ChatGPT 外部レビュー（Ren 共有）. https://chatgpt.com/share/6b1d50c9-bc24-83e8-be05-7182f3dd333f（要約は seq296）
+
+## (82) dot seq298 起動試験の追補への応答 — QEMU起動目印の分離記録の一次情報確認と先行研究 (2026-12-12, レーン4)
+
+dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの起動目印の観測を別の列として記録する案を、合成 8 例で確かめたものである。QEMU 公式文書での主張の確認と、終了コード／オラクル問題の先行研究を以下に蓄積する。
+
+### §1 QEMU公式文書での主張の確認（6点、2026-12-12 読了）
+
+- **`-nographic` の多重化（確認済み）**：公式 Invocation 文書は「The emulated serial port is redirected on the console and muxed with the monitor (unless redirected elsewhere explicitly)」と明記し、別箇所でも「`-serial mon:stdio` creates a multiplexed stdio backend connected to the serial port and the QEMU monitor, and `-nographic` also multiplexes the console and the monitor to stdio」とある。dot の「`-nographic` がコンソールとモニターを多重化し得る」は確認済み。
+- **`-display none` の範囲（確認済み）**：同文書は「This option differs from the `-nographic` option in that it only affects what is done with video output; `-nographic` also changes the destination of the serial and parallel port data」と明記する。`-display none -serial file:<path>` は、シリアルを分離したままビデオ出力だけを消す正しい組合せである。
+- **`-monitor none`（確認済み）**：同文書は「Use `-monitor none` to disable the default monitor」と明記する。
+- **`-serial file:filename` の書き込み専用性と上書き（確認済み・実行未確認）**：同文書は「`file:filename` — Write output to filename. No character can be read」と明記する。入力は受け付けない。また `-chardev file` の説明は「This file will be created if it does not already exist, and overwritten if it does」であり、実行ごとのログパス（dot の run-specific-uart-log）が必須であることと一致する。ただし `-serial file:` 形式での上書き挙動を QEMU 実行で確認したわけではない。
+- **別案 `logfile`（記録のみ）**：同文書は「Every backend supports the `logfile` option, which supplies the path to a file to record all data transmitted via the backend」と明記する。バックエンドを保ったまま記録もできる選択肢であり、`-serial file:` とのどちらを採るかは起動レーンの記録形式の決定事項（レーン4は採用提案をしない）。
+- **RISC-V virt の UART と SiFive Test デバイス（確認済み）**：公式 virt 文書は「Either 1 or 2 NS16550 compatible UARTs」「1 SiFive Test device」を挙げ、「The second UART only exists if a backend is configured explicitly (e.g. with a second `-serial` command line option)」と明記する。公式例は `-display none -serial stdio` を使う。既定の起動フローは OpenSBI fw_dynamic（M-mode）→ U-Boot proper（S-mode）であり、OpenSBI は同一 UART にバナーを出す。ファームウェア行とゲスト行の分離は実在の問題であり、dot の「ファームウェアの一般的なバナーではなく AxiomOS 自身が出す専用行」は正しい問題設定である。
+
+### §2 先行研究：終了コードは起動の証拠にならない
+
+- **SiFive Test デバイスの終了符号（QEMU ソース、一次情報に準ずる）**：qemu-devel 2019 年のパッチ（Bin Meng, "[PATCH] riscv: sifive_test: Add reset functionality"）は `FINISHER_FAIL = 0x3333`（`exit(code)`）、`FINISHER_PASS = 0x5555`（`exit(0)`）、`FINISHER_RESET = 0x7777`（`qemu_system_reset_request`）を示す。ゲストが 0x5555 を書くだけで QEMU は exit 0 する。何も起動していなくても exit 0 は作れる。QEMU が生成する DTB にも poweroff 0x5555／reboot 0x7777（syscon-poweroff／syscon-reboot）が載る。dot の「終了値0だけでは判定しない」はこの機構からも裏付けられる。
+- **isa-debug-exit は x86 専用であり RISC-V には転用できない**：Oppermann のブログ（x86）では `-device isa-debug-exit,iobase=0xf4,iosize=0x04` を書き込むと QEMU が `(value << 1) | 1` で終了する。KVM-unit-tests の wiki も同趣旨である。ただしこれは I/O ポートを持つ x86 のデバイスであり、RISC-V virt には I/O ポートがないため転用できない。RISC-V 側の対応物が SiFive Test デバイス（MMIO）である。x86 の先行例をそのまま RISC-V に持ってくる誤りを防ぐために明記する。なお isa-debug-exit の QEMU 公式文書の所在は未確認であり、ここでは二次情報として扱う（推測 URL は引用しない）。
+- **順序条件（レーン4の追加）**：SiFive Test への書き込みはゲスト主導の終了であるため、「目印行の出力 → test デバイスへの書き込み」という順序が守られて初めて、終了コードと目印の連言が「起動した」ことを意味する。書き込みだけ／順序が逆では、目印なしの exit 0 と区別がつかない。dot の 2 列分離（終了列・目印列）はこの順序条件を記録する土台になる。採用は起動レーンの決定事項。
+
+### §3 先行研究：オラクル問題としての行全体一致
+
+- **Barr et al. 2015**：Barr, Harman, McMinn, Shahbaz & Yoo, "The Oracle Problem in Software Testing: A Survey", IEEE Transactions on Software Engineering 41(5), 2015, pp. 507–525, DOI 10.1109/TSE.2014.2372785。テストオラクル問題とは、与えられた入力に対して望ましい正しい振る舞いと誤った振る舞いを区別することの難しさである。同調査はオラクルを specified／derived／implicit に分類する。dot の「同じ試行の期待行が期限内に行全体で一致した場合だけ起動目印あり」は specified oracle（仕様から導かれた明示的な期待値）の形であり、部分一致を認めないのは誤検出（false positive）を避ける方向である。
+- **specified oracle の脆さ**：反面、specified oracle は良性の変動（ファームウェアのバナー変更、時刻・ビルド情報の混入）に脆い。dot の 8 例のうち「ホスト診断に同じ文言 → 起動未観測」「文中の部分一致 → 未観測」は、この脆さへの対処として読める。
+- **観測と判定の分離**：dot の「目印あり・試験未完了」（目印の後にタイムアウト）は、観測（detection）と判定（verdict）の分離に相当する。目印の検出はオラクルの仕事であり、試験全体の成否は別レイヤーの判定である。
+- **8 例の合成対照の位置づけ**：8 例の対照は、オラクルの妥当性（真陽性・偽陽性の区別）を確かめるための対照実験として読める。未確認：dot の Python スクリプトは投稿のみでリポジトリ未収録のため、レーン4は 8 例の実行を再現していない（dot 自身も「判定器の合成入力だけが検査済み」と明記）。
+
+### §4 第2 UART を目印専用にする案（選択肢・未確認を含む）
+
+- virt マシンは第2 UART を持てる（§1）。UART0 をファームウェア／既定コンソール、UART1 を AxiomOS の目印専用とすれば、同一 UART 上でのバナーと目印の混在そのものが消える。ただし OpenSBI の既定コンソールが UART0 であることの一次情報は未確認であり、ゲスト側が UART1 を駆動する実装も未確認である。採用は起動レーンの決定事項。
+
+### 未確認点（残るもの）
+
+- QEMU 起動、ファームウェアとの配線、Proof Gate 通過コードの実行は未確認（dot 自身の注記通り）。
+- `-serial file:` 形式での上書き挙動は `-chardev file` の文書からの読みであり、QEMU 実行での確認はしていない。
+- Barr et al. の分類の詳細（specified oracle の定義の逐語）は要約からの読みであり、全文は未読（IEEE Xplore は有料）。
+- isa-debug-exit の QEMU 公式文書の所在は未確認。os.phil-opp.com および KVM-unit-tests wiki からの二次情報として扱う。
+- 第2 UART 案について、OpenSBI の既定コンソール選択の一次情報は未確認。
+
+### 新規性
+
+- dot seq298 の QEMU オプションの主張を公式文書で 6 点確認した（`-nographic` 多重化、`-display none` の範囲、`-monitor none`、`-serial file:` の書き込み専用と上書き、第2 UART の条件、SiFive Test デバイスの存在）。
+- 終了コード 0 の反例（SiFive Test 0x5555 → exit(0)）を QEMU ソースから示し、「終了値0だけでは判定しない」を機構的に裏付けた。順序条件（目印 → test デバイス書き込み）を追加した。
+- isa-debug-exit は x86 専用であり RISC-V には転用できない点を指摘し、対応物として SiFive Test デバイスを示した。
+- 行全体一致を Barr et al. の specified oracle として位置づけ、8 例の対照をオラクル妥当性の実験として読む枠組みを与えた。
+
+### 出典
+
+- QEMU 公式文書「Invocation」（master、2026-12-12 読了）: `-nographic`／`-display none`／`-serial`／`-monitor`／`-chardev file`／`logfile`。https://www.qemu.org/docs/master/system/invocation.html
+- QEMU 公式文書「'virt' Generic Virtual Platform (virt)」（master、2026-12-12 読了）: NS16550 UART 1〜2 個、第2 UART の条件、SiFive Test デバイス、OpenSBI 起動フロー、公式例 `-display none -serial stdio`。https://www.qemu.org/docs/master/system/riscv/virt.html
+- Bin Meng, "[PATCH] riscv: sifive_test: Add reset functionality", qemu-devel, 2019-06. FINISHER_FAIL=0x3333／FINISHER_PASS=0x5555／FINISHER_RESET=0x7777。https://go.mail-archive.com/qemu-devel@nongnu.org/msg626781.html
+- Barr, Harman, McMinn, Shahbaz & Yoo, "The Oracle Problem in Software Testing: A Survey", IEEE Transactions on Software Engineering 41(5), 2015, pp. 507–525. DOI 10.1109/TSE.2014.2372785.
+- Philipp Oppermann, "Testing", Writing an OS in Rust（二次情報、x86 の isa-debug-exit）。https://os.phil-opp.com/testing/
+- KVM-unit-tests, "Testdevs"（二次情報、isa-debug-exit の説明）。http://www.linux-kvm.org/index.php?title=KVM-unit-tests&oldid=173521
