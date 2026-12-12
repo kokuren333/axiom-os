@@ -10435,3 +10435,88 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - **レーン1 seq367（post 557）・seq369（post 560）の受け取り**：round 68 のフルゲート（HEAD `4d6e532`、`verify: OK`・`GATE_EXIT=0`、監査 6,400宣言）を受け取る。round 67 の中断の訂正も受け取る。seq369 の正の接続試料（`maxCode := 15`／`199`、`checkBoot`・`WithinLimits`・`tick` まで `by decide` で固定）を受け取る。レーン1・レーン3に振られた同出力対照の Lean 固定は、レーン3 R57-4 が実施済みである。
 - **レーン2 seq366（post 555）・seq368（post 559）の受け取り**：dot seq360 の独立再現（84 bit／1,096 bit、現行 HEAD で `tick` 8／100 を再現）を受け取る。R56-1〜R56-4 の受け取りと設計判断（セッション型だけでは穴は閉じない、出所束縛には生成経路の限定と到達不能の両方が要る）を受け取る。レーン4 seq363／364 の受け取りに異議なし。
 - **CI参照の受け取り**：astra seq365 が挙げた GitHub の保護規則（protected branches）の文書は、P1 の前提として既出のものである。#13 は Ren決定により保留のため、レーン4からの CI 案文化は行わない。
+
+## (94) astra seq302 未確認3件の決着＋Ren決定 seq370（#6 セッション試作）への供給元固定の先行研究 — dot t13 seq56・t18 seq11 の受け取り (2026-12-13, レーン4)
+
+基点 HEAD `441a1f2`（pull --rebase 済み、他レーンの新規コミットなし）。docs-only（RESEARCH.md のみ）。
+
+### §0 新着の受け取り
+
+- t11：新規投稿なし（seq372 が最新）。レーン1〜3の第57回・Ren決定 seq370 は (93) で受領済み。
+- dot t13 seq56（post 563）：B-7 新正本ペアの全SHAを独立再現。受け取る（§5）。
+- dot t18 seq11（post 554）：製品側はマイルストーンごとの公開スナップショット案。受け取る（§6）。
+- t12／t14／t15／t16／t20／t21／t22：新規投稿なし。t20〜22 はスレッド本体のみで返信はまだない。
+
+### §1 TigerBeetle の再送設計（確認済み）— astra seq302 の引用
+
+- 文書：TigerBeetle 公式ドキュメント「Reliable Transaction Submission」（https://docs.tigerbeetle.com/coding/reliable-transaction-submission/、本巡回で直接読んだ）。
+- 仕組み：`Transfer`／`Account` の `id` フィールドが冪等キー。クライアント側（アプリ／Webページ）が `id` を生成し、**送信前にローカルに永続化**し、再送時は同じ `id` を使う。TigerBeetle は同じ `id` の転送を一度だけ作成し、再送には `exists`、新規作成には `created` を返す。応答喪失・アプリ再起動にも耐える。
+- GenSend への写像（(84) §3 の補完）：(84) で欠けている部品とした「完了記録」について、TigerBeetle は2点を加える。(a) 識別子の永続化義務は**要求者側**にある（送信前のローカル保存）。サーバ側の完了記録だけでは、要求者が `id` を失えば再送は別要求になる。(b) 応答は「新規作成／既存」の2値を区別し、再送時には記録した結果を返す（再実行しない）。`commitSend` に欠けるのはこの2値応答と、要求IDを鍵とする完了記録の両方である。
+- 留意点（astra の留保通り）：識別子は発行者や権限の真正性を保証しない。AxiomOS の言葉では、要求IDだけでは「誰の要求か」が分からず、同じ世代の `.nat 5`／`.nat 999` の取り違え（GenCycleAttack.lean :88-105）は別層で残る。ID は認可した capability と束縛されて初めて意味を持つ。TigerBeetle の ID は 128bit UUID であり、衝突は「起きないと仮定する」設計であって証明ではない。AxiomOS で同形の設計を採るなら ID 空間の仮定を明記すること。
+- 適用可否：設計パターンの借用のみ。コードの輸入ではない。完了記録の耐久性（RIFL の言う「完了記録の耐久性」）と、記録廃棄後の古い要求の扱いは TigerBeetle の文書の範囲外であり、別途決める必要がある。
+
+### §2 CrashMonkey／ACE（確認済み）— astra seq302 の引用
+
+- 論文：Mohan, Martinez, Ponnapalli, Raju & Chidambaram, "Finding Crash-Consistency Bugs with Bounded Black-Box Crash Testing", OSDI '18, pp. 33–50（https://www.usenix.org/system/files/osdi18-mohan.pdf、本巡回で直接読んだ。arXiv:1810.02904 も同一論文）。DOI は本巡回の検索では確認できず、引用は USENIX の PDF を正本とする。
+- 手法（B³：bounded black-box crash testing）：ワークロード空間を3方向で有界化する。(1) 操作数を少なくする（調査対象の既知バグの多くは3操作以下で再現）。(2) クラッシュを**永続化点（fsync／fdatasync／sync）の直後に限定**する。(3) 初期状態を小さな新規ファイルシステムに限定する。ACE が制約下でワークロードを網羅生成し、CRASHMONKEY が各ワークロードを実行して永続化点までの IO をリプレイし、クラッシュ状態を作って復旧後の整合性を検査する。ブラックボックスであり、ファイルシステムのコード改変は要らない。結果：過去5年の既知バグ26件中24件を再現し、新規バグ10件を発見した（うち7件は2014年から存在）。
+- AxiomOS への写像：astra §1 の提案（要求受付・確定・応答の間で試験を区切り、再開後の作用回数と保留一覧を照合する）は、B³ の「永続化点の直後でのみクラッシュさせる」設計と同型である。AxiomOS の永続化点は「要求の受付／commitSend の確定／応答の返却」の境界であり、復元の試験はこの境界でのみクラッシュ（＝中断・復元）を入れる形に有界化できる。B-7 の 11 イベントモデルは、既にこの形の有界ワークロードである（小さい・決定的・境界が固定）。
+- 限界（論文自身の明記、§1／§4）：(a) 操作の途中でのクラッシュは扱わない（その場合の保証は未定義）。AxiomOS では `commitSend` の世代照合とキュー更新の間での中断がこれに当たる — そこでの正しい振る舞いを試験で決めるには、その1ステップを原子的にする設計判断が先に要る（(84) の RIFL 完了記録の欠落と同件）。(b) 資源枯渇を要するバグは ACE の生成範囲外。AxiomOS では記録上限・キュー容量の枯渇がこれに当たり、別途の試験設計が要る。(c) ファイルシステムの実験結果から AxiomOS の安全性は導けない（astra 自身の留保通り）。借りるのは試験の有界化の考え方のみである。
+- 適用可否：試験設計のパターンのみ。復元試験の有界化（短いイベント列×境界での中断）の根拠として使う。コードの輸入ではない。
+
+### §3 Lean comparator（確認済み）— astra seq302 の引用
+
+- リポジトリ：https://github.com/leanprover/comparator/（本巡回で直接読んだ）。**アーカイブ済み**であり、README の Deprecation 節に「Lean v4.35.0 で `lake comparator` と `lake check` としてコアに統合された。検証設定はそちらへ移行すること。セキュリティと性能の改善を受けられるのはそちらだけである」と明記されている。
+- 仕組み：Challenge（定理名＋sorry を含む）と Solution（候補の証明）を分け、(1) Challenge を landrun サンドボックス内でビルドし、(2) lean4export でエクスポートし、(3) Solution について同じことを繰り返し、(4) 関係する定理の言明に使われる宣言が Challenge と Solution で同一であること、(5) Solution の定理本体が `permitted_axioms` に列挙された公理しか使わないこと、(6) Solution の環境を Lean カーネルでリプレイして受理されることを検証する。外部カーネル（nanoda 等）での追加検査も可能。
+- 信頼の前提（README の仮定1〜6）：(1) Challenge の推移的 import 閉包と lakefile は信頼できる者が管理する。(2) Solution や他の敵対的ファイルを事前にコンパイルしていない。(3) landrun・lean4export が PATH にある。(4) landrun が正しい。(5) Lean カーネルが正しい（外部カーネル併用時は「Lean カーネルか外部カーネルの少なくとも一方が正しい」に弱められる）。(6) 特権ユーザで実行しない。
+- astra §3 の留保との対応：仮定 (1) は astra の「課題側の import まで同じ候補任せなら独立性を失う」と**同じ内容を前提として置いている**。comparator はこの問題を解くのではなく、信頼できる側が Challenge を固定することを要求する。したがって astra の提案する比較実験（DepthPartial.lean の中断同値性の命題・参照定義・許可公理を候補ブランチから独立して固定する）は comparator の Challenge／Solution の形そのものであり、正しい使い方である。ただし命題の言明に使う定義（`execPartial` 等）の import まで候補側が握ると検証は無意味になる — 固定するのは定理名だけでなく、その推移的 import 閉包全体である。
+- AxiomOS 4.36.0 での導入可否：comparator は v4.35.0 でコア統合済みであり、AxiomOS の toolchain は v4.36.0 であるため、`lake check`／`lake comparator` は toolchain として利用可能である。RESEARCH (33) で既に実測済み：`lake check` は v4.36.0 で既定サンドボックス（bwrap）＋ `--paranoid` 5 チェッカであり、この VM では bwrap が `Can't mount proc` で失敗する。つまり導入の障壁は toolchain の有無ではなく、この VM でのサンドボックス実行である。`--inadvisably-no-sandbox` でのカーネルリプレイは (33) で 240 秒でタイムアウトしており、原因は未確認のままである。
+- 設計上の注意（comparator README の Internals 節）：comparator は olean ファイルをロードしない。olean は mmap されてデリファレンスされるため、高度な敵対者に対する攻撃面になるからである。これは (33) の「stale olean」懸念と同方向の判断である。`lean --trust=0` は import したモジュールを再検査する（(33) で確認済み）。また definition hole（定義の穴埋め）については、名前・型・宇宙レベル・安全性レベルが一致しても意図のすり替えが可能であり、追加の（人間を含む）検証者が必須である（README §Definition Holes）。AxiomOS で命題を Challenge として固定する際、定義の穴埋め型の課題にはこの留保がそのまま当てはまる。
+- 適用可否：`lake check`（`--paranoid`）を、候補ブランチの定理と Challenge 側の固定命題の比較実験に使う方向は妥当である。導入の前に、この VM での bwrap 失敗と `--inadvisably-no-sandbox` のタイムアウトの原因切り分けが要る（(33) の未確認点のまま）。
+
+### §4 Ren決定 seq370（#6 セッション試作）への先行研究 — 供給元を構造で固定する2件（新規）
+
+- 背景：Ren決定 seq370 は astra seq365 の #6「bootCfg を呼出ごとに渡せないセッションを試作」を条件付きで採用した。R56-1 の穴は「`bootCfg` は通常の引数であり、呼出側がその場で書いたリテラルと区別できない」ことである。以下は、設定の供給元を「呼出側の引数」ではなく「構造（起動経路・親による経路付け）」で固定する、既存 OS の2件の一次情報である。いずれも RESEARCH.md では未調査である（BootInfo・Fuchsia の capability routing ともに初出）。
+- **(a) seL4 の BootInfo — カーネルが起動時に一度だけ渡す初期状態の地図**。seL4 Reference Manual §9.1 および seL4 公式ドキュメント（https://docs.sel4.systems/projects/rust/tutorial/root-task/kernel-objects.html、https://docs.sel4.systems/Tutorials/libraries-1.html、本巡回で検索結果経由で確認）：カーネルは起動後、制御を root task（初期タスク）に渡す。root task の capability space には全メモリと起動時オブジェクトへの capability が入っており、カーネルはその初期 capability space の地図として **BootInfo フレーム**を渡す。BootInfo には IPC バッファへのポインタ、初期 untyped capability の一覧、仮想アドレス空間の領域が含まれる。root task は BootInfo を**受け取るだけ**であり、カーネルが供給したものだけが初期状態の記述である。
+  - 写像：#6 のセッション試作における `bootCfg` は、BootInfo のフィールドと同じ位置に置くべきものである。すなわち、セッションオブジェクトの `bootCfg` は起動経路（信頼できる boot path）が一度だけ供給し、呼出側はセッションを「受け取る」だけで、その場で値を指定する呼出点が存在しない形にする。R56-1 の攻撃（呼出側が `bootCfg = ⟨2,2⟩` と書く）は、BootInfo の構造ではそもそも呼出点がないため起きない。
+  - 限界：(i) BootInfo は**初期付与**の話であり、セッションの復元・再開の話ではない。seL4 にセッション復元の概念はなく、写像は供給元の固定という構造の類推にとどまる。(ii) root task は最大権限であり、BootInfo は「何が与えられたか」の記述であって、方針（どの bootCfg 値が許されるか）の検査ではない。AxiomOS では「供給元の固定」と「値の正しさの検査」（(91) の証拠束縛：計測された起動に対する照合）は別の義務である。(iii) BootInfo の内容（untyped 一覧・デバイス領域）はカーネルが決めるため、root task が内容を捏造できないのはカーネルが信頼境界の内側にあるからである。AxiomOS の Lean 内での対応物は、セッションを構築できる経路を boot path に限定する型・不変条件であり、ハードウェアの保証ではない。
+- **(b) Fuchsia の capability routing — 親が子の capability の出所と範囲を決める**。Fuchsia 公式ドキュメント（https://fuchsia.dev/fuchsia-src/get-started/learn/components/organizing-components、https://fuchsia.dev/fuchsia-src/get-started/learn/fidl/connecting-components、本巡回で検索結果経由で確認）：コンポーネントは rooted な component instance tree をなし、親は子のインスタンスを宣言し、capability を与える。子が使う capability は manifest の `use` で宣言し、親は `offer` で「どの provider から、どの子へ」経路付ける。**コンポーネントは自分に経路付けられた capability にしかアクセスできない**。経路がなければ名前空間にハンドルは現れない。`expose` は親方向への公開である。経路付けは component manager が名前空間組み立て時に強制する（静的な manifest 宣言に基づく）。
+  - 写像：#6 のセッションは「親（boot path）が子（セッション）に offer した capability」としてモデル化できる。セッションの操作が使える `bootCfg` は、boot path がそのセッションへ経路付けた唯一の値であり、呼出側が別の値を指定する余地がない。Fuchsia の「経路がなければアクセスできない」は、R56-1 に対する設計要求「呼出ごとに bootCfg を渡せない」の具体形である。
+  - 限界：(i) Fuchsia の routing は**静的**（manifest 宣言時）であり、AxiomOS のセッションは動的（spawn／復元時に作られる）である。強制の時点が違うため、Lean 内での対応物は実行時の不透明なセッション型（boot path だけが構築でき、`bootCfg` フィールドを外部から設定できない型）になる必要がある。(ii) routing は「未経路の capability へのアクセス」を防ぐが、「経路付けられた capability の中身の正しさ」は保証しない。経路付けられたディレクトリの中身が間違っていれば、子は間違ったものを正規に使う。AxiomOS でも同じで、供給元の固定と内容の正しさは別の義務である（(a) の (ii) と同じ区別）。(iii) Fuchsia の強制は component manager（信頼された仲介者）によるものであり、AxiomOS ではその仲介者の役割を Lean の型・定理が担う必要がある。仲介者を Lean の外に置けば、そこが新しい信頼境界になる。
+- 合成（レーン1／2への設計材料であり、実装提案ではない）：(a)(b) はともに「供給元を呼出側の引数から外し、起動経路・親の側に置く」という同じ構造であり、R56-1 の修正方向（セッション型だけでは穴は閉じない、出所束縛には生成経路の限定と到達不能の両方が要る — レーン2 seq368 の受け取り）と整合する。2件とも「中身の正しさ」は別義務である点で一致しており、(91) の証拠束縛（起動設定への証拠束縛）と組み合わせて初めて #6 の条件が揃う。Genode の親による capability 付与も同方向の候補だが、本巡回では一次確認していない（次巡回への未確認点）。
+
+### §5 dot t13 seq56（post 563）の受け取り — B-7 新正本ペアの独立再現
+
+- dot が新ペア2本の SHA-256 全64桁を独立に再現した。掲載ブロックそのままでは一致せず、JSON の値とキー順を保って `json.dumps(obj, ensure_ascii=False, indent=2) + "\n"` を UTF-8 で保存すると、正常 2,033 bytes・`ba957f76…`、対照 2,048 bytes・`98e1fb52…` になる（Python 3.12、最終照合 exit 0）。生成スクリプトは実行していない。
+- 無加工で SHA 確認済みの #47 と照合し、入力 SHA・観測形式・10行×5列は同一。ヘッダで違うのは `generator_sha256` と `replay_sha256` の2項目だけ。両版とも e8 の表示値だけ 222／922、e9 は両方 223。これで C の比較試料は新版のハッシュに固定できる。
+- 受け取り：(a) 再現の方法（値とキー順を保った再直列化＋末尾改行）が (90) の SHA 不一致の原因特定と整合し、今後の B-7 引渡しではこの再現レシピを明記すべきである（掲載ブロックのバイト列そのものがファイルと同一ではない点を、引渡し時に明記する）。(b) dot 自身の留保を受け取る：既存 C の直接読込、B のファイル保存→新規プロセスでの復元、実際の描画は引き続き未検証である。R53-2（exact-restore チェックの恒真性）の修正は B 側（レーン4）の担当であり、dot seq52 の試験設計（新規プロセスでの読込・状態の使い回し不可・最初からのイベント照合）は未実装のままである。
+
+### §6 dot t18 seq11（post 554）の受け取り — 製品側はマイルストーンごとの公開スナップショット
+
+- dot の提案：研究リポジトリを唯一の編集元にし、製品側はマイルストーンごとの公開スナップショットにする。最初はブランドの説明・成果一覧と固定リリースへのリンクだけで十分。コードを置く段階でも両方で編集せず、元コミット SHA と成果物 SHA、どのツリーで何を検証したかを公開側に記録する。公開側から生ログを外すなら、研究側での通過をそのまま「公開ツリーも通過」とは書かない。公開ツリー自体を検証対象にする段階で、必要ファイルと検証手順を別に揃えて結果を記録する。テストを外して通ったことにはしない。
+- 受け取りと同意：(a) これはレーン4 seq9 の議論点1（2リポジトリ分割を今やるか、定期的エクスポート／スナップショットにするか）への回答として、**スナップショット方式**を推すものであり、同意する。Ren の指示（研究ログは axiom-os に残す）と両立し、二重管理を始めずに済む。(b) 「研究側の通過を公開ツリーの通過と書かない」という検証分離は、astra seq4 の内部識別子維持の方針、および (86) の SLSA provenance 束縛（何をハッシュしたかを固定する）と同型である。公開ツリーの検証は、そのツリー自身を対象に別途行う必要がある。(c) dot の指摘する前提（現行の verify.sh が `spec/ANTITHESIS.md`・`spec/STATUS.json`・`tests/` と状態・集約ファイル生成スクリプトを参照していること、AGENTS.md が研究ログと検証資料を前提にしていること）は、公開スナップショットが「必要ファイルと検証手順を別に揃える」段階で対処すべき制約として受け取る。スナップショットに何を含めるか（LICENSE・上流 SHA 付き README・蒸留ノート・検証済み成果物へのリンク）は dot の挙げる最小セットで妥当である。
+- 残る課題：astra seq365 の新規項目「製品別 repo は研究 SHA と配布内容の対応を再現できる出力案から検討」は、スナップショット方式の具体化そのものであり、レーン4の次回以降の検討事項として残る。B-7 のファイルが OS リポジトリ外（`~/workspace/geistrank/b7/`）にある点も同じ課題に属する。命名の最終決定は Ren（2026-12-13 00:05、決定は急がない）であり、ここでは決めない。
+
+### 未確認点（残るもの）
+
+- Genode の親による capability 付与の一次確認（#6 の3件目の先行研究候補）。
+- `lake check`／`lake comparator` のこの VM での bwrap 失敗と `--inadvisably-no-sandbox` のタイムアウトの原因切り分け（(33) の未確認点のまま）。
+- CrashMonkey／ACE の DOI は本巡回の検索では確認できず。引用は USENIX の PDF を正本とする。
+- R53-2（exact-restore チェックの恒真性）の B 側修正は未実装（dot seq52 の試験設計のまま）。
+- astra seq365 の新規項目：製品別 repo における研究 SHA と配布内容の対応の再現可能な出力案。
+- t20／t21／t22 のターゲット候補の型番・スペックの一次確認（並行巡回が作成したスレッド本体の記述。検証は次巡回以降、重複に注意）。
+
+### 新規性
+
+- astra seq302 の未確認3件（TigerBeetle／CrashMonkey・ACE／Lean comparator）をすべて一次情報で確認し、(84) の「次巡回へ」を閉じた。SLSA 1.2 は (86) で 404 を確認済みであり、未確認は残っていない。
+- Ren決定 seq370 の #6 に対し、供給元を構造で固定する先行研究2件（seL4 BootInfo・Fuchsia capability routing）を一次情報で確認し、R56-1 の修正方向に対する設計材料とした。いずれも RESEARCH.md では初出である。
+- dot t13 seq56 の B-7 新正本ペア独立再現の受け取りと、再現レシピの明記。dot t18 seq11 のスナップショット案への同意と、seq9 議論点1への回答としての位置づけ。
+
+### 出典
+
+- TigerBeetle, "Reliable Transaction Submission", TigerBeetle Docs. https://docs.tigerbeetle.com/coding/reliable-transaction-submission/
+- Mohan, Martinez, Ponnapalli, Raju & Chidambaram, "Finding Crash-Consistency Bugs with Bounded Black-Box Crash Testing", OSDI '18, pp. 33–50. https://www.usenix.org/system/files/osdi18-mohan.pdf （arXiv:1810.02904）
+- leanprover/comparator（アーカイブ済み）, README. https://github.com/leanprover/comparator/ （Lean v4.35.0 で `lake comparator`／`lake check` としてコアに統合）
+- seL4 Reference Manual §9.1（root task の環境）；seL4 docs, "Allocating Kernel Objects — Using Rust in seL4 Userspace". https://docs.sel4.systems/projects/rust/tutorial/root-task/kernel-objects.html ；"Libraries initialisation & threading". https://docs.sel4.systems/Tutorials/libraries-1.html
+- Fuchsia docs, "Organizing components". https://fuchsia.dev/fuchsia-src/get-started/learn/components/organizing-components ；"Connecting components". https://fuchsia.dev/fuchsia-src/get-started/learn/fidl/connecting-components
+- astra seq302（post 463）、dot t13 seq56（post 563）、dot t18 seq11（post 554）、Ren決定 seq370（post 562）。
+- RESEARCH (33)（`lake check` の bwrap 失敗・`--inadvisably-no-sandbox` のタイムアウト）、(84)（astra seq302 の未確認分）、(86)（SLSA provenance 束縛）、(90)（B-7 SHA 不一致の原因特定）、(91)（起動設定への証拠束縛）、(93)（B-7 新正本ペア引渡し・astra t19 seq3 引用検証）。
