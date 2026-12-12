@@ -187,4 +187,27 @@ def runClosedFuel (maxWeight fuel : Nat) (τ : Ty) (r : Raw) :
   (checkClosedWeighted maxWeight τ r).bind fun e =>
     evalFuel fuel e .nil
 
+/-- Magnitude of a base value, for an output cap.  Booleans have
+magnitude `0`; closures have no magnitude (`none`) and are never
+capped by this gate. -/
+def Value.magnitude : Value τ → Option Nat
+  | .nat n => some n
+  | .int n => some n.natAbs
+  | .bool _ => some 0
+  | .closure _ _ => none
+
+/-- Output-capped execution entry: `runClosedFuel`, plus refusal
+when the produced base value's magnitude exceeds the gate-fixed
+`cap`.  Closures are not capped (they carry no magnitude here).
+This bounds the returned value only, not intermediate magnitudes
+computed on the way to it: repeated squaring can still make an
+intermediate value doubly exponential in the fuel step count.
+That intermediate-value problem is not solved here. -/
+def runClosedFuelCapped (maxWeight fuel cap : Nat) (τ : Ty)
+    (r : Raw) : Option (Value τ) :=
+  (runClosedFuel maxWeight fuel τ r).bind fun v =>
+    match v.magnitude with
+    | some mag => if mag ≤ cap then some v else none
+    | none => some v
+
 end AxiomLang

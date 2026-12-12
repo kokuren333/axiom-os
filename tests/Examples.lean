@@ -4,6 +4,7 @@ import AxiomProofs.Checker
 import AxiomProofs.Completeness
 import AxiomProofs.Entry
 import AxiomProofs.Fuel
+import AxiomProofs.FuelMono
 
 open AxiomLang
 
@@ -123,3 +124,26 @@ example : ∃ (fuel : Nat) (v : Value .int),
     (.repeat (.litNat 5)
       (.lam (.add (.var rfl) (.litInt 3))) (.litInt 0))
     (by decide)
+
+/-- Fuel monotonicity at the entry: a result produced at one fuel
+budget is produced unchanged at every larger budget. -/
+example {n m : Nat} {v : Value .int}
+    (h : runClosedFuel 1000 n .int (.litInt 42) = some v)
+    (hm : n ≤ m) :
+    runClosedFuel 1000 m .int (.litInt 42) = some v :=
+  runClosedFuel_mono h hm
+
+/-- The output cap refuses a produced integer above the cap, even
+though the uncapped entry produces it. -/
+example : runClosedFuelCapped 1000 100 10 .int
+    (.mul (.litInt 100) (.litInt 100)) = none := by
+  simp [runClosedFuelCapped, runClosedFuel, checkClosedWeighted,
+    checkClosed, infer, evalFuel, Value.magnitude,
+    Raw.weight, expect, castExpr]
+
+/-- The output cap admits a produced integer within the cap. -/
+example : runClosedFuelCapped 1000 100 10 .int (.litInt 7) =
+    some (.int 7) := by
+  simp [runClosedFuelCapped, runClosedFuel, checkClosedWeighted,
+    checkClosed, infer, evalFuel, Value.magnitude,
+    Raw.weight, expect, castExpr]
