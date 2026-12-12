@@ -10,6 +10,7 @@ import AxiomProofs.Completeness
 import AxiomProofs.ConfigMatchGap
 import AxiomProofs.DecoderPadding
 import AxiomProofs.DecoderPaddingGeneral
+import AxiomProofs.DecoderPhantomWindow
 import AxiomProofs.DeepMagnitude
 import AxiomProofs.DeepSize
 import AxiomProofs.DepthNineShapes

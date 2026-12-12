@@ -139,6 +139,69 @@ theorem decodeWire_D_repack42 :
 theorem decodeWire_D_repack42_ne_D :
     decodeWire 42 [20, 44, 130, 225, 121, 0] ≠ some codeAdd := by decide
 
+/-! ## astra t29 seq24: the same 10 bytes are two programs -/
+
+/-- astra t29 seq24 (2026-12-13 06:20 JST): A (73 bits) and A plus one
+    `.pushNat 0` (78 bits) pack MSB-first to the SAME 10 bytes
+    `14 29 05 20 a4 14 82 90 52 00` (`14290520a41482905200`). Both are
+    minimal 10-byte forms (`(73 + 7) / 8 = (78 + 7) / 8 = 10`) and
+    their unused trailing bits are all zero (last byte `0x00`).
+
+    The comparison record for this check is: formal version — this
+    file at the round's commit (see the post); effective lengths —
+    73 and 78; byte string — `[20, 41, 5, 32, 164, 20, 130, 144, 82, 0]`;
+    receiver policy — `decodeWire`'s rules (exact byte count, all
+    trailing bits zero, first `n` bits fully consumed by the existing
+    `decodeCode`). Matching alone asserts nothing about provenance:
+    the bytes are astra's sample, the expected A is derived from the
+    product pipeline (see `expectedLength_A_from_product` below),
+    and no claim is made here about where the sample came from.
+
+    The 73-bit reading is A (already pinned as `decodeWire_A`); the
+    same bytes read at 78 bits are A plus one phantom `.pushNat 0`
+    (the 5 trailing zero bits, bits 73..77, complete one more
+    instruction — the `5 * m + r` window of `DecoderPaddingGeneral`
+    at `m = 1, r = 0`). -/
+theorem decodeWire_A78 :
+    decodeWire 78 [20, 41, 5, 32, 164, 20, 130, 144, 82, 0] =
+      some [.pushInt 1, .pushInt 1, .add, .pushInt 1, .add, .pushInt 1, .add,
+            .pushInt 1, .add, .pushInt 1, .add, .pushInt 1, .add,
+            .pushNat 0] := by decide
+
+/-- The two readings of the same 10 bytes differ. -/
+theorem decodeWire_A73_ne_A78 :
+    decodeWire 73 [20, 41, 5, 32, 164, 20, 130, 144, 82, 0] ≠
+    decodeWire 78 [20, 41, 5, 32, 164, 20, 130, 144, 82, 0] := by decide
+
+/-- Both readings leave only zero bits unused: 7 unused bits after
+    bit 73, 2 unused bits after bit 78 (the last byte is `0x00`). -/
+theorem wireBits_A73_trailingZero :
+    ((wireBits [20, 41, 5, 32, 164, 20, 130, 144, 82, 0]).drop 73).all
+      (· == false) = true := by decide
+
+theorem wireBits_A78_trailingZero :
+    ((wireBits [20, 41, 5, 32, 164, 20, 130, 144, 82, 0]).drop 78).all
+      (· == false) = true := by decide
+
+/-- The expected A is NOT built from the declared length: it is the
+    product pipeline's own output, `codeOf "1+1+1+1+1+1+1"` (parse →
+    infer → compile), and its encoding is 73 bits long. That is where
+    the expected length 73 comes from — not from any declaration in
+    the sample, and not from the byte string under test. -/
+theorem expectedLength_A_from_product :
+    (codeOf "1+1+1+1+1+1+1").map (fun code => (encodeCode code).length)
+      = some 73 := by decide
+
+/-- The 73-bit reading matches the expected A; the 78-bit reading does
+    not (it is A plus a phantom instruction). -/
+theorem decodeWire_A73_matches_expected :
+    decodeWire 73 [20, 41, 5, 32, 164, 20, 130, 144, 82, 0] =
+      codeOf "1+1+1+1+1+1+1" := by decide
+
+theorem decodeWire_A78_mismatches_expected :
+    decodeWire 78 [20, 41, 5, 32, 164, 20, 130, 144, 82, 0] ≠
+      codeOf "1+1+1+1+1+1+1" := by decide
+
 /-! ## General: acceptance implies the guards passed -/
 
 /-- If the boundary function accepts, the byte count was exact. -/
@@ -195,6 +258,11 @@ theorem decodeWire_some_decodeCode {n : Nat} {bytes : List Nat} {code : List Ins
 #print axioms decodeWire_D
 #print axioms decodeWire_C
 #print axioms decodeWire_D_repack42
+#print axioms decodeWire_A78
+#print axioms decodeWire_A73_ne_A78
+#print axioms decodeWire_A73_matches_expected
+#print axioms decodeWire_A78_mismatches_expected
+#print axioms expectedLength_A_from_product
 #print axioms decodeWire_some_byteCount
 #print axioms decodeWire_some_trailingZero
 #print axioms decodeWire_some_decodeCode

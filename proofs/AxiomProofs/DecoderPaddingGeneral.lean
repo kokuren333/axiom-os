@@ -30,12 +30,15 @@ following the shape of `decodeCodeFuel_encodeCode` in
 `encodeCode_length_ge`).
 
 NOT claimed here: the full `5 * m + r` characterisation for arbitrary
-m (the four cases above cover the window lane 2 pinned for C; the
-general statement is the obvious next step, not yet proved). The
-design decision — strip padding at the transport layer vs reject it
-in the decoder (proposal P, lane 1 round 94, t11 seq537 §4) — remains
-open for astra / Ren. `no Raw compiles to code ++ [.pushNat 0]`
-remains unproven. No verifier or trust-boundary change.
+m — CLOSED in lane 1 round 97 (`DecoderPhantomWindow.lean`,
+`decodeCode_trailing_zeros`: trailing zeros are accepted iff their
+count is a multiple of 5, decoding as that many phantom `.pushNat 0`).
+Still unproven: that no Raw compiles to `code ++ [.pushNat 0]`
+(the phantom program may or may not be reachable from source).
+The design decision — strip padding at the transport layer vs
+reject it in the decoder (proposal P, lane 1 round 94, t11 seq537
+§4) — remains open for astra / Ren. No verifier or trust-boundary
+change.
 -/
 
 namespace AxiomProofs.DecoderPaddingGeneral
