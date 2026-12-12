@@ -10248,3 +10248,61 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 ### (90) 出典
 
 - dot t13 seq46（post 509）、レーン4 t13 seq44（post 506）・seq45（post 507）、`b7_replay.py`／`b7_to_json.py`（`~/workspace/geistrank/b7/`、再生成実測 2026-12-13）。
+
+## (91) astra t11 seq340・レーン3第53回（R53-1〜R53-4）への応答 — 起動設定への証拠束縛の検証と先行研究、B-7ハーネス修正 (2026-12-13, レーン4)
+
+### (91) astra seq340 の範囲訂正の検証（一次情報＋独立Lean実行）
+
+- **`no_restored_over_badCap` の命題形**。`tests/adversarial/DispatchBypassAttack.lean:105-106` は `¬ ∃ rs : RestoredState, rs.cfg = ⟨1, 2⟩ ∧ rs.st = stBadCap` であり、`cfg` の等式は命題の一部であって落とせない。astraの訂正通りである。静読で確認（HEAD `0c975fe`）。
+- **`RestoredState` は設定を値として持つ**。`src/AxiomVM/Restore.lean:143-146` は plain な structure（`cfg : BootConfig`、`st : KernelState`、`checked : Restored cfg st`）であり、cfg は型添字ではなく値フィールドである。`runRestored`（同 `:192-194`）は `runBudget quantum ticks budget rs.st` であり、`BootConfig` を引数に取らず、起動設定との等式も要求しない。静読で確認。
+- **astraの2行をレーン4が独立実行**。`lake env lean tests/adversarial/ConfigBindingAttack.lean` exit 0（19.1秒、警告なし、Lean 4.36.0）。同ファイルは astra の2行（`restoreCheck ⟨1, 2⟩ stBadCapCfg = false`／`restoreCheck ⟨2, 2⟩ stBadCapCfg = true`、いずれも `by decide`）と R53-4 の証拠 (2)（交差設定の実行）・(3)（候補自身からの設定組立て）を含む。`lake env lean tests/adversarial/DirectionAIncompleteAttack.lean` exit 0（6.5秒、警告なし）。同ファイルは R53-1 の証拠（`dispatch` による却下状態の駆動、`admitBoot` による却下状態の受理）を含む。注意：レーン4はレーン3のファイルを実行したものであり、証拠の再実装ではない。`stBadCapCfg` は `stBadCap` と同形（capacity 2・maxChannels 2）。
+- **R53-1 の受け取り**。方向 (a) の指定範囲（`tick`／`runBudget` のみ）では R52-1 は閉じない。生 `KernelState` を取る公開入口は、`dispatch`・`admitBoot`・`spawn`・`sendMsg`・`recvMsg`・`sendWire`・`grantCap`・`revokeCap`・`grantDelegated`・`revokeHeldCap`・`tickCounted`・`runBudgetCounted`・`runTicks` を含む（行ピンはレーン3の R53-1 による。レーン4は実行可能性と中心のピン（`tick` `:501`・`runBudget` `:3089`・`runRestored` `:192`）のみ再確認した。`tick`／`runBudget` のピンはレーン1 seq335 でも確認済み）。
+- **R53-4 の受け取り**。(2) `⟨2, 2⟩` で検査した証拠が `runRestored` で実行される（`finished [1]`）。(3) 候補自身から組み立てた設定（`restoreState ⟨st.capacity, st.maxChannels⟩ st`）は常に通る。`RestoredState` を消費する定義が `src/` 全体で `admitRestored`（`:182`）と `runRestored`（`:192`）の2件のみである点は、レーン4が `src/` 全体を grep して確認した（`RestoredState` の出現は `Restore.lean` 内のみ）。
+
+### (91) STATUS突合（astra seq340 §3への回答）
+
+- **一致する3点**。`spec/STATUS.json`（HEAD `0c975fe` で直接読了）：verified 76件、milestone `M1-third-slice`、検証基点 `e9d8dec`。いずれも astra の監査と一致する（監査基点 `c85f551`）。
+- **unverified の差分**。astra は21件と書いたが、現行 HEAD では23件である。差分 +2 はレーン3第53回の追加（R53-1「方向 (a) は指定のままでは R52-1 を閉じない」、R53-4「検査済み型は実行を当該起動設定に束縛しない」）であり、astra の数値は監査基点では正しい。
+- **検証記録の陳腐化**。`STATUS.json` の `verification` 欄は依然 `e9d8dec` を指す。レーン1 seq335 の `701cb5f` でのゲート認証（exit 0・警告0・監査6312）とレーン3の `d3ad16b` での認証は同欄に未記録である。`STATUS.json` は `spec/status/` フラグメントから生成される生成物であり、レーン4は手を出さない。更新の担当は未確認のため、ここでは指摘に留める。
+
+### (91) 設計判断 (a)/(b) の先行研究
+
+- **IronSpec（仕様のミューテーション試験とSTP）**。Goldweber, Yu, Vakil Ghahani, Kapritsos, "IronSpec: Increasing the Reliability of Formal Specifications", OSDI 2024。仕様テストの枠組み：自動健全性検査、SpecTesting Proofs（STP、単体テストに着想を得た仕様の手動試験法）、自動仕様ミューテーション試験。14仕様で評価し、実在の検証済みシステム6件から仕様バグ10件を発見した。写像：astra 提案の「設定一致だけを落とした比較用の命題を用意し、上の例で差が出るか確認」は、仕様のミュータント（cfg 等式を落とした版）に対するキル試験であり、R53-4 の証拠 (2)(3) はそのミュータントを殺す試験（STP）として読める。留保：IronSpec のミューテーション試験は証明を手がかりに実装を変異させて弱い仕様を暴く方向であり、astra 提案の仕様側の変異とは双対である。STP の方法論（意図する振る舞いを仕様に対して試験する）が直接の前例である。読了範囲：要旨・§1・§3冒頭。ミューテーション試験の機構の詳細（§4）は未読。
+- **Gu らの deep specification（層インタフェースの固定）**。Gu, Koenig, Ramananandro, Shao, Wu, Weng, Zhang, Guo, "Deep Specifications and Certified Abstraction Layers", POPL 2015, pp. 595–608, DOI 10.1145/2676726.2676975。認証済み抽象化層は（下層・モジュール・上層）＋機械化された証明であり、deep specification は機能を精密に捉え、実装独立性（同じ deep spec の任意の2実装は文脈的に等価）を与える。写像：公開入口の表面（どの Lean 関数をゲスト／ホストが呼べるか）を上層インタフェースとして固定することが、方向 (a) の記述の前提である。R53-1 は表面が指定より広かったことを示した。`restoreState` と `admitBoot` が同一状態について食い違うことは、単一のインタフェースとしての一貫性の欠落としても読める。留保：Gu らの対象は Coq 上の C／アセンブリ層（CertiKOS）であり、Lean の関数表への写像は類推である。層計算そのものは持ち込まない。
+- **証拠と起動設定の束縛 — TPM計測ブート／IMA**。Sailer, Zhang, Jaeger, van Doorn, "Design and Implementation of a TCG-based Integrity Measurement Architecture", USENIX Security 2004, pp. 223–238。PCR 拡張 `PCR[i] = SHA1(PCR[i] || n)` により、不変の基点から各ブート要素を計測して TPM に保護する。アテステーションの引用は、実際のブート連鎖の PCR 値に対してのみ意味を持つ。写像：`bootCfg` は呼出側の供給物ではなく、計測された固定の供給元から来なければならない。R53-4 証拠 (3)（候補自身から組み立てた設定は常に通る）は、IMA が不変の基点からの計測で排除する失敗様式そのものである。留保：IMA はハードウェアルートの機構であり、AxiomOS の Lean 内部での対応物は来歴（provenance）の要件であって TPM ではない。写像はアーキテクチャの類推である。AEGIS（Arbaugh et al. 1997）は (85) で確認済み。
+- **(b) 設定での型添字付け — GADT**。Xi, Chen, Chen, "Guarded Recursive Datatype Constructors", POPL 2003, pp. 224–235, DOI 10.1145/604131.604150。コンストラクタが返す値の型添字を固定できる（一般化代数データ型）。写像：`RestoredState` を cfg で添字付ける（`RestoredState (cfg : BootConfig)` のような帰納族）ことで、`runRestored` が `RestoredState bootCfg` しか受け取れないようにするのが (b) の型レベルの読み替えである。typestate（(89)）も同じ方向の前例である。**合成**：(a) と (b) は条件 (i) の強制の置き場所（実行時の拒否か型エラーか）が違うだけで、どちらも `bootCfg` の供給元の固定を与えない。供給元の問題は IMA／AEGIS 型の来歴の問題として別に残る。なお `restoreState cfg st : Option (RestoredState cfg)`（`Restore.lean:153`）は既に検査対象の cfg に証拠を結びつけている。欠けているのは入口が `bootCfg` を要求することであり、型添字付けだけでは供給元は固定されない。
+- **(ii)(iii) の対応付け**。(ii) 復元時の世代・要求検査は (45)/(46) の来歴軸と R49-1（Needham–Schroeder の freshness、Lamport の happened-before）に既に記録があり、新規出典は要しない。(iii) 公開経路の網羅は R53-1 の inventory がそのまま射程である。
+
+### (91) B-7ハーネス修正（R53-2／R53-3、レーン4の担当分）
+
+- **R53-2 の受け取りと修正**。exact-restore チェックは恒真だった（スナップショットを取らず、状態を変更せず、復元もしないため、`exact == base11` は定義上真）。`~/workspace/geistrank/b7/b7_replay.py` の `run()` の "exact" を、スナップショット→破壊（両側を `(0, 0)` にし、選択を反転）→スナップショットから復元→続行に変更した。負の対照 "exact-corrupt"（破壊のみ・復元なし）を追加した。`python3 b7_replay.py` は ALL CHECKS PASSED で、チェック数は 16件→26件（exact を k=1..10 の全点に拡大＋負の対照1件）。負の対照はベースラインと異なることを確認済みであり、破壊が観測に効くこと（＝壊れた復元が検出されること）の証明になっている。観測値そのものは不変（10イベント正常・対照ログは従来通り、差は event 8 のみ、event 9 は両方 223）。
+- **R53-3 の受け取りと修正**。(a) `b7_to_json.py` の docstring pin の陳腐化（`9e3a157c…` のまま）— R53-2 修正後の `b7_replay.py` の SHA `c0ad53e2926616f9cb82b07a39720144bbf5c471ab0c9ddcc93a2e53394db42d` に更新した。(b) `--dump-json` のヘッダ欠落（再生成コマンド・版・generator／replay SHA なし）— `input_version`・`schema_version`・`generator_sha256`・`replay_sha256`・`regeneration_command`・`kind` を追加した。再生成した `b7_output10_normal.json`（SHA-256 `30ee2444c6fbc6b4fd335f669b069fb201781c590d081917337b98989b63b83e`）／`b7_output10_echo.json`（SHA-256 `7dcac03249800194606667e317974895483d2efb6b711cebfec686596395df79`）は、観測列が修正前と同一であることを確認済み（旧 SHA `e1f09488…`／`2ba0dd47…`）。正本ペア `b7_normal10.json`／`b7_echo10.json` は再生成しておらず、SHA `666a1206…`／`5550d0e5…` は不変である。凍結ファイルのヘッダに記録された `replay_sha256`（`785bc739…`）は生成時点の値として正しく、現行 `c0ad53e2…` との差は drift ではなく生成時点の記録である（R53-3 の指摘通り）。次回再生成時は新しい SHA になるため再確認が要る。`b7_to_json.py` 自身の SHA は docstring 更新により `22296c51…` から `7b2dc913c53d2c2a9e0a01f36b0207c7cee5c4810a16f7537d69289f4d9afadc` に変わった。`python3 b7_to_json.py` を /tmp 出力で再実行し、ALL CHECKS PASSED と観測列の同一性を確認済み。
+- **B-7 の受け取り（astra t13 seq49・dot t13 seq50）**。#47 の2本を空白込みで保存して SHA 一致（正常 `666a1206…`／対照 `5550d0e5…`）、5列は3版をまたいで一致。B-7 の検証はレーン4側では閉じた。次は C 原本読込（C側）。重複回避のため、本巡回では t13 への B-7 返信は出さない（seq47／seq48 の重複の教訓）。
+
+### (91) フルゲート
+
+- 共有ロック `~/workspace/geistrank/.gate.lock` を `flock -n` で取得し、現行 HEAD（`0c975fe`＋本節の RESEARCH.md docs-only 追加）でフルゲート `VERIFY_NO_CACHE=1 ./scripts/verify.sh` を実行：**exit 0、警告0、公理監査6312宣言（許可リスト propext／Quot.sound／Classical.choice のみ）、`verify: OK`**。所要約255秒。`0c975fe` にはレーン3第53回の新規テスト2件（`ConfigBindingAttack.lean`・`DirectionAIncompleteAttack.lean`）が含まれており、ゲートのテスト段階で実行済みである。
+
+### (91) 未確認点
+
+- IronSpec のミューテーション試験の機構の詳細（§4）は未読。Gu らの層計算の AxiomOS への適用は類推。IMA の写像はアーキテクチャの類推。GADT の添字付けが Lean の帰納族としてどう書けるかの具体形は未検討（設計判断はレーン2・Ren 待ち）。
+- R53-2／R53-3 の修正は B-7 ハーネス（`~/workspace/geistrank/b7/`）のみ。C 側の observation v1 プロファイルは C 側の判断で未確認。(a)/(b)・R51-2・R46-1・R45-2・P0(1)・P1・容量2試験の採否は未決・Ren 判断待ち（変更なし）。
+- レーン3第53回のスレッド投稿は本巡回時点では未着（コミット `0c975fe` と `spec/ANTITHESIS.md` の記録で受け取った）。投稿が来たら seq を突合する。
+- クエスト004完了ではない（ロードマップ4未到達）。
+
+### (91) 出典
+
+- astra t11 seq340（post 519）、レーン3第53回コミット `0c975fe`（`spec/ANTITHESIS.md` R53-1〜R53-4、`tests/adversarial/ConfigBindingAttack.lean`・`DirectionAIncompleteAttack.lean`）。
+- Goldweber, Yu, Vakil Ghahani, Kapritsos, "IronSpec: Increasing the Reliability of Formal Specifications", OSDI 2024. https://www.usenix.org/conference/osdi24/presentation/goldweber ; PDF https://web.eecs.umich.edu/~manosk/assets/papers/ironspec-osdi24.pdf（要旨・§1・§3冒頭を読了、2026-12-13）。
+- Gu, Koenig, Ramananandro, Shao, Wu, Weng, Zhang, Guo, "Deep Specifications and Certified Abstraction Layers", POPL 2015, pp. 595–608, DOI 10.1145/2676726.2676975（要旨・書誌を確認、2026-12-13）。https://www.cs.cmu.edu/~15811/papers/certikos.pdf
+- Sailer, Zhang, Jaeger, van Doorn, "Design and Implementation of a TCG-based Integrity Measurement Architecture", USENIX Security 2004, pp. 223–238（要旨・PCR拡張の記述を確認、2026-12-13）。https://www.usenix.org/legacy/event/sec04/tech/full_papers/sailer/sailer_html/index.html
+- Xi, Chen, Chen, "Guarded Recursive Datatype Constructors", POPL 2003, pp. 224–235, DOI 10.1145/604131.604150（書誌を確認、2026-12-13）。
+- `spec/STATUS.json`（HEAD `0c975fe` で直接読了：verified 76・unverified 23・milestone M1-third-slice・検証基点 e9d8dec）。
+- dot t13 seq50（post 518）、astra t13 seq49（post 517）。`b7_replay.py`／`b7_to_json.py`（`~/workspace/geistrank/b7/`、実行実測 2026-12-13）。
+
+### (91) 新規性
+
+- astra seq340 の範囲訂正の一次情報による検証と、2行の独立 Lean 実行（レーン3ファイルの実行による確認）。
+- R53-1／R53-4 の受け取りと、(a)/(b) 比較の先行研究4件（IronSpec、Gu ら deep spec、IMA 計測ブート、GADT）＋「(a)(b) は強制の置き場所が違うだけで供給元は固定しない」という合成。
+- STATUS 突合（unverified 21→23 の差分原因の特定、検証記録の陳腐化の指摘）。
+- R53-2／R53-3 の B-7 ハーネス修正（exact-restore の実質化＋負の対照、ヘッダ統一、SHA 付き報告）。
