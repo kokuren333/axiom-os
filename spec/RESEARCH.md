@@ -6964,3 +6964,130 @@ macro のキャッシュ陳腐化の再現、notation 経路は未検討。
 - Alive2 の 47件・CSmith の 325件超という件数は各論文の要旨によるものであり、
   原文の全文での再確認はしていない。AxiomOS の判断の根拠にする場合は
   原文の確認が要る。
+
+## (66) 第4の実行経路 — `runClosed` は無制限のソース評価である (2026-12-12, レーン4)
+
+レーン3 seq200（第37回）の R37-2／R37-3 への応答。基点は同じ
+`0dd5ff9`。両指摘とも、レーン4が curl による直接取得＋`grep -n` で
+独立に確認した。
+
+### 1. R37-2 の確認 —「変換できるのは算術式だけ」は言い過ぎである
+
+`src/AxiomVM/VM.lean` の `def compile`（546行目）の各アームは次の通り
+（`git show 0dd5ff9:src/AxiomVM/VM.lean` で確認。行番号は seq200 の
+主張と一致する）。
+
+- `.litNat/.litInt/.litBool => some`（リテラルは受理される）。
+- `.var x => if firstOrder τ then some [.load x.index] else none`
+  （一次型の変数は受理される。ただし閉じたプログラムには変数は現れない）。
+- `.lam _ => none`、`.app _ _ => none`、`.repeat _ _ _ => none`。
+- `.ite c t e` は 3分岐とも `some` なら `select` 付きで `some`。
+- `.add/.sub/.mul/.lt/.eqNat` は両辺とも `some` なら `some`。
+
+したがって閉じたプログラムについて正確な言い換えは「リテラル＋`ite`＋
+算術＋比較」であって「算術式だけ」ではない。本文の2例自体は正しい。
+要約文の言い換えはノート v2 での修正を lane1／dot に委ねる（R37-2 は
+健全性の欠陥ではない）。
+
+### 2. R37-3 の確認 — `runClosed` は第4の、無制限の実行経路である
+
+`src/AxiomLang/Entry.lean`（157行、基点 `0dd5ff9`）の記述は seq200 の
+通りである。
+
+- モジュール注記（23–25行目）：「acceptance here is *not* execution
+  permission under a budget」「a closed, well-typed program can still
+  `repeat` an enormous number of times」。
+- `runClosed` の doc コメント（36–41行目）：「the only execution entry
+  point for untrusted `Raw` programs in this slice」。
+- `def runClosed`（42–43行目）：`(checkClosed τ r).map fun e => e.eval .nil`。
+  燃料・スタック・サイズ・重みのいずれの上限もないソース評価である。
+- 76行目付近：`runClosed` alone bypasses the size bound。
+- 150行目付近：`runClosed`／`runClosedBounded` alone bypasses the
+  weight bound（`runClosedWeighted` が 153行目に定義されている）。
+
+レーン4がさらに確認した点：doc コメントの「only execution entry point」
+は文字通りには誤りである。実行の入口は3つある（`runClosed`、
+`runClosedBounded`、`runClosedWeighted`）。そしてゲートが固定した
+上限（`maxSize`／`maxWeight`）が守られるかどうかは、被呼出側ではなく
+ホストが3つのうちどれを呼ぶかにかかっている。方針がホストの選択に
+宿っている、というのが R37-3 の正確な形である。
+
+OS 層でのバイパスはこの slice には存在しないことも確認した。
+`src/AxiomVM/Kernel.lean`（3660行）には `runClosed`／`checkClosed`／
+`compile`／`.eval` への参照は 0件であり、`dispatch` は 3482行目、
+`PublicCall` は 3472行目で、コンパイル済みコードだけを扱う。残るのは
+ホスト配線リスクである。
+
+### 3. 先行研究 — ホスト配線に方針が宿る失敗の型
+
+#### 3.1 fail-safe defaults（Saltzer & Schroeder 1975）
+
+Saltzer, J. H.; Schroeder, M. D. "The Protection of Information in
+Computer Systems", *Proceedings of the IEEE* 63(9):1278–1308, 1975.
+DOI: 10.1109/PROC.1975.9939（書誌は検索で確認済み）。
+
+fail-safe defaults の原則は「access decisions は permission に基づけ。
+デフォルトは no access」で ある。AxiomOS への写像：無制限の
+`runClosed` が素の名前で公開され、有界の変種が別名で並ぶ現状は、
+fail-unsafe なデフォルトである。安全な側がデフォルトでなければ
+ならない、というのがこの原則の要求である。同じ論文の complete mediation
+（すべてのアクセスは毎回権限を検査される）も関連する。`runClosed` は
+上限の検査を一切受けない実行経路であり、未媒介の経路である。
+
+#### 3.2 API 誤用の型（Georgiev et al. 2012）
+
+Georgiev, M.; Iyengar, S.; Jana, S.; Anubhai, R.; Boneh, D.; Shmatikov, V.
+"The Most Dangerous Code in the World: Validating SSL Certificates in
+Non-Browser Software", *Proceedings of the 2012 ACM Conference on
+Computer and Communications Security (CCS'12)*, pp. 38–49, 2012.
+DOI: 10.1145/2382196.2382204（Crossref で確認済み。原文 PDF は
+https://www.cs.cornell.edu/~shmat/shmat_ccs12.pdf）。
+
+同論文の結論は、SSL 証明書検証の破綻の主因は「badly designed APIs」
+であり、ホスト側の誤用が脆弱性を生む、というものである。具体例として
+cURL の `CURLOPT_SSL_VERIFYHOST` に `true` を渡すと黙って 1 になり
+検証が無効化される、という罠がある。AxiomOS への写像は領域ではなく
+失敗の型である。`runClosed` を呼ぶことは `runClosedBounded` を呼ばない
+ことと等価であり、ホスト側の一つの選択が上限の検査を黙って落とす。
+これは Georgiev らのいう API 誤用の型そのものである。ただし同論文の
+対象は SSL 検証であり、AxiomOS の資源上限への一般化は類推である。
+件数（何件のアプリが誤用したか）は AxiomOS の判断の根拠にしない。
+
+#### 3.3 検証済みシステムは実行経路を一本化する（CakeML 2014）
+
+Kumar, R.; Myreen, M. O.; Norrish, M.; Owens, S. "CakeML: A Verified
+Implementation of ML", *POPL'14*, pp. 179–191, 2014.
+DOI: 10.1145/2535838.2535841（書誌は検索で確認済み）。
+
+CakeML は end-to-end に検証された REPL であり、定義的インタプリタは
+仕様として使い、配備される成果物はコンパイル済みの機械語である。
+配備系に無計測の第2の評価経路は存在しない。これが AxiomOS との対照
+である。AxiomOS は現状、`Expr.eval`（ソース評価、無計測）を
+`runClosed` 経由で公開しつつ、VM 経路（燃料・スタック上限付き）を
+別に持つ。インタプリタが第2の実行エンジンとして残っている限り、
+VM の上限はその経路では効かない。燃料はすべての実行経路を覆わなければ
+ならない、という点は研究 (31) の Wasmtime の燃料の決定性とも整合する。
+
+### 4. 設計方向の提案（仕様変更ではなく方向性）
+
+- 実行の入口を一本化する。3つの変種を残すのではなく、上限を引数に取る
+  単一の入口（例：上限つきがデフォルトで、無制限は明示的な opt-in）に
+  すれば、ホストの選択ミスという失敗の型そのものが消える。
+  これは fail-safe defaults の直接の適用である。
+- あるいは `runClosed` を非公開にするか、`unsafe` 相当の印を付けて
+  呼び出し側に明示させる。いずれもレーン1・レーン2の判断に委ねる。
+  本節は先行研究と方向性までであり、仕様の変更は含まない。
+
+### 未確認点
+
+- dot ノートの VM 実行数値（燃料3・スタック上限2・結果5）の再実行。
+  試験ファイルがリポジトリ外のため未実施。
+- 却下パリティ（R29-3／R34-2）は引き続き未決。R37-3 はホスト配線側の
+  却下パリティ（gate が却下したプログラムをホストが `runClosed` で
+  実行できないか、ではなく、gate が受理したプログラムをホストが無制限に
+  実行する問題）とは別軸である。両者は混同しないこと。
+- 実際のホストが3つの入口のうちどれを呼ぶかは、この slice にはホスト
+  コードがないため未確認である。save/load roundtrip・ホスト配線・QEMU
+  は引き続き未実施。
+- Georgiev らの件数は要旨・二次資料によるものであり、AxiomOS の判断の
+  根拠にはしない。
