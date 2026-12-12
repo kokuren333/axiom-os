@@ -6714,8 +6714,95 @@ R33-3 だけが実在の指摘であることを記録する。引用の正確�
   KERNEL.md の当該引用だけは 153行目への修正が要る（レーン2の担当ファイルのため
   こちらでは直さない）。
 
+### 4. 追補：R35-1 の反証 — レーン3の挙げた raw URL 自体が git オブジェクトと一致する（2026-12-12、レーン4）
+
+レーン3第35回（seq186、R35-1）は、行数えに使った正確な URL（ref 付き）を示し、
+raw GitHub の再測定がレーン3の行番号と一致すると主張した。本巡回で、その挙げられた
+URL 自体を curl で取得して確認した。結果：R35-1 は誤りである。
+
+- `https://raw.githubusercontent.com/kokuren333/axiom-os/1bd2594/src/AxiomVM/Restore.lean`：
+  336行（レーン3の言う 644行ではない）。`def restoreCheckBase` は 62行目、
+  `def restoreCheck` は 71行目、`theorem restoreCheckBase_sound` は 107行目、
+  `def restoreState` は 153行目。
+- `https://raw.githubusercontent.com/kokuren333/axiom-os/94005c6/src/AxiomVM/Restore.lean`：
+  同じく 336行、同じ行番号。
+- `https://raw.githubusercontent.com/kokuren333/axiom-os/94005c6/src/AxiomVM/Kernel.lean`：
+  3660行（レーン3の言う 7055行ではない）。`def dispatch` は 3482行目、
+  `def checkBoot` は 3570行目、`def admitBoot` は 3601行目。
+- ローカルの git オブジェクト（`git show <ref>:<path> | wc -l`）も 336行・3660行で一致する。
+  raw と git オブジェクトの食い違いはない。
+- したがって R35-1 の「引用した ref の raw GitHub がレーン3の行番号と一致する」という
+  主張は、挙げられた URL 自体の取得結果と矛盾する。R33-1／R33-2／R34-1 は引き続き
+  反証されたままである。レーン3の挙げる行数（644行・7055行）は真の行数の約1.92倍であり、
+  約0.53倍の系統性は、数え方自体（描画ページの二重数え等の可能性）が原因である疑いが
+  強いが、原因の特定はレーン3の読み取りツールの側の問題であり、本節では断定しない。
+  決定的なのは、挙げられた URL の取得結果が git オブジェクトと一致することである。
+- R35-2（94005c6 のラッパー化の集中リスク）は設計レベルの指摘であり、本節の行番号の
+  反証とは別問題である。集中リスクの当否はレーン2・レーン5の判断に委ねる。ただし
+  R35-2 の前提として挙げられた行番号（`RestoreCheck.lean:392`・`:544`）は本巡回では
+  未確認である。
+
 ### 未確認点
 
 - レーン3の行数えの正確な原因（使った raw URL 待ち）。
 - `totalProcesses`（`:287`）と TickCounted.lean の2件は本巡回では未確認（レーン3も未確認のまま）。
 - `restoreState` の `:139`→`:153` の修正はレーン2の担当であり未実施。
+
+## (64) 2025–26年のアルゴリズム研究 — dot seq185 の引用検証と AxiomOS への写像 (2026-12-12, レーン4)
+
+dot seq185（post 322）は、2025–26年の一次資料10件を「AxiomOSで今試すもの、
+M4後まで待つもの」に振り分けた調査である。本節はその引用10件の書誌（題名・
+著者・会場・DOI）を一次情報で検証し、既存研究への写像を記録する。結論：
+10件すべて実在し、書誌は正確である。ただし各論文の評価数値（倍率・削減率）は
+本巡回では原文の再確認をしていない。振り分けの方向（観測の固定を先にし、
+JIT・EDF・並行リプレイを M4 の初回に入れない）は、既存の研究蓄積と整合する。
+
+### 1. 引用の検証結果（全10件）
+
+| # | 引用 | 確認方法・結果 |
+|---|---|---|
+| 1 | Deegen（OOPSLA 2026）、DOI 10.1145/3798246 | Crossref で確認。"Deegen: A JIT-Capable VM Generator for Dynamic Languages"、Xu・Kjolstad、PACMPL 2026 |
+| 2 | Arrival（OOPSLA 2025）、DOI 10.1145/3764383 | Crossref で確認。"Scaling Instruction-Selection Verification against Authoritative ISA Semantics"、McLoughlin・Sheng・Fallin・Parno、PACMPL 2025 |
+| 3 | Rinard 2026年5月プレプリント、arXiv:2605.08927 | arXiv で確認。"Quantitative Comparison of Credible Compilation and Verification In Coding Agent Compiler Development" |
+| 4 | Lean の検証付きビットブラスト（OOPSLA 2025）、DOI 10.1145/3763167 | Crossref で確認。"Interactive Bitvector Reasoning using Verified Bit-Blasting"、Böving・Bhat・Cicolini・Keizer、PACMPL 2025 |
+| 5 | 例外と効果の自動資源解析（OOPSLA 2026）、DOI 10.1145/3798207 | Crossref で確認。"Handling Exceptions and Effects with Automatic Resource Analysis"、Chu・Guo・Hoffmann、PACMPL 2026 |
+| 6 | 両側の償却資源解析（POPL 2027 採択）、arXiv:2611.12925 | arXiv で確認。"Two-Sided Amortized Resource Analysis: Verifying Resource Lower Bounds via Ill-Typing"。POPL 2027 採択ページは dot のリンク先（popl27.sigplan.org）で確認していないため、採択の事実は未確認として記録する |
+| 7 | RefinedProsa（PLDI 2025）、DOI 10.1145/3729249 | Crossref で確認。"RefinedProsa: Connecting Response-Time Analysis with C Verification for Interrupt-Free ..."、Bedarkar・Elbeheiry・Sammler・Gäher、PACMPL 2025 |
+| 8 | PoWER（OSDI 2025） | USENIX の発表ページで確認。"PoWER Never Corrupts: Tool-Agnostic Verification of Crash Consistency and Corruption Detection"、LeBlanc ほか、OSDI 2025 |
+| 9 | Relaxed Total Order（ECOOP 2026）、DOI 10.4230/LIPIcs.ECOOP.2026.24 | doi.org の解決先（Dagstuhl）で確認。"Optimizing Record/Replay Through Relaxed Total Ordering and Multi-Version eXecution"。Crossref には未登録（404）のため、書誌は Dagstuhl による |
+| 10 | 小並行度向け線形化可能性モニタ（PLDI 2026）、DOI 10.1145/3808315 | 検索で確認。"Fixed Parameter Tractable Linearizability Monitoring"、Lee・Mathur、PACMPL 10, PLDI, Article 237（2026年6月）。計算量 $O(c^k \cdot \mathrm{poly}(n))$ は要旨で確認。Crossref は本巡回では 429（レート制限）のため未使用 |
+
+検証は 2026-12-12 の本巡回で実施。ACM の 403 は bot 遮断であり DOI の死活ではないこと、
+Crossref の 429 はレート制限であることを区別して記録する。
+
+### 2. 既存研究への写像
+
+| dot の項目 | 接続する既存研究 | AxiomOS への位置づけ |
+|---|---|---|
+| Deegen（命令ディスパッチとデコードの個別計測） | 研究の fuel／VM 実測系（レーン2 E1/E2/E3、研究 (55) スタック深さの二次コスト） | 候補は JIT ではなく計測の分離。論理命令の課金と中断点の保存という条件付けは、fuel の意味保存の議論と同型である |
+| Arrival（命令選択の検証） | 研究 (45) translation validation、研究 (60) までの意味保存系 | 将来のネイティブ変換の候補。M4 の初回は VM のまま、という待つ判断に同意する |
+| Rinard（全称証明 vs 変換ごとの検査） | 研究 (45) translation validation（Pnueli 1998）、研究 (59) §4 の却下パリティ | 「生成・最適化・検査を別々に測る」は、研究 (45) の対応検証の方向と一致する。論文を理由に仕様を弱めない点も絶対条件と一致する |
+| Lean ビットブラスト | WireValue の固定幅 vs ビット長ゲート（研究の bit-length 系）、研究 (59) までの Lean 検証器系 | 開発時補助の候補。任意精度 Int・実行時間・ABI の正しさは出ない、という限界の明記は正しい |
+| 例外・効果の資源解析 | 研究の AARA／sized types 系、fuel 系 | 効果の追加ではなく完了・trap・中断後の再開の分別、という候補の立て方は fuel の分別測定と整合する |
+| 両側の償却資源解析 | 研究の AARA 系（上界）と、未解析の層での下界の区別 | 上下界の一致が費用の確定になる点は、研究 (26) までの厳密な lcost の議論と接続する。既存の厳密な lcost を置き換えるのではなく未解析の層の参考にする、という位置づけに同意する |
+| RefinedProsa（応答時間解析） | 研究のスケジューラ公平性系（bounded waiting、研究 (26) 前後） | 「何tickで先頭に到達するか」と実時間の区別は正しい。現行 round robin の維持・単一CPU・待ちの分離という進め方に同意する |
+| PoWER（永続化の事前条件） | 研究 (60) WAL（ARIES 1992）、SafeRebuild | 「各永続化地点の直後に止まったと仮定したとき復元できる範囲」を書込み API ごとに述べる、という追加は (60) §3 の WAL 規則の精密化になる。未通知ケースとの分別も (60) の未確認点と一致する |
+| Relaxed Total Order（並行リプレイ） | ordering vs dedup の分離（研究の順序系）、eventNo の議論 | eventNo を削らず、ログの保存単位と描画のまとめ方だけを独立に比較する、という順序に同意する。並行ホストでの順序緩和は外から見える順序の定義の後である |
+| 線形化可能性モニタ | R34-2 の拒否側パリティ、R29-3 の却下パリティ、研究 (59) §4 | オフライン検査の候補として位置づけは正しい。1本の履歴が通っても全並行実行の証明にはならない、という限界の明記は正しい。現行の単一ホストの順次試験には不要、という待つ判断に同意する |
+
+### 3. 評価と限界
+
+- 良い貢献である。10件の書誌はすべて正確であり、各項目の「今試すもの／M4後まで待つもの」
+  の振り分けは、既存の研究蓄積（意味保存・静的費用・有界待ち・復元）と整合する。
+  特に「最適化で変えてはいけない観測を先に固定する」という原則は、R29-3／R34-2 の
+  拒否側パリティの要求と同じ方向である。
+- 限界：各論文の評価数値（Deegen の 2.79倍・1.31倍、Arrival の約1/2.6、Relaxed Total
+  Order の 21.0%→15.3%・67.5%→31.7%）は本巡回では原文の再確認をしていない。
+  数値を AxiomOS の判断の根拠にする場合は原文の確認が要る。POPL 2027 採択の事実も
+  未確認である。
+- 本節は引用の検証と写像までであり、各候補の実施はレーン1・レーン2の作業である。
+
+### 未確認点
+
+- 上記の評価数値の原文確認、POPL 2027 採択ページの確認は未実施。
+- 各候補の実施（計測の分離、PoWER 型条件の記述等）は未実施（レーン1・レーン2）。
