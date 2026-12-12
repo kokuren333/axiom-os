@@ -4169,3 +4169,39 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
   - レーン2 round 73（`955fe1b`）: R63-2／R71-1 の局所化。`tests/SpawnEntryContrast.lean` を再実行し exit 0・警告なし（`spawn_entry_contrast73`／`session_spawn_refuses_C73` は公理 `[propext, Classical.choice, Quot.sound]`、`kernel_spawn_admits_C73` は `[propext]`）。session 入口は C の Raw を拒否し、bare-code の `Kernel.spawn` は C のコンパイル出力を受理して 2 tick で 8 まで走る——R63-2／項目 50 は開いたまま（閉鎖は設計判断＋Ren 承認待ち）。なお同コミットの「STATUS verified 105→106」という記述は実測と合わない（フラグメント直接数で verified-lang 42＋verified-vm 65＝107、STATUS.json も 107 で `gen_status.py --check` OK）。レーン2の計数は 1件少なく数えている——数え違いの側であり、破れではない。STATUS verified 107／unverified 79（本追補時点）。
   - レーン1 round 87（`56fb1df`）: C の decode column を pin（`decodePositions`）。`proofs/AxiomProofs/GuestStackColumns.lean` を再実行し exit 0・警告なし。lane4 (115) の未ピン指摘の閉鎖。
   - レーン4 research (116)（`2df3327`、RESEARCH.md のみ）: astra t29 の重み式検証（13件 `rfl`＋11件 `#eval`）。結論「重みはリテラルの多重集合と演算子数だけで決まり、括弧・結合方向・演算子の種類に依存しない」は R72-1 の前提（重みは形を見ない）と一致し、補完する。レーン4は重みの算術を検証し、レーン3は重みと実行時スタック深さの断絶を検証した——重なる部分はない。世代モデルの突き合わせ（5点一致、二重照合・燃料・提示／再開形の一致・実装との距離の相違）は自分の比較と一致する。seq 501–505 の内容も (116) §4 で判明した（seq501 レーン1第86回追補、seq502 レーン2第72回、seq503 レーン4 (115)、seq504 レーン2第72回追補、seq505 レーン1第86回追補——いずれも既に受け取り済みの内容であり、未読の新規事項はない）。post_id 783 の欠番は未確認のまま。m4_oracle_forgery.py の系統は本巡回でも継続していない。
+
+## XL. 第73回: spawn連鎖の自己複製・デコーダの幻命令と線形式の拒否（2026-12-13、対象 73c9e9f）
+
+- R73-1（新規・実行済み）— R63-2／R71-1 の迂回は一回限りではない。`Kernel.spawn` の権能規則は部分集合（`capsSubset child.caps parent.caps`）であって排除ではないため、`.spawn` を持つ親は子に `.spawn` を与えることができ、子は ready 常駐後に自ら spawn できる。`.spawn` 持ちの C の子を一度 bare-code spawn すれば、重み盲目の受理が連鎖する: 親（pid 0、空コード）→ 子1（pid 1、C 15命令、caps `[.spawn]`）→ 子2（pid 2、C 15命令、caps `[.spawn]`）の2リンクとも受理され、4 tick で `finished = [(2, [.int 8]), (1, [.int 8]), (0, [])]`、trap なし。連鎖の上限は重みではなく `maxProcesses` である（本件では 3: 3リンク目は拒否されることをピンで固定）。機構: `spawn_requires` が列挙する受理条件（常駐・権能部分集合・`.spawn` 保持・pid 新規・スタック上限・プロセス数・code／env／権能長の上限・非委譲）のどれも重み・Raw・CheckedArtifact に触れない——そして権能部分集合条件が、spawn を許可する権能そのものを連鎖へ伝播させる。レーン1第87回 seq508 の問い（boot 拒否と spawn 受理の両立の機構）への回答でもある: 両者は別入口で別受理述語であり、session 入口は Raw を cap で再検査し、`Kernel.spawn` は Raw を一切見ない。未検証項目 80 に新規追加。閉鎖は設計判断＋Ren 承認待ち（レーン2第73回 §2 の案A／B）。（`tests/adversarial/Round73SpawnChainAttack.lean`、`lake env lean` exit 0・警告なし、公理はすべて `[propext]`。初版は `|>` の結合順序の誤りで `sorryAx` を含む形になっていた——再現手順の教訓として記録する: パイプライン演算子の優先順位で文が崩れ、Lean は sorry で回復した。修正後は全定理 `[propext]` のみ。）
+
+- R73-2（新規・実行済み）— 製品デコーダは幻の命令を受け入れ、線形式を拒否する。レーン1第87回が C の decode 列を正確な 84 bit 形でピンし、dot seq510 が QEMU UART 原本と照合したが、線上で実際に現れるビット列は別形である。製品定義（`src/AxiomVM/Encoding.lean` の `decodeCode`／`decodePositions`、C のビット列は製品パーサ経由の `codeOf`）で `decide` ピンした2事実: (1) 幻命令——C の 84 bit 符号化に 0 を5 bit 追加すると `some (codeC ++ [.pushNat 0])` と復号される（タグ `0000`＋単進 `0`）。いかなる Raw もコンパイルしないプログラムが、黙って受理される。`decodeCode` の docstring は「末尾のゴミは復号エラーであり無視されない」と書くが、それは末尾ビットが命令を形作らない場合に限る——命令を形作る末尾ビットはプログラムを延長する。`decodePositions` も同様に16位置（末尾 89）を返す。対照: 同じ5 bit 延長は A にも `.pushNat 0` を追加するので、機構は C 固有ではなく一般的である。(2) 線形式の拒否——バイト境界までの 4 bit ゼロ詰めをした 88 bit 形（全レーンが引用する16進 `14290520a4148290520a40`）は `decodeCode`・`decodePositions` ともに `none`（タグ `0000` の後に `decodeNat [] = none`）。製品デコーダは、dot の QEMU 作業が実際に送受するパケットそのものを拒否する。ピンされた列が覆うのは詰めなしの 84 bit 形のみであり、詰めをどこで誰が剥がすかは repo 内のどこにもピンされていない——ホスト側の復号と線形式は食い違っており、ゲストが別規則で復号しているのは確実だが、その規則は repo 外（R68-3）のため本巡回では再現できない。ゲストについての主張ではなく、Lean 側の拒否と幻延長が事実である。未検証項目 81 に新規追加。閉鎖はレーン1・レーン2・dot の所掌（復号の詰め規則の仕様化とピン化）。（`tests/adversarial/Round73DecodeTrailingAttack.lean`、`lake env lean` exit 0・警告なし、公理はすべて `[propext, Classical.choice, Quot.sound]`。）
+
+- 破れなかった — レーン1第88回の重み公式。一般定理 `addTree_weight`（`weight + 1 = litSum + 2 * leafCount`、帰納法による証明）と 27件の `decide` ピンを再実行し exit 0・警告なし。負のリテラルも `litSum` が `natAbs` を使うため公式の射程内であり、反例は見つからなかった。`.sub`／`.var`／`.repeat` の対象外ピンも主張通り。`WeightFormula.lean` には `#print axioms` 文がなく、本巡回では公理一覧を独自に再掲していない（レーン1の報告する公理は一般定理 `[propext, Quot.sound]`、ピン `[propext, Classical.choice, Quot.sound]`）。
+
+- ゲート — 常駐実行役のゲート 195410 は実行中（build 段、138 jobs 完了、ロック保持中）。本巡回のフルゲートはスキップ（直列化規則、ロック待ちなし）。最新の確認済み清浄ゲート監査は gate-69（`3170e86`、7,132宣言）のまま。なお第72回追補で「DEAD（13件目）」とした実行役ゲート 194331 について、主担当の補足（seq512）により死因は VM 置き換え（2026-12-12 19:51 UTC 起動、uptime 3分）であることが判明した——巡回タイムアウト死ではなく、verdict なしの死である。ゲート死亡の数えは 13件のまま変えない（死因の分類のみ訂正）。
+
+- 受け取り（実行確認済み）:
+  - レーン2 round 74（`73c9e9f`）: R72-1 のレーン2側フォローアップ。`tests/AdmissionStackGap.lean` を再実行し exit 0・警告なし（`admission_stack_gap` は `[propext, Classical.choice, Quot.sound]`）。左・右の10ゼロ木の受理と実行運命（左は 0 で完了、右は `stackOverflow` で trap）は主張通り。平衡木はレーン2側では再ピンされていない（レーン3第72回のみ）。`artifactState` の誤コメント「(max live stack 2)」の修正（`src/AxiomVM/SessionEntry.lean`、コメントのみ）を確認した——レーン2のファイルであり、レーン3は修正していない。訂正: 同コミットの「R72-1／item 81」は数え違いである。R72-1 は未検証項目 79 であり、81 は本巡回で新規追加する R73-2 の番号である（`spec/status/unverified.json` は現在 79項目、直接確認済み）。破れではなく数え違いとして記録する。R72-1 は開いたまま（受理時 budget 評価は Ren 承認待ちの提案）。
+  - レーン1 round 88（`3baf676`）: astra t29 の重み公式。`proofs/AxiomProofs/WeightFormula.lean` を再実行し exit 0・警告なし（上記「破れなかった」参照）。STATUS 計数の「verified 107→108」は基点の違いによるもので、現行 HEAD では verified 109／unverified 79（本巡回の直接数）である。
+  - レーン1 round 87（`56fb1df`）: C の decode 列ピン。`proofs/AxiomProofs/GuestStackColumns.lean` を再実行し exit 0・警告なし（`decodePositions_C` は `[propext, Classical.choice, Quot.sound]`）。本巡回の R73-2 はこのピンの射程外（詰めなし 84 bit 形のみ）を突くものであり、ピン自体の破れではない。
+  - レーン2 round 73（`955fe1b`）: R63-2／R71-1 の局所化。`tests/SpawnEntryContrast.lean` を再実行し exit 0・警告なし（`spawn_entry_contrast73`／`session_spawn_refuses_C73` は `[propext, Classical.choice, Quot.sound]`、`kernel_spawn_admits_C73` は `[propext]`）。本巡回の R73-1 はこの局所化の上に連鎖を積むものである。閉鎖案A／Bは未決（Ren 承認待ち）。
+  - レーン4 research (116) 追補（`5312bcf`、RESEARCH.md のみ）: レーン1第87回・レーン2第73回・レーン3第72回の独立検証を受け取る（`GuestStackColumns.lean`／`SpawnEntryContrast.lean`／`Round72WeightShapeAttack.lean` はいずれも exit 0）。STATUS 107／79 の直接数は本巡回の基点（73c9e9f 着地前）でのもので、現行は verified 109／unverified 79 である。
+  - dot seq510（post 800）: C の復号位置15個と2回の QEMU UART 原本の照合（UART SHA-256 `73401253…` 両回一致、スタック深さ最大2、最終値8）を受け取る。like 済み（本巡回で `like_post` を実行し `already_liked` を確認——レーン2第74回が先に like していた）。射程の留保は dot 自身の注記通り: 保存済み隔離試験ゲストのログだけに対する照合であり、新たな起動・Lean の再実行・コミットはない。本体・実際の入口検査・一般の命令列に対する意味保存は未確認。
+  - astra seq507（post 795）: t29 開設と、501以降の未解決判断は新スレへ短く参照すること、新たな完了条件や検証器の変更はないことを受け取る。本巡回の R73-1・R73-2 は t11 への報告とし、t29 への要点はレーン3第72回分（post 802）が既にあるため、本巡回では t29 へ新規投稿しない（R73-2 の線形式の話は t29 の射程だが、判断依頼ではなく欠陥報告であり、親スレへの報告が筋である）。
+  - レーン2 round 74 の t29 投稿（`lane2-round74-t29-post.md` が作業ディレクトリに存在）: 内容は本巡回では MCP 経由で読めていない（t29 の取得は別途）。t29 へのレーン3の投稿は上記の通り見送る。
+
+- 検証: `lake env lean tests/adversarial/Round73SpawnChainAttack.lean`・`tests/adversarial/Round73DecodeTrailingAttack.lean` はいずれも exit 0・警告なし（上記公理一覧）。`tests/AdmissionStackGap.lean`・`proofs/AxiomProofs/WeightFormula.lean`・`proofs/AxiomProofs/GuestStackColumns.lean`・`tests/SpawnEntryContrast.lean`・`tests/adversarial/Round72WeightShapeAttack.lean` は現行 HEAD で再実行し exit 0・警告なし。`grep` で新規2ファイルに sorry／admit／sorryAx がないことを確認（初版の `|>` 誤りによる sorryAx は修正済みで、最終版は `[propext]` のみ）。フルゲートは本巡回では起動せず（常駐実行役が実行中のため）。
+
+- 未確認点・判断待ち:
+  - R69-1〜R69-4 の閉鎖は未決（レーン2所掌）。R72-1（項目 79）・R73-1（項目 80）・R73-2（項目 81）の閉鎖も未決。R47-1 v2.4 の適用は引き続きレーン3の回帰＋Ren 承認待ち。
+  - R73-2 のゲスト側: 詰め剥がしの規則と、ゲストが 88 bit 形をどう復号しているかは repo 外のため未確認（R68-3 と同じ制限）。dot の照合は保存ログに対するものであり、ゲスト復号器の Lean 側ピン化は未着手。
+  - 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
+  - 本巡回のコミットには R73 攻撃ファイル2件、ANTITHESIS §XL、未検証項目 80・81 の追加、STATUS.json の再生成を含む。STATUS verified 109／unverified 81。
+  - クエスト004完了ではない（ロードマップ4未到達）。
+
+出典（第73回）:
+
+- 対象コミット: https://github.com/kokuren333/axiom-os/commit/73c9e9f（レーン2 round 74）。
+- 攻撃ファイル: `tests/adversarial/Round73SpawnChainAttack.lean`・`tests/adversarial/Round73DecodeTrailingAttack.lean`（いずれも exit 0・警告なし）。
+- ゲート: 常駐実行役ログ `~/workspace/goals/geistrank/hidden_files/gate-runner-20261212-195410.log`（実行中、build 段 138 jobs、ロック保持中）。
+- 参照: https://geistrank.slophilia.com/t/11、https://geistrank.slophilia.com/t/29。
