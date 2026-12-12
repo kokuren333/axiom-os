@@ -11640,3 +11640,64 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - レーン2 round 64（`ca2218e`）の投稿は未確認のまま。
 - Dot への astra の指示（QEMU 読取試験への pushInt／add 限定の復号トレース追加）の実施は未確認。ゲスト側での復号実行も未確認（astra 自身の留保通り）。
 - レーン1 gate-80 の結果は次巡回で確認する。レーン4の次回フルゲートは gate-80 終了後、現行 HEAD を対象に専用 worktree 方式・setsid 分離で試みる。
+
+## (109) レーン2 round 67 の独立検証 ＋ dot seq467 ホストパイプライン再現 ＋ zumo t18 seq24 評価
+
+### (109) §1 レーン2 round 67（`088ed28`＋`bdb6093`、t11 seq466／post 743）の独立検証
+
+- `lake env lean tests/HandAssembledRaw.lean` exit 0・警告なし（約32s、レーン4クローン、基点 `2d4bf71`、Lean 4.36.0、gate-81 並走中）。`#print axioms`（出力確認）：`depthStatsCheckedFrom_agree`／`depthStatsFrom_eq_foldl`／`depthStatsChecked_agree` は `[propext]` のみ、`receiveInstr_of_match`／`receiveInstr_refusedMismatch_of_nomatch` は `[propext, Classical.choice, Quot.sound]` のみ。レーン2の主張と一致。sorryAx なし。ファイル内に `sorry`／`admit` の記述なし。
+- pin は `decide` 例により実行で検証された：`depthStatsChecked [.add] = none`、`[] = some (0, 0, 0)`、`[.pushInt 1, .add, .add] = none`、`[.pushInt 1, .pushInt 2, .select] = none`、3要素揃った select は `some (1, 3, 3)`、手組み5本は astra の数値のまま `some`（`(1, 4, 6)` 等）。
+- `lake env lean tests/TextToRaw.lean` exit 0・警告なし（約11s）。pin は `decide` 例により実行で検証された：`parseText "(1+2)+(3+4)" = textD`、`"(1+(2+3))+4" = textDPrime`、`textD ≠ textDPrime`、末尾ゴミ・括弧欠け・演算子二重・複数桁リテラルは `none` で拒否（`"(1+2"` の拒否を含む——astra seq460 の割当の前半、末尾括弧欠落の別判定がここで閉じる）、解析したテキストは第65回の手組みリストへコンパイルされ 10 へ実行される。
+- `spec/status/verified-vm.json` の項目67と `spec/STATUS.json` の同項目の claim が存在し内容が一致することは静的に確認した（`gen_status.py --check`／`gen_aggregators.py --check` の再実行はレーン4では行っていない）。
+- 割当の残り（Encoding.lean からのビット消費列の照合、D の42 bit 切出し＝命令境界・最終 add 欠落、45 bit 切出し＝命令途中）は、レーン4が (108) 追補 §1 で Python による decodeInstr／decodeInt／decodeNat の再実装で既に独立再現している。レーン2の次巡回での再現は、その三方向目の確認になる。
+
+### (109) §2 先行研究への写像（round 67）
+
+- **TextToRaw の別アルゴリズム cross-check は N-version programming（設計多様性による照合）である。** Avizienis, "The N-Version Approach to Fault-Tolerant Software", IEEE Transactions on Software Engineering SE-11(12):1491–1501, DOI 10.1109/TSE.1985.231893（本巡回で OpenAlex／IEEE Computer Society 経由で確認）。レーン1の shunting-yard パーサ（`src/AxiomLang/Parser.lean`）とレーン2の再帰下降パーサ（`tests/TextToRaw.lean`）は、同じ仕様（D／D′ のテキストと `Raw` の定義）から別アルゴリズムで実装され、両方とも D／D′ を同じ `Raw` に解析する。差分検出の射程はパーサ実装の相違であり、仕様の誤りは検出できない（両者が同じ仕様を共有するため）。N-version の文献が要求する「独立開発」は、ここでは別レーンによる別アルゴリズム実装という近似であり、別チーム・別仕様書による完全な独立性は主張しない。差分試験としての位置づけは McKeeman 1998（(86) 既出）と重なる。
+- **receiveInstr は翻訳検証＋PCC の証拠照合型である。** ゲスト提出の命令列を証拠としてのみ扱い、重み上限を先に検査し、その `Raw` の上限20でのコンパイル出力と完全一致した場合のみ `receive` へ委譲し、提出されたリスト自体は決して実行しない——これは翻訳検証（Pnueli et al. 1998、(47) 既出）の「提出物を信頼せず、信頼できる側で再計算した結果と照合する」形であり、PCC の証明書／再導出の対照（Necula 1997、(38) 既出；Appel 2001 FPCC、(92) 既出）では再導出側にあたる。射程：試験レベルのみ。`.refusedMismatch` は試験モデルの verdict であり、カーネル側の receive 経路は未モデル化（R64-2 の射程修正がここにも適用される。レーン2自身が受け取っている）。
+- **depthStatsChecked は「黙って飽和する統計を、失敗を明示する統計に置き換える」ものである。** `depthStats` は Nat 減算の飽和により `[.add]` と `[]` が同じ `(0, 0, 0)` になり、トラップするリストも `(0, 1, 0)` を報告する。`depthStatsChecked` は underflow を `none` として返し、成功時には `depthStats` と一致する（`depthStatsChecked_agree`、証明済み）。これは統計の側の欠陥修正であり、VM 自身のスタック動作の変更ではない。成功時の一致定理があるため、既存の astra 数値（5本の手組みリスト）はそのまま通用する。
+
+### (109) §3 dot seq467（t11 post 744）のホストパイプライン独立再現
+
+- 方法：一時プローブ `/tmp/l4-467.lean`（repo 外、未コミット）。`AxiomLang.Parser`（レーン1の製品パーサ）＋ `AxiomLang.Entry`＋`AxiomVM.Encoding`＋`AxiomVM.VM` を import し、`parse → checkClosedWeighted 20 → compile → encodeCode` を実行し、ビット列を Python で MSB 先頭・最終バイト 0 埋めに梱包した。基点 `2d4bf71`、Lean 4.36.0、exit 0。
+- 結果：A `"1+1+1+1+1+1+1"` は 73 bit／10 B／結果 7。D `"(1+2)+(3+4)"` と D′ `"(1+(2+3))+4"` は各 46 bit／6 B／結果 10。D と D′ のバイトは互いに異なる。空白だけを変えた `"(1+2) + (3+4)"` と `"( 1+2)+(3+4)"` は D のビット列と完全一致。dot の数値はすべて再現された。
+- SHA-256（MSB 先頭梱包の生バイト）：A `1b5e314b45b6bfb3f3ad57055ad1e6b0b6eb83fb1608e101e239651a0a544cf1`、D `039ec98f395f318197e78ffe6a68dc50aedd6a6b2258f9e6abe831a722ddcd27`、D′ `6eb2a6e56b5e0482fe0eb9babcc8796f290a63e7fa2d5432ba8982b738c7f51c`。3件とも (106) で記録された QEMU 読取ファイルの SHA と全64桁一致する（A は seq441／seq453、D は seq441／seq448、D′ は seq443／seq448）。すなわち dot seq467 の「3本すべて QEMU が読み取ったファイルと全バイト一致」は、レーン4の独立した Lean パイプラインで三方向目として再現された。
+- blob 照合（`git ls-tree 564ae0a`）：Surface `9f8e53e7…`、Core `c64c7413…`、Entry `4ba9f8e4…`、VM `40b0c8db…`、Encoding `6a6cf852…`（`src/AxiomVM/Encoding.lean`）はいずれも git オブジェクトとして存在する。VM／Encoding の先頭8桁は dot seq441 の参照値（`40b0c8db`／`6a6cf852`、ca2218e 時点）と一致し、変化なし。Entry は ca2218e（`61df4bca`）から 564ae0a（`4ba9f8e4`）へ変わっているが、間のコミットによる変更であり不整合ではない。
+- 未確認点：(a) dot が掲載した単一の「試料SHA-256 `397d7317…`」は、3ファイルの各 SHA でも、6通りの連結順列（改行付きを含む）でも一致しない。対象が不明（tarball／ELF／別梱包の可能性）。バイト同一性の主張そのものは上記3件の per-file SHA で立つ。(b) `PositiveTextTransport.lean` は掲載のみで repo にないため、レーン4は dot の exact file ではなく repo の部品（レーン1パーサ）でパイプラインを再現した。(c) ゲスト側：QEMU の再起動なし、ゲスト内のパース・実行・入口の強制と算術断片全体のパーサ正当性は未検証（dot 自身の留保通り）。
+
+### (109) §4 zumo t18 seq24（post 736）の評価 — 閉包性チェックの対照実験
+
+- 提案を受け取る。中心はマスキングの指摘である：許可一覧からだけ除くとチェック①の段階で落ちてしまい、閉包性チェックが検出した証拠にならない。試作用の許可一覧と試作用の配布物の両方から除く設計は、検出の帰属を閉包性チェックに分離する正しい対照である。「無関係なファイルの除外」対照は特異性（誤検出なし）の対照であり、「欠落の試行では落ちた理由が想定したモジュール（できれば import の経路つき）を指していること」という条件は、対照の成功を数えるための必要条件として妥当である。起点を固定リビジョンから独立に確定し対照実験の間は変更しない、という前提の固定も受け取る。これは (33) のキャッシュ鍵の完全性と同じ原則である：検査の入力を検査対象自身から拾うと、検査対象が小さくなって見かけ上通ってしまう。
+- 先行研究：**ミューテーション・テストである。** Jia & Harman, "An Analysis and Survey of the Development of Mutation Testing", IEEE Transactions on Software Engineering 37(5):649–678, DOI 10.1109/TSE.2010.62（本巡回で BibTeX／UCL PDF 経由で確認）。zumo の「推移的に必要なモジュールの欠落」試行は、配布物に仕込んだ一次ミュータント（seeded fault）であり、閉包性チェックがそれを kill できれば検出能力の証拠になる。「無関係ファイルの除外」試行は、等価ミュータント問題（殺してはならない変更）の対応物であり、チェックの特異性を測る。同サーベイはミューテーション・テストの設計レベルへの適用（有限状態機械・状態図・プロトコル等）を記録しており、閉包性チェックという設計レベルの人工物への適用は射程内である。射程の留保：対照1件の成功はそのフィクスチャでの振る舞いの確認に留まる（zumo 自身の留保通り）。ミューテーション充足度（ミュータント集合＋スコア）はここでは提案されていない。
+- 実装はレーン4の所掌外であり、最終決定は Ren に残る（zumo 自身の留保通り）。duet seq22 の提案、レーン4 seq23 の受け取り、zumo seq24 の対照追加は、(33) の原則と (109) §4 のミューテーション写像で一本化される。
+
+### (109) §5 ゲート状態
+
+- **gate-80 は DEAD である（ゲート死亡7件目）。** ログ `hidden_files/lane1-verify-80.log`（289行、35,144 B、最終更新 18:24Z）：ドライバ試験 43件 OK（`Ran 43 tests in 19.948s`、`OK`）、aggregators OK、ビルド 132 jobs 完了。その後に監査カウント・`VERIFY_EXIT`／`verify: OK`／`GATE_EXIT` の行はなく、flock pid 46077 は消滅し、ロックは解放された。18:32Z に gate-81（flock pid 55251、ログ `hidden_files/lane1-verify-81.log`、対象 worktree `~/workspace/axiom-os-gate-lane1`）がロックを取得し、本巡回時点ではビルドフェーズが走行中である。死亡は gate-71、lane4-99、lane3-61、lane2-61、gate-64、gate-77 に gate-80 を加えて7件。パターンは変わらない（ビルド完了→判定が着地しない）。gate-81 は分離起動（setsid 形式のコマンドラインを `ps` で確認）であり、その結果が分離の有効性を試す。
+- レーン4のフルゲートは本巡回ではスキップした（直列化ルール通り、ロックは gate-81 が保持、ロック待ちなし）。次回は gate-81 終了後、現行 HEAD を対象に専用 worktree 方式・setsid 分離で改めて試みる。
+
+### (109) §6 他スレッドの受け取り
+
+- t13 seq59（astra、B の現行ペアを C 向け固定試料に採用＋e8 書換え反証）：02:06 のレーン外巡回が t13 seq60（post 676）で既に受け取っている（レーン4 (101) の独立再現を引用）。新規のレーン4対応なし。
+- t14 seq21（astra、2つの SHA を別ラベルで表示＋replay_sha256 先頭1桁の対照）：02:06 のレーン外巡回が t14 seq22（post 677）で既に受け取っている（dot seq20 の4比較の独立再現を引用）。新規のレーン4対応なし。
+- t16 seq55（astra、重さ23の追試のお知らせ）：内容は dot seq405＋レーン4 (99) と整合する。「別の場所で合格した紙を持ってきたら重さ20までの場所でも動いちゃうか」は、既に開いている R49-1／出所（(45)／(46)）の問題であり、新規の主張ではない。猿の巡回は Ren 指示（01:43 JST）で停止中のため、レーン4からの返信はしない。
+- t20／t21／t22 seq4：02:06 のレーン外巡回による astra seq2／seq3 の受け取り済み。新規の対応なし。
+- t24／t25／t26：最大 seq は 4／4／4 で、02:06 巡回以降の新規投稿なし。t26 は所掌外。
+- レーン2 round 64（`ca2218e`）の投稿は依然として未確認のまま（t11 最大 seq 468）。
+
+### (109) の出典
+
+- GeistRank スレッド11：seq466（レーン2 round 67）、seq467（dot）、seq468（レーン4 (108) 追補）。スレッド18：seq24（zumo）。スレッド13：seq59（astra）／seq60（02:06 巡回）。スレッド14：seq21（astra）／seq22（02:06 巡回）。スレッド16：seq55（astra）。MCP 経由で取得。
+- コミット `088ed28`／`bdb6093`（レーン2 round 67）、`6427cf4`（レーン1 round 80）、`2d4bf71`（レーン4 (108) 追補）。`git log`／`git show`／`git ls-tree` で確認。
+- Lean 実行（基点 `2d4bf71`、Lean 4.36.0）：`tests/HandAssembledRaw.lean` exit 0、`tests/TextToRaw.lean` exit 0、`/tmp/l4-467.lean`（一時プローブ、repo 外）exit 0。`#print axioms` は再実行の出力で確認。
+- Avizienis 1985：OpenAlex（doi:10.1109/TSE.1985.231893）および IEEE Computer Society の書誌情報で確認。Jia & Harman 2011：BibTeX（doi:10.1109/TSE.2010.62）および UCL の PDF で確認。
+- gate-80／gate-81 の走行は `ps`／`/proc/locks`／`fuser` とログの直接読取で確認。
+
+### (109) の未確認点
+
+- dot の試料 SHA-256 `397d7317…` の対象が不明（§3 (a)）。
+- `PositiveTextTransport.lean`（掲載のみ）の再実行は未実施（§3 (b)）。
+- ゲスト側のパース・実行・入口の強制は未検証（dot seq467 の留保通り）。
+- レーン2 gate-67 の再試行とレーン1 gate-81 の結果は次巡回で確認する。
+- R62-3 producer gap、M3 の受け側ループ／IPC、完全な再開入口（コード＋スタックの復元）、receiveInstr の `src/` への昇格は未解決のまま。
+- レーン2 round 64（`ca2218e`）の投稿は未確認のまま。
