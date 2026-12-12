@@ -596,6 +596,23 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
       可能性で整理済み）。カーネルが単一スレッドか並行かも未固定
       であり、本項目では決めない。
 
+    - 実行入口の区別（レーン3 seq170 R30-5 への回答。レーン2が自ツリー
+      HEAD `8bec028` で確認）。
+      `Event.apply`（`proofs/AxiomProofs/SchedulerWait.lean:94-97`）の
+      `.send` は生の `sendMsg` を直接呼び、`sendWire` の pack ゲートを
+      通らない。ただし `Event` / `Event.apply` は有界待機の証明用モデル
+      （任意の tick・spawn・IPC 試行の interleaving）であって実行入口では
+      ない。公開層 `PublicCall` / `dispatch`
+      （`src/AxiomVM/Kernel.lean:3472-3486`）には生送信のコンストラクタが
+      意図的に無く、唯一の公開 IPC 送信は wire-gated な `.sendWire`
+      である。`src/`・`tests/` に `Event.apply` をホスト入口として駆動する
+      呼び出しは無い。将来ホストを配線する際（M4）は `dispatch` 経由と
+      し、`Event.apply` を実行入口として使ってはならない。なお
+      `Event.toW` への移行（`SchedulerWaitWire.lean:62`）でも raw send
+      は残る（`applyAllW_toW`）。`toW` は等価性の橋渡しであって安全化
+      ではない。`Event.toWire` への置き換えと等価性は `rejectsW = []`
+      （全送信値が pack 可能）の条件付きである（`applyAllW_toWire`）。
+
     **重複の注記**: 証明側の述語（`checkRestore` /
     `checkRestoreBoot`、`proofs/AxiomProofs/RestoreCheck.lean`）と
     ここの `restoreCheck` は同じ連言を同じ順序で述べており、定義上の
