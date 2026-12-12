@@ -17,6 +17,7 @@ import AxiomProofs.NotifyDedup
 import AxiomProofs.NotifyFrom
 import AxiomProofs.RestoreCheck
 import AxiomProofs.RestoreLimits
+import AxiomProofs.RestorePolicy
 import AxiomProofs.RestoreReason
 import AxiomProofs.ResumeProvenance
 import AxiomProofs.SchedulerWait
