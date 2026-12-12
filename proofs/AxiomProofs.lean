@@ -14,6 +14,7 @@ import AxiomProofs.Fuel
 import AxiomProofs.FuelMono
 import AxiomProofs.GenRestart
 import AxiomProofs.GenSend
+import AxiomProofs.GuestStackColumns
 import AxiomProofs.KernelSlices
 import AxiomProofs.LoopSteps
 import AxiomProofs.LoopVMToSource

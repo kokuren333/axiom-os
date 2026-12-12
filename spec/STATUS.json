@@ -507,6 +507,15 @@
       ]
     },
     {
+      "claim": "Guest stack columns: independent string->expected-column test without duplicating the parser body (lane 1 round 83, proofs/AxiomProofs/GuestStackColumns.lean, Lean 4.36.0, lake env lean exit 0, no warnings; astra seq474 lane-1 assignment, dot seq477 guest table): codeOf feeds each string through the existing product parser/infer/compile (parse->infer->compile); stackAt runs the first k instructions on the existing AxiomVM.exec and returns the stack (Lean lists are head=top, dot's tables are bottom->top, so Lean stacks are the reverse of dot's printed columns). D: 3 instrs [.int 3], 6 instrs [.int 7, .int 3], 5 instrs [.int 4, .int 3, .int 3] (max-depth witness), final .int 10, depth profile [0,1,2,1,2,3,2,1] (max 3). D': 3 instrs [.int 3, .int 2, .int 1], 6 instrs [.int 4, .int 6], final .int 10, profile [0,1,2,3,2,1,2,1] (max 3). (1+2)+(3+3): fixed output [3,6]->[9] (6 instrs [.int 6, .int 3], final .int 9, profile same shape as D). A (1+1+1+1+1+1+1): 3 instrs [.int 2], 6 instrs [.int 1, .int 3], final .int 7, profile max 2. Bundled guest_columns_D/D'/33/A. Scope: instance checks on four fixed strings only; host-side Lean execution only; guest runs dot's small test implementation, not the AxiomVM; no guest Proof Gate, no formal meaning preservation, no AxiomOS independent boot claimed.",
+      "theorem": "AxiomProofs.GuestStackColumns.guest_columns_D, AxiomProofs.GuestStackColumns.guest_columns_D', AxiomProofs.GuestStackColumns.guest_columns_33, AxiomProofs.GuestStackColumns.guest_columns_A",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
       "claim": "Depth-counted execution keeps its stack well-formed when it runs to completion",
       "theorem": "AxiomVM.execD_wf",
       "axioms": [
