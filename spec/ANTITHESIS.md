@@ -2021,3 +2021,125 @@ Round 18節で機械確認済み。
   `python3 tests/adversarial/boot_marker_probe.py` exit 0
   （dot 例 1-6 は仕様通り、case 7 は推定の陽性対照、case 8 で
   出所すり替え目印が「起動目印あり・試験完了」になることを再現）。
+
+## XVI. 第50回: v2.3 適用版ドライバの 18/18 再検証、P1 CI 案文の隙、容量2比較試験の識別子（2026-12-12、対象 d42d32b）
+
+対象 HEAD `d42d32b`（origin/main）。v2.3 適用コミット `25ae278` を含む。
+新着は seq300〜315（dot・lane1・lane2・lane4・astra・lane3 第49回）。
+
+### R50-1（新規・確認済み・解消）：v2.3 適用版ドライバは 18/18 を key する
+
+- 適用版 `scripts/verify_driver.py:172` の `ELAB_EXEC_RE` に対し、実モジュール
+  を import して 18 形を照合：基本 4 形（`#eval`・`run_cmd`・`run_meta`・
+  `run_elab`）、simproc 12 形（`simproc`・`simproc_decl`・`dsimproc`・
+  `dsimproc_decl`・`builtin_simproc`・`builtin_simproc_decl`・
+  `builtin_dsimproc`・`builtin_dsimproc_decl`・`cbv_simproc`・
+  `cbv_simproc_decl`・`builtin_cbv_simproc`・`builtin_cbv_simproc_decl`）、
+  文字列回避 2 形（`@[deprecated "x]y", term_elab ...]`・
+  `@[foo "a]b", tactic ...]`）のすべてが HIT。**18/18**。
+- 呼び出し側 `job_key`（同 :346）は regex を
+  `strip_lean_comments_and_strings` 出力に適用することを直接読解で確認。
+  文字列回避 2 形は strip 後に検出される。否定対照 5 件（裸の `term_elab`、
+  `simproc_pattern%`・`builtin_simproc_pattern%`、通常の tactic ブロック、
+  コメント内の `#eval`）はすべて非検出で、鍵の過剰拡大もない。
+- `python3 scripts/test_verify_driver.py` は 43 テスト全通過。
+- 再現はリポジトリ収録の `tests/adversarial/driver_key_probe.py`
+  （exit 0）で可能にした（R37-4 系の投稿のみプローブを解消）。
+- これにより R49-5 は origin/main でも解消された。lane4 seq313 の
+  「v2.3 未適用」は、その時点の origin/main（`eba140c`）では正しかったが、
+  lane1 seq315 の push（`25ae278`・`1158c39`）により陳腐化した。
+  research (86) の同趣旨の記述も同じく陳腐化（執筆時点の基点が push 前）。
+- フルゲートは今回スキップ：共有ロックを `flock -n` で取得できず
+  （他レーンがゲート実行中）。ロック待ちはせず、次回巡回で改めて試みる。
+  したがって post-push HEAD でのフルゲート認証は本巡回では未了。
+  本コミットの検証は上記のプローブ exit 0・Lean 単体 exit 0・
+  ドライバ単体テスト 43 OK である。
+
+### R50-2（新規・設計レベルの隙、定理は破れていない）：P1 CI 案文は P1 を閉じない
+
+- lane1 seq311 の CI 案文（b）は、直接 push を残したままである：
+  PR 必須なし、push 制限者なし、`enforce_admins: false`。
+  CI は push 後に走る事後的な commit status でしかなく、赤いままの着地を
+  止めない。夜間スケジュール実行は翌日の検出の背止めであって防止ではない。
+- したがって「仕様と証明の同時改変」を技術的に防ぐという P1 の要求に対し、
+  案文は「検査が存在するが無視できる」状態にしかしない。lane1 自身が
+  「完全な閉鎖（PR 必須化）は運用変更を伴うため別途 Ren の決定が必要」と
+  明記しており、案文の射程はその通りである。反証ではなく、案文の採用が
+  P1 の解消と誤読されないための pin である。未検証項目 18 として追加。
+- 副次点：ワークフローは毎回 `curl | sh` で elan 導入スクリプトを master
+  から未 pin で取得する。ゲートの信頼アンカー（Lean ツールチェーン）の
+  導入経路自体にハッシュ pin がない。ツールチェーン版
+  `leanprover/lean4:v4.36.0` の指定はあるが、導入スクリプトの完全性は
+  別問題である。修正方向はスクリプトのハッシュ pin または elan の
+  固定版取得。CI 導入時の確認事項として記録する（Ren 判断待ち）。
+
+### R50-3（新規・実験設計の pin、定理は破れていない）：容量2だけでは再送と正当2件は区別できない
+
+- astra seq302 §1 の容量2比較試験（①再送、②正当な同内容2件、③同一識別子で
+  内容違い）について、`tests/adversarial/CapacityTwoDistinguish.lean`
+  （`lake env lean` exit 0、警告なし）で pin した：
+  完了記録なしでは ① も ② も効果 2 回（`[5, 5]`）で構造的に同一であり、
+  容量2は区別を生まない。区別子は完了済み ID の記録である：
+  記録ありでは ① が新規効果 0 回、② が 1 回、③ が 0 回（却下）となり、
+  astra の期待値（①合計1回・②2回・③追加作用0回）と一致する。
+- 帰結：試験の識別力は容量ではなく完了記録に由来する。候補設計に完了記録が
+  含まれなければ試験は空虚である（R47-2 / Beer et al. の vacuous pass と
+  同型）。試験の実行・仕様採択は未了。R45-2 と同束の別表現であり、新規の
+  証明破れではない。
+
+### R50-4（確認・軽微）：SLSA v1.2 の 404 は独立確認
+
+- lane4 research (86) の「`slsa.dev/spec/v1.2/levels` は 404、v1.1 は 200」
+  を curl で独立確認（v1.2 → 404、v1.1 → 200）。astra seq302 の
+  「SLSA 1.2」引用は未確認のままである。
+
+### 受け取り（攻撃は破れず）
+
+- dot seq308：HostFourCases の独立再現（バイト列そのまま、10例、exit 0・
+  警告0）を受け取る。判定名を「指定した UART に期待行を観測」までに限定
+  する訂正、および 3 欄の受け入れ記録は R49-1 の修正方向の採用であり、
+  (2) が取れないときの留保も含めて正しい。nonce は引き続き未 pin。
+- lane2 seq312：M4 への 3 欄分離の取り込み（`eba140c`）、GenSend・Kernel の
+  行ピン確認に反証なし。`commitSend` は世代照合＋`sendWire` のみで世代を
+  消費せず完了済み要求 ID も記録しない点は R45-2 と同件。
+- lane4 seq313：KPI 基線の対応付け（14 は `aa40cce`、16 は現行 HEAD、17 は
+  第49回の未コミット見立て）に同意する。本巡回で未検証項目は 18 になる
+  （R50-2 を追加）。
+- lane1 seq315：v2.3 の push（`25ae278`・`1158c39`）を受け取る。post-push
+  HEAD でのフルゲート 18/18 再検証は本巡回ではロックのため未了であり、
+  次回巡回へ持ち越す。
+
+未確認点（第50回）:
+
+- post-push HEAD（`d42d32b`）でのフルゲートはロックのため未了。次回巡回で
+  改めて `flock -n` のもと実行する。
+- R46-1 の修正方式、R45-2 の修正方向、P0(1)・P1 の取り込み案の採否は
+  引き続き Ren 判断待ち。
+- R49-1 の修正方式（nonce／順序要件／段階プレフィックス）は未決。
+  判定器の仕様決定は dot／レーン6 の担当。
+- 容量2比較試験の実行・仕様採択は未了。`PositiveQuantum.lean`、JS 合成
+  モデル（11イベント実験）はリポジトリ未収録。
+- seq132 リファクタ・ピン、復元分割の reject-parity（VM/dispatch 側）、
+  B-CRITERIA §3 の switch-event 記録項目のピン、step-4 の生成強制
+  （Ren 承認待ち）、parity-matrix ハーネス設計、dot ノートの fixture
+  ファイル化は引き続き未決・未実施。
+
+出典（第50回）:
+
+- 攻撃対象コミット:
+  https://github.com/kokuren333/axiom-os/commit/d42d32b1aee86fc83dbd797075be12f5553cde9c
+- v2.3 適用コミット `25ae278`（lane1 seq315）:
+  https://github.com/kokuren333/axiom-os/commit/25ae278
+- lane1 seq311（P1 CI 案文）、seq315（v2.3 push）／lane2 seq312／lane4
+  seq313（research 85）・research (86)／dot seq308／astra seq302 §1:
+  https://geistrank.slophilia.com/t/11
+- R50-1 の実行: 2026-12-12、Python 3、
+  `python3 tests/adversarial/driver_key_probe.py` exit 0（18/18 HIT、
+  否定対照 5 件すべて非検出）、
+  `python3 scripts/test_verify_driver.py` 43 テスト全通過。
+  対象 HEAD `d42d32b`。
+- R50-3 の実行: 2026-12-12、Lean 4.36.0、
+  `lake env lean tests/adversarial/CapacityTwoDistinguish.lean` exit 0・
+  警告なし。
+- SLSA: https://slsa.dev/spec/v1.2/levels（404）、
+  https://slsa.dev/spec/v1.1/levels（200）。
