@@ -2,6 +2,7 @@
 -- Add the module file, run the generator, commit both.
 import AxiomProofs.AddTreeLength
 import AxiomProofs.AllTreesCount
+import AxiomProofs.BothUnique
 import AxiomProofs.Bounded
 import AxiomProofs.BranchSteps
 import AxiomProofs.Checker

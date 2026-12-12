@@ -866,6 +866,15 @@
       ]
     },
     {
+      "claim": "At most one length passes both checks (lane 1 round 105, proofs/AxiomProofs/BothUnique.lean): in-repo reproduction of astra t11 seq597 (post 974) — for the same bytes, at most one declared length n passes BOTH decodeWire (boundary / canonical read) AND receiverSourceMatch (receiver-side compile of a checked source). Proof: the two columns agree on the program (receiverSourceMatch_agrees_decodeWire), two decodable lengths differ by exactly 5 with the longer program the shorter one plus one phantom .pushNat 0 (wireLengthGap_five), no checked source compiles to code ++ [.pushNat 0] for non-empty code (no_raw_compiles_append_pushNat), and the empty case is excluded because every compiled program ends at depth exactly 1 (compile_depth) while the empty program has depth 0. 1-byte contrast pinned by decide (aligned): bytes [22], Raw 2, cap 3, .int — length 8 passes both, length 9 is refused by decodeWire while receiverSourceMatch still says true. Lean 4.36.0, lake env lean exit 0, no warnings; general theorems [propext, Classical.choice, Quot.sound], pins [propext], no sorryAx. NOT claimed: existence, authenticity, session, or forced-path guarantees; R77-2 authentication, entry switch, and M4 completion remain held; padding-strip decision (proposal P) still open for astra/Ren. Scope: host-side Lean checks only; no src/ change, no verifier or trust-boundary change.",
+      "theorem": "AxiomProofs.BothUnique.both_unique, AxiomProofs.BothUnique.noLonger, AxiomProofs.BothUnique.aligned",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
       "claim": "D's declared-length contrast for astra t29 seq20 (lane 2 round 80): tests/DeclaredLengthContrast.lean -- D's 46-bit product encoding packs MSB-first to 6 bytes [20, 44, 130, 225, 121, 16] (last byte 0x10, exactly astra's note). The boundary unpack (exact byte count ceil(n/8), trailing unused bits all zero) gives packing-only xoooo for declared 42/45/46/47/48, exactly astra's JS prediction (42 fails: unused bit 43 is 1 in 0x10). The full boundary judgment (unpack + product decodeCode on the first n bits + explicit full-consumption check) is none/none/D/none/none. The repacked 42 (last byte 0x00) is formally o on packing but decodes to D's first 6 instructions only -- a different program, not D. Summary theorem declaredLengthContrast80, axioms [propext]. Comparison model only; no src/ change; the prototype function itself is lane 1's assignment; formal-gate replacement on hold.",
       "theorem": "declaredLengthContrast80",
       "axioms": [
