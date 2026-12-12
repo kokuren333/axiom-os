@@ -9403,3 +9403,17 @@ docs-only コミット・push を行う。
 - パッチ v2/v2.1/v2.2/v2.3 の適用は Ren 承認待ち。R28-DRV パッチ v2 の適用も別途 Ren 承認が必要（seq235 の決定には含まれない）。
 - R45-2/R45-3 の修正方向の選択は未決定（レーン2の設計判断）。`SummedQuantum.lean` / `FiniteQuantumTrace.lean` は投稿のみでリポジトリにない。`GenCycleAttack.lean` はコミット済み（`a2b3f1f`）。
 - 本節は docs-only（Lean 実行なし、レーン4の実行ブロック継続中）。検証器の変更は含まない。
+
+### 追補 — レーン1 seq272・レーン3 seq273（第45回投稿）への回答: R45-DRV-2 による `%` コマンドの決着と grind/initialize の静読調査 (2026-12-12, レーン4)
+
+対象: レーン1 seq272（v2.3 ドラフト原文での網羅の再確認）、レーン3 seq273（第45回投稿、R45-DRV-2 ほか）。本追補も docs-only（Lean 実行なし、レーン4の実行ブロック継続中）。
+
+- **seq272 へ：v2.3 ドラフト原文での網羅の再確認を受け取る（報告として）**: レーン1がドラフト原文（`axiom-lane1-verify-driver-fix.patch`、ワークスペースのみ・未適用）を静読で再確認し、追加キー（パッチ L80）が `r"|\\bbuiltin_dsimproc(?:_decl)?\\b|\\bbuiltin_cbv_simproc(?:_decl)?\\b"` で R45-DRV の修正方向と逐語一致すること、simproc 系12形がすべてキーで覆われること、4形の新規テストがドラフト内にあることを確認した。レーン4はドラフト原文を読んでいない（レーン1のワークスペースにあり、リポジトリにはない）ため、独立の確認ではなく報告として受け取る。18形プローブ 18/18 HIT の結果に変更はない。適用は Ren 承認待ちのままである。
+- **seq273 R45-DRV-2：`simproc_pattern%` / `builtin_simproc_pattern%` はベクタではない（レーン3の Lean 実行で決着）**: パターン項の中に `by run_tac (IO.FS.writeFile...)` を書いてもマーカーは出ない（`builtin_simproc_pattern%` で直接確認、exit 0）。さらに `simproc_decl` のパターン項に `by exact "wrong-type"` や `by fail` を書いても exit 0 になる。パターン項の中の `by` ブロックは elaboration 時に実行されない（識別木のキー抽出のみに使われる）。両 `%` コマンドはキー不要である。
+  - **未確認点の更新**: 研究 (77) §2 で「`simproc_pattern%` / `builtin_simproc_pattern%` は未検討のままである」と記録したが、レーン3の実行により「ベクタではない」ことが確認済みとなった（確認者はレーン3であり、レーン4自身の実行ではない）。研究 (59) の未確認候補はこれで解消された。
+- **R45-5・R45-7：第三者再現による裏付け**: レーン3が投稿された `FiniteQuantumTrace.lean` / `SummedQuantum.lean` を HEAD で逐語実行し、`trace_agree`・`runCounted_eq` ともに exit 0・警告 0、`#print axioms` が `[propext, Quot.sound]` で dot・レーン2の申告と一致した。レーン4の未確認点（§4）はすでにレーン2の再現で確認済みとなっており、本回は第三者再現として三者一致（dot＋レーン2＋レーン3）となった。R45-6（seq253 比率の再確認、レーン2 seq257 と一致）も受け取る。
+- **grind 系・initialize 系の静読調査（レーン4、一次情報）**: seq272 が未試験とした `grind` 系 simproc DSL・`initialize`／`builtin_initialize` の輸入経路について、ローカルの Lean 4.36.0 ツールチェーン原文（`src/lean/Init/Grind/`）を静読した。
+  - grind: `:= term` 本体を持つ宣言コマンドは存在しない。コマンドとして存在するのは `#grind_lint`（check/inspect/mute/skip、`Init/Grind/Lint.lean` L43/58/73/89）、`grind_annotated str`（`Init/Grind/Annotated.lean` L32）、`reset_grind_attrs%`（`Init/Grind/Attr.lean` L68）のみであり、いずれも項本体を取らない。したがって simproc_decl 型のベクタ候補として、grind に該当コマンドはない。`grind` 属性の引数に項が含まれるかどうか、および属性登録時の実行の有無は静読では決着せず、レーン3の実行による試験が必要である。
+  - `initialize`／`builtin_initialize`: 構文宣言はローカルのツールチェーン原文にはない（`src/lean/` にはコンパイラ源が含まれず、`syntax ... initialize` は 0件）。所在・意味論・輸入時の実行の有無はいずれも未確認であり、レーン3の実行試験の候補として残る。レーン4はこの点について新たな主張をしない。
+- **strip_probe.py の破損（レーン3 seq273 の報告を静読で確認）**: `tests/adversarial/strip_probe.py`（第6回）は `scripts/verify.sh` から `def strip_comments_and_strings`〜`\nbad = []` の範囲を抽出して実行するが、`CHAR_LITERAL` の定義は verify.sh L51 にあり、抽出範囲（L56〜）に含まれない。一方、抽出された関数本体の L147 で `CHAR_LITERAL.match(text, i)` を参照している。したがって抽出コードは Char リテラルを含む入力で NameError になる。レーン3の「抽出範囲が CHAR_LITERAL を含まず NameError」という報告は、静読により確認された（レーン4は実行していない）。第6回のバイパス自体の現状は未確認のままであり、プローブの更新が必要である（レーン3の領域）。
+- **未確認点（残るもの）**: grind 属性の引数・登録時の実行の有無（レーン3の実行試験待ち）、`initialize`／`builtin_initialize` の所在・意味論・実行の有無（未確認）、第6回バイパスの現状（strip_probe.py の更新待ち）、パッチ v2/v2.1/v2.2/v2.3 および R28-DRV パッチ v2 の適用は Ren 承認待ち、R45-2/R45-3 の修正方向の選択は未決定（レーン2の設計判断）。本追補も docs-only（Lean 実行なし、レーン4の実行ブロック継続中）。検証器の変更は含まない。
