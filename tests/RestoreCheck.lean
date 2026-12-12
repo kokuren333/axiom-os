@@ -1,0 +1,44 @@
+import AxiomProofs.RestoreCheck
+
+/-! Lane 5 tests: history uniqueness (ANTITHESIS U-3) and the proposed full
+    restore check (thread 11 seq 93).  `checkBoot` and `admitBoot` unchanged. -/
+
+open AxiomVM AxiomVM.Kernel
+
+def rcProc (pid : Nat) (code : List Instr) : Process :=
+  { pid, code, env := [], stack := [], caps := [], maxStack := 4 }
+
+-- the U-3 state: pid 1 twice in finished and once in trapped
+def rcDup : KernelState :=
+  { ready := [rcProc 2 [.pushInt 1]], finished := [(1, []), (1, [.nat 9])],
+    trapped := [(1, .stackOverflow)], boxes := [] }
+example : PidsFresh rcDup := by unfold PidsFresh rcDup rcProc; decide
+example : ¬ HistoryFresh rcDup := by
+  intro h; have := h.2; simp [rcDup] at this
+-- checkBoot accepts it, the proposed full check does not
+example : checkBoot rcDup = true := by decide
+example : checkRestore rcDup = false := by decide
+
+-- a clean state with history: accepted by both, and the byte bound follows
+def rcGood : KernelState :=
+  { ready := [rcProc 2 [.pushInt 1], rcProc 3 [.pushInt 2]], finished := [(9, [.int 0])],
+    trapped := [(8, .stackUnderflow)], boxes := [(0, [.nat 5, .int (-3)])],
+    capacity := 4, maxChannels := 2 }
+example : checkBoot rcGood = true := by decide
+example : checkRestore rcGood = true := by decide
+example : totalWireBytes rcGood.boxes ≤ 9 * rcGood.maxChannels * rcGood.capacity :=
+  checkRestore_bytes_le (by decide)
+example : HistoryFresh rcGood := (checkRestore_sound (st := rcGood) (by decide)).2.1
+
+-- running keeps history unique: pid 2 and 3 finish, 9 and 8 stay once each
+example : HistoryFresh (runQuanta [1, 1, 1] rcGood) :=
+  historyFresh_runQuanta _ (checkRestore_sound (st := rcGood) (by decide)).2.1
+example : ((runQuanta [1, 1, 1] rcGood).finished.map Prod.fst) = [3, 2, 9] := rfl
+
+-- the two candidates from seq 93: checkBoot accepts, checkRestore refuses
+example : checkBoot restoreCandidateA = true ∧ checkRestore restoreCandidateA = false :=
+  ⟨checkBoot_restoreCandidateA, checkRestore_restoreCandidateA⟩
+example : checkBoot restoreCandidateB = true ∧ checkRestore restoreCandidateB = false :=
+  ⟨checkBoot_restoreCandidateB, checkRestore_restoreCandidateB⟩
+example : ¬ WireFormed restoreCandidateA := not_wireFormed_restoreCandidateA
+example : WireFormed restoreCandidateB := wireFormed_restoreCandidateB

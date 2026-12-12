@@ -302,7 +302,21 @@ Kernel（レーン2）の `execPartial` は選択式VMの1量子実行で、中�
 - `runBudgetCounted_eq`: すべての量子・tick 数・予算・状態で `runBudgetCounted = runBudget`（最終状態と消費数の両方）。よって `runBudget` について証明済みの結論（予算上限、`runTicks` との一致、整形性・権能上限の保存、本節の量子列への帰着）はそのまま成り立つ。`runBudgetCounted_spent_le_budget` は書き換えの例。
 - 定義・検査器・信頼境界は変えていない。仕様上の入口は `runBudget` のまま。どちらを実行系で使うかは未決。
 
-時間の差は証明の対象外。参考の実測（`lake env lean --run` のインタプリタ実行、1プロセス・400,001命令・1 tick、3回）では `runBudget` 499〜839 ms、`runBudgetCounted` 239〜266 ms。コンパイル済み実行ファイルでは未測定。
+時間の差は証明の対象外。参考の実測（`lake env lean --run` のインタプリタ実行、1プロセス・400,001命令・1 tick、3回）では `runBudget` 499〜839 ms、`runBudgetCounted` 239〜266 ms。
+コンパイル済み実行ファイルでの参考実測（`ANTITHESIS.md` U-4 への回答、証明の対象外）: 本リポジトリ 436b2fa を `git archive` した木を path 依存にした別パッケージの `lean_exe`、Lean 4.36.0 既定のコンパイル設定、4コア・load 0.6 の同一マシン。各組で旧→新と新→旧の両方の順序で計測し、初回を除いた範囲:
+- 1プロセス・400,001命令・1 tick: `runBudget` 31〜45 ms、`runBudgetCounted` 15〜20 ms。
+- 1プロセス・400,001命令・量子1（400,001 tick）: 48〜63 ms と 31〜39 ms。
+- 100プロセス×2,001命令・量子7: 22〜29 ms と 16〜20 ms。
+trap で終わる実行、量子0、IPC を挟む実行は測っていない。`runBudget` の定義を1回評価に置き換えるかは Kernel.lean の担当（レーン2）と Ren の判断で、ここでは提案に留める（等しさは `runBudgetCounted_eq` で証明済みなので、置き換えても既存定理はそのまま残る）。
+
+
+### 履歴の一意性と復元検査の案（`proofs/AxiomProofs/RestoreCheck.lean`、反証U-3とスレッド11の93番）
+Kernel の定義、`checkBoot` / `admitBoot`、検証器は変えていない。
+
+- `HistoryFresh st` は `PidsFresh st` に「finished と trapped の記録を通して各 pid が高々1回」を足したもの。記録を書くのは `tick` だけで、書くのは先頭プロセスの pid、それは `PidsFresh` が記録から外しているので、`tick`・`runQuanta`・`runBudget`・`spawn`・`sendMsg`・`sendWire`・`recvMsg`・`revokeCap`・`grantCap` のすべてが保つ（`historyFresh_tick` ほか）。U-3 の状態（pid 1 が記録に3回）は `PidsFresh` を満たし `HistoryFresh` を満たさない（テスト）。
+- `pidsFresh_of_bootWellFormed`: 起動不変条件 `BootWellFormed`（5ab184d）から `PidsFresh` が出る。よって `admitBoot` を通った状態からは `schedule_independent_fresh` がそのまま使える。履歴の一意性は `checkBoot` が見ないので、`HistoryFresh` は出ない。
+- `restoreCandidateA`（1チャネルに `.nat (2^64)`）と `restoreCandidateB`（全値が符号化可能だが `maxChannels = 1` に2チャネル）は `checkBoot` を通るが、前者は `WireFormed` でなく、後者はチャネル数の上限を超え、送信フレームの合計が18バイトで `9 * maxChannels * capacity = 9` を超える。`checkBoot_not_bytes_bound`: `checkBoot` だけからバイト上限を導く定理は成り立たない。
+- 案 `checkRestore`: `checkBoot` に、履歴の一意性、全キュー値の `packValue` 成功、`boxes.length ≤ maxChannels` を足した有限走査。`checkRestore_sound` で `BootWellFormed ∧ HistoryFresh ∧ WireFormed ∧ boxes.length ≤ maxChannels`、`checkRestore_bytes_le` でバイト上限が出る。上の2候補と U-3 の状態は拒否する。**どこにも配線していない**。復元時に全件検査するか、証拠付きの状態だけを受けるかは Ren の判断（93番）。
 
 ### スケジューラの有界待ち（位置の単調性、`proofs/AxiomProofs/SchedulerWait.lean`）
 

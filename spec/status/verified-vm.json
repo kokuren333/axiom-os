@@ -296,7 +296,7 @@
  },
  {
   "_order": 53,
-  "claim": "one execPartial per budgeted tick (src/AxiomVM/TickCounted.lean, lane 5; thread 11 seq 66; no Kernel definition changed): tickCounted takes the next state and the executed-instruction count from a single execPartial result, and equals (tick q st, tickUsed q st) (tickCounted_eq). runBudgetCounted, the budget loop built on it, equals runBudget in final state and spent count for every quantum, tick count, budget and state (runBudgetCounted_eq), so every proved runBudget result transfers by rewriting (runBudgetCounted_spent_le_budget as an example). runBudget stays the specified entry point. Not covered: running time (one interpreter measurement only, in spec/VM.md; compiled executables unmeasured)",
+  "claim": "one execPartial per budgeted tick (src/AxiomVM/TickCounted.lean, lane 5; thread 11 seq 66; no Kernel definition changed): tickCounted takes the next state and the executed-instruction count from a single execPartial result, and equals (tick q st, tickUsed q st) (tickCounted_eq). runBudgetCounted, the budget loop built on it, equals runBudget in final state and spent count for every quantum, tick count, budget and state (runBudgetCounted_eq), so every proved runBudget result transfers by rewriting (runBudgetCounted_spent_le_budget as an example). runBudget stays the specified entry point. Not covered: running time (interpreter and compiled-executable measurements in spec/VM.md are reference only; trap endings, quantum 0 and IPC interleavings unmeasured; whether runBudget itself switches to one evaluation is a lane 2 / Ren decision)",
   "theorem": "AxiomVM.Kernel.tickCounted / tickCounted_eq / runBudgetCounted / runBudgetCounted_eq / runBudgetCounted_spent_le_budget",
   "axioms": [
    "propext",
@@ -319,6 +319,15 @@
   "evidence": "proofs/AxiomProofs/TickSlices.lean runBudget_append / runBudgetCounted_append",
   "axioms": [
    "propext"
+  ]
+ },
+ {
+  "claim": "history uniqueness and a proposed full restore check (proofs/AxiomProofs/RestoreCheck.lean, lane 5; ANTITHESIS U-3 and thread 11 seq 93; no Kernel definition, checkBoot, admitBoot or verifier changed): HistoryFresh adds to PidsFresh that each pid appears at most once across finished and trapped; it is preserved by tick, runQuanta, runBudget, spawn, sendMsg, sendWire, recvMsg, revokeCap and grantCap. BootWellFormed implies PidsFresh (pidsFresh_of_bootWellFormed). Two states accepted by checkBoot break the premises of WellFormed.totalWireBytes_le: one queued .nat (2^64) (not WireFormed) and two channel entries with maxChannels = 1 (18 wire bytes against a bound of 9); hence no theorem derives the byte bound from checkBoot alone (checkBoot_not_bytes_bound). Proposal, not wired: checkRestore = checkBoot plus history uniqueness, every queued value packable and boxes.length <= maxChannels; checkRestore_sound gives BootWellFormed, HistoryFresh, WireFormed and the entry bound, checkRestore_bytes_le the byte bound, and it rejects both candidates and the U-3 duplicate-history state. Which restore contract to adopt is Ren's decision",
+  "theorem": "AxiomVM.Kernel.HistoryFresh / historyFresh_of_empty / historyFresh_tick / historyFresh_runQuanta / historyFresh_runBudget / historyFresh_spawn / historyFresh_sendMsg / historyFresh_sendWire / historyFresh_recvMsg / historyFresh_revokeCap / historyFresh_grantCap / pidsFresh_of_bootWellFormed / restoreCandidateA / restoreCandidateB / checkBoot_not_bytes_bound / checkRestore / checkRestore_sound / checkRestore_bytes_le",
+  "axioms": [
+   "propext",
+   "Quot.sound (most theorems)",
+   "Classical.choice (historyFresh_spawn through spawn_requires; checkRestore and the theorems about checkBoot / checkRestore results, through checkBoot's decision procedure)"
   ]
  }
 ]

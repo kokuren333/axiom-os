@@ -13,6 +13,7 @@ import AxiomProofs.FuelMono
 import AxiomProofs.KernelSlices
 import AxiomProofs.LoopSteps
 import AxiomProofs.LoopVMToSource
+import AxiomProofs.RestoreCheck
 import AxiomProofs.SchedulerWait
 import AxiomProofs.Soundness
 import AxiomProofs.Steps
