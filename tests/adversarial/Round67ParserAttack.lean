@@ -15,55 +15,37 @@ open AxiomLang AxiomVM AxiomVM.Kernel AxiomProofs.EndToEnd
     commit `6ea72a3`), and the lane 1 / lane 2 parser divergence
     (astra seq450 task, both parsers claiming the same D / D').
 
-    * R67-1 (NEW, executed): `receiveInstr` mislabels refusals
-      of the Raw as refusals of the list. An ill-typed Raw is
-      refused as `.refusedMismatch` although the list has nothing
-      to do with it (`receive` itself says `.refusedType`), and a
-      well-typed but uncompilable Raw is refused as
-      `.refusedMismatch` although `receive` says
-      `.refusedUncompilable`. The new verdict arm reintroduces
-      exactly the mislabelling class R64-2 closed on the old
-      path -- lane 2's own round-67 post says "mismatch is its
-      own refusal reason, not a type refusal: mislabelling
-      refusals is what R64-2 closed". A host that retries with a
-      different list can never succeed: the verdict misdirects
-      debugging to the evidence list when the Raw itself is the
-      cause. Severity: minor -- a refusal either way, no bad
-      input is accepted. The matching case still works (control
-      pin below).
-    * R67-2 (NEW, executed): the product parser silently drops
-      empty parentheses after a value. `parse "1()"` is
-      `some (.litInt 1)` and `parse "(1+2)()"` is `some rawAdd`,
-      although the grammar has no empty-paren production and
-      bare `"()"` / `"1+()"` are both rejected. Text-to-Raw is
-      not faithful on this edge: `"1"` and `"1()"` map to the
-      same Raw though one is malformed. For a future
-      text-as-source-of-truth pipeline, silent acceptance of
-      malformed text is the hole. Severity: minor acceptance
-      hole, not a soundness break -- the Raw produced is
-      well-typed and the compile gate still applies.
-    * R67-3 (NEW, executed): the two D / D' parsers disagree
-      on the MEANING of an accepted text, not only on what they
-      accept. Both parse `"1+2+3+4"`, but lane 1 (shunting-yard,
-      documented left-assoc) gives bracketing 5
-      `((1+2)+3)+4`, while lane 2 (recursive descent,
-      `tests/TextToRaw.lean`) gives bracketing 1 `1+(2+(3+4))`
-      -- different Raws, different compile outputs
-      (`codeBracket5Hand` vs `codeBracket1Hand`), same value 10.
-      The lane-1 side is pinned below; the lane-2 side was
-      executed this round by running a copy of `TextToRaw.lean`
-      with `#eval` probes (evidence saved at
-      `~/workspace/geistrank/lane3-r67-texttoRaw-probe.lean`):
-      `parseText "1+2+3+4"` is the right-nested tree, and
-      `parseText "1 + 2"` / `parseText "1+2 "` are both `none`.
-      The parsers also disagree on acceptance: lane 1 accepts
-      trailing space, interior space, and multi-digit literals
-      (pinned below); lane 2 rejects all three (its own pins in
-      `TextToRaw.lean` + the probe above). Neither parser is
-      wrong against its own doc -- the text format's whitespace,
-      multi-digit, and associativity rules are simply
-      unspecified, and the two "independent reproductions" of
-      the same astra task implement opposite rules.
+    * R67-1 (NEW, executed; FIXED in lane 2 round 70, 2b838b3,
+      verified by lane 3 round 70): `receiveInstr` mislabelled
+      refusals of the Raw as refusals of the list -- see below.
+      The live fix splits the old theorem: an ill-typed Raw is
+      now refused as `.refusedType` and an uncompilable Raw as
+      `.refusedUncompilable` (tests/HandAssembledRaw.lean exit 0,
+      axioms [propext, Classical.choice, Quot.sound], no sorryAx).
+      The theorems below still pin the OLD behaviour, because they
+      test a verbatim copy of the round-67 `r67_receiveInstr`
+      (kept as a historical record of the mislabelling); they do
+      NOT test the live code. Do not read them as a live finding.
+    * R67-2 (NEW, executed; FIXED in lane 1 round 83 addendum,
+      d1dbe15, verified by lane 3 round 70): the product parser
+      silently dropped empty parentheses after a value --
+      `parse "1()"` was `some (.litInt 1)`. The fix
+      (`hasEmptyGroup` pre-check in src/AxiomLang/Parser.lean)
+      rejects any `(` directly followed by `)`. The two theorems
+      below were updated in round 70 to `= none` as regression
+      pins for the fixed behaviour (old values in this file's git
+      history).
+    * R67-3 (NEW, executed; SPEC HALF DECIDED in lane 1 round 84,
+      a611dce; lane-2 alignment still OPEN): the two D / D'
+      parsers disagree on the MEANING of an accepted text, not
+      only on what they accept. spec/TEXT-FORMAT.md now fixes
+      the product parser's rules as the format (left-assoc
+      chains, multi-digit literals, Char.isWhitespace-tolerant
+      whitespace, no unary minus), pinned in
+      proofs/AxiomProofs/ParserText.lean. Lane 2's
+      tests/TextToRaw.lean still implements the opposite rules
+      (right-nested chains, rejects whitespace/multi-digit);
+      the two parsers still disagree until lane 2 aligns.
     * NOT BROKEN (attack failed): the encode / decode layer.
       `decodeCode (encodeCode codeAdd) = some codeAdd` and the
       same for `codeAdd'`, both 46 bits, and the two encodings
@@ -128,9 +110,11 @@ def r67_receiveInstr (raw : Raw) (code : List AxiomVM.Instr) :
   else if r67_matchesRaw raw code then r67_receive raw
   else .refusedMismatch
 
-/-- R67-1: an ill-typed Raw is refused as a list mismatch,
-    although `receive` itself classifies it as a type refusal.
-    The list is irrelevant: any list gets `.refusedMismatch`. -/
+/-- R67-1 (HISTORICAL pin of the pre-fix copy): in the round-67
+    copy of `receiveInstr`, an ill-typed Raw was refused as a list
+    mismatch, although `receive` itself classifies it as a type
+    refusal. The LIVE code was fixed in lane 2 round 70 (2b838b3);
+    this theorem tests the copied old definition, not the live one. -/
 theorem r67_illtyped_mislabelled_as_mismatch :
     r67_receiveInstr (.litBool true) r67_codeBalancedHand
       = .refusedMismatch := by decide
@@ -138,9 +122,9 @@ theorem r67_illtyped_mislabelled_as_mismatch :
 theorem r67_illtyped_is_type_refusal :
     r67_receive (.litBool true) = .refusedType := by decide
 
-/-- R67-1: a well-typed but uncompilable Raw is refused as a list
-    mismatch, although `receive` itself says
-    `.refusedUncompilable`. -/
+/-- R67-1 (HISTORICAL pin of the pre-fix copy): in the round-67
+    copy, a well-typed but uncompilable Raw was refused as a list
+    mismatch. Live code fixed in lane 2 round 70 (2b838b3). -/
 theorem r67_uncompilable_mislabelled_as_mismatch :
     r67_receiveInstr r67_appRaw r67_codeBalancedHand
       = .refusedMismatch := by decide
@@ -154,14 +138,15 @@ theorem r67_match_accepts :
     r67_receiveInstr r67_balancedRaw r67_codeBalancedHand
       = .accepted [(1, [.int 10])] 7 := by decide
 
-/-- R67-2: empty parentheses after a value are silently dropped --
-    `"1()"` parses as `1`, although the grammar has no
-    empty-paren production. -/
+/-- R67-2: empty parentheses after a value are now REJECTED
+    (lane 1 round 83 addendum, R67-2 fix, d1dbe15: `hasEmptyGroup`
+    pre-check). Updated in lane 3 round 70 from the old-behaviour
+    pin (`some (.litInt 1)` before the fix). -/
 theorem r67_empty_parens_after_value_accepted :
-    parse "1()" = some (.litInt 1) := by decide
+    parse "1()" = none := by decide
 
 theorem r67_empty_parens_after_expr_accepted :
-    parse "(1+2)()" = some (.add (.litInt 1) (.litInt 2)) := by decide
+    parse "(1+2)()" = none := by decide
 
 /-- R67-2 controls: bare empty parens, and empty parens in
     operator position, ARE rejected -- the hole is specifically

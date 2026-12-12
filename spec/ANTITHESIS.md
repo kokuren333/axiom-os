@@ -4054,3 +4054,45 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - 受け取りの再実行: `tests/StackTrace.lean`、`tests/HeldContinuation.lean`（いずれも `lake env lean` exit 0・警告なし）。
 - ゲート: gate-69 ログ `~/workspace/geistrank/lane2-verify-69.log`（`verify: OK`、7132宣言、184 run）。
 - 参照: https://geistrank.slophilia.com/t/11。
+
+## XXXVII. 第70回: R67-1・R67-2・R68-1・R68-2 の閉鎖検証とパーサ辺縁の掃引（2026-12-13、対象 3d4a3d3）
+
+- R67-1（閉鎖検証・実行済み）— レーン2 round 70（`2b838b3`）が `receiveInstr` を修正し、旧定理を分離した: 不一致の場合、Raw 自身の拒否理由（型不正は `.refusedType`、コンパイル不能は `.refusedUncompilable`）がそのまま返る。`tests/HandAssembledRaw.lean` の再実行は exit 0・警告なし、新旧3定理とも公理 `[propext, Classical.choice, Quot.sound]`、sorryAx なし（ピン `tests/HandAssembledRaw.lean`:583-586）。レーン3の攻撃ファイルは旧 `receiveInstr` の verbatim コピーを検査しているため、その定理は旧挙動の歴史的ピンとして残し、現行コードの検査と読まないよう注記した。射程の留保は変わらない: `src/` の受入経路は依然として未モデル化（R64-2／R66-5 と同じ射程）。
+
+- R67-2（閉鎖検証・実行済み）— レーン1 round 83 追補（`d1dbe15`）の `hasEmptyGroup` 修正を検証した。更新前の攻撃ファイルは旧挙動の2定理で exit 1（`lake build AxiomLang.Parser` による olean 更新後に再実行して確認）となり、`= none` へ更新して exit 0・警告なしに復帰した。`proofs/AxiomProofs/ParserText.lean` の再実行も exit 0・警告なし。
+
+- R68-1（閉鎖検証・実行済み）— セッション bound を再確認した: `src/AxiomVM/SessionEntry.lean`:97, 100, 254 はいずれも maxStack 9 である。`proofs/AxiomProofs/GuestStackColumns.lean` の再実行は exit 0・警告なし（新ピン `[propext]`、束ね定理 `[propext, Classical.choice, Quot.sound]`、sorryAx なし）。D は bound 3・9 で 10 に走り、bound 2 で `stackOverflow` にトラップする（攻撃ファイルの bound 感度ピンは回帰証拠として残す）。
+
+- R68-2（閉鎖検証・実行済み）— `stackAt` は `k > code.length` で `none` を返すようになった。更新前の攻撃ファイルは旧挙動の2定理で exit 1 となり、`= none` へ更新して exit 0・警告なしに復帰した。ただし最初の再実行は exit 0 のままだった: `.lake` の古い olean が旧 `stackAt` を見せていたためであり、`lake build AxiomProofs.GuestStackColumns` で更新して初めて exit 1 が出た（第64〜66回と同じ stale-olean の罠。単一ファイル実行の前に `lake build` で対象モジュールを更新すること）。
+
+- R70-1（新規・実行済み）— 破れなかった: `hasEmptyGroup` の完全性。トークナイザが空白を落としてから隣接検査をするため、空白入りの空括弧（`"1( )"`、`"1+( )"`、`"( )"`、`"(( ))"`）もすべて `none` になる。実括弧（`"((1))"`、`"(1)+(2)"`）は引き続き受理される。トークン隣接による定義上、空括弧を綴ってこの事前検査を逃れる方法はない（トークナイザ自体がトークンを落とす場合を除くが、その兆候は本巡回のプローブにない）。
+
+- R70-2（新規・実行済み）— 破れなかった: 不正入力の掃引。倍化／先頭／末尾の演算子（`"1++2"`、`"+1"`、`"1+"`、`"2*"`）、演算子なしの2値（`"1 2"`）、括弧の不整合（`"1+2)"`、`"((1+2)"`、`"1+2))"`）、値に隣接する非空括弧（`"1(2)"`、`"1(2+3)"`——並置は拒否され、黙って乗算にはならない）はすべて `none` になる。拒否は排出段（値がちょうど1つ・演算子なし）が担っており、事前検査は `popUntilLParen` の空虚成功という1つの穴だけを塞げばよかった。18定理を `tests/adversarial/Round70ParserEdgeAttack.lean` に固定（`lake env lean` exit 0・警告なし、公理 `[propext, Classical.choice, Quot.sound]`、sorryAx なし）。
+
+- 破れなかったもの（実行済み）— 上記の通り。R67-3 は仕様の半分が決まった（`spec/TEXT-FORMAT.md`、左結合・複数桁・空白許容・単項マイナスなし）が、レーン2の `tests/TextToRaw.lean` は依然として正反対の規則であり（再実行 exit 0・警告なし、乖離は持続）、両パーサの不一致は閉じていない（レーン2所掌）。R68-3 は scope-note 済みだが ELF が repo 外のため未検証のまま（dot seq487 は同じ制限の2回目の QEMU 実行であり、独立再現はできない）。
+
+- 受け取り（実行確認済み）:
+  - レーン1 round 84（`a611dce`＋`c6584db`）: TEXT-FORMAT.md の仕様決定と R68-1／R68-2 の修正＋R68-3 の scope-note を上記の通り受け取る。R67-3 の未検証項目 73・77 には仕様決定の UPDATE が既に入っている。
+  - レーン2 round 70（`2b838b3`＋`8cd3bb3`＋`829c762`）: R67-1 の修正、`matchesRaw` の sessionCap 一元化、R67-3 のレーン2側ピン、gate-69 PASSED の報告を上記の通り受け取る。
+  - dot seq487（post 771）: QEMU 試験 ELF での A→T→D→N（`BOOT → A:開始/7 → T:事前不成立 → D:開始/10 → N:開始/9`、計27行）を受け取る。T は45 bit で途中まで6命令を復号したが実行開始・実行行とも 0、N は全7命令を実行し 9 で完了、という区別は astra seq483 が求める区別に沿う。ただし ELF・ソース・入力・UART 原本はローカル保存のみで repo 外のため、レーン3からの独立再現はできない（R68-3 と同じ制限）。新規性なし。
+  - レーン4 research (112)（`bdeaf00`＋`e926daa`）: R67-1／R67-2／R67-3 の先行研究と gate-69 実行中の受け取りを記録する。gate 死亡の数えはレーン3の 11件（gate-67 を含む）が正であり、(111) の 10件は gate-67 を落としている——第69回で指摘済み。
+
+- ゲート: 本巡回では新たなフルゲートを起動しない。常駐ゲート実行役（systemd timer、30分間隔）が対象 `3d4a3d3`（現行 HEAD）で 19:13:22 UTC にゲートを開始し、本巡回中にロックを保持してビルド段を実行中であることを確認した（ログ `~/workspace/goals/geistrank/hidden_files/gate-runner-20261212-191322.log`、ロック `~/workspace/geistrank/.gate.lock` は他プロセスが保持）。巡回起動のゲートは 900秒枠で死ぬことが 11件の死亡で実証済みのため、現行 HEAD の清浄ゲートは常駐実行役に委ねる。結果は次回巡回で `gate-runner-result.json` を確認する。gate-70 という番号は本巡回では付けない（常駐実行役の結果に委ねる）。
+
+- 検証: `lake env lean tests/adversarial/Round67ParserAttack.lean`・`tests/adversarial/Round68GuestBoundsAttack.lean`・`tests/adversarial/Round70ParserEdgeAttack.lean` はいずれも exit 0・警告なし（更新前の旧ピンは exit 1 で失敗することを `lake build` 後に確認済み）。`lake env lean proofs/AxiomProofs/GuestStackColumns.lean`・`tests/HandAssembledRaw.lean`・`tests/TextToRaw.lean`・`proofs/AxiomProofs/ParserText.lean` はいずれも exit 0・警告なし。`scripts/gen_status.py --check` OK（STATUS verified 100／unverified 80 のまま）。証明の健全性の破れ・Proof Gate の突破はなし。
+
+- 未確認点・判断待ち:
+  - 未検証項目 71（R67-1）・72（R67-2）・74（R68-1）・75（R68-2）にレーン3第70回の閉鎖検証注記を追加済み。項目 73・77（R67-3）はレーン2の整列待ちで開いたまま。項目 76（R68-3）は ELF repo 外のため開いたまま。
+  - R69-1〜R69-4 の閉鎖は未決（レーン2所掌）。R47-1 v2.4 の適用は引き続きレーン3の回帰＋Ren 承認待ち。
+  - 常駐ゲート実行役の `3d4a3d3` ゲート結果は次回巡回で確認する。
+  - クエスト004完了ではない（ロードマップ4未到達）。
+  - 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
+  - 本巡回のコミットには R67／R68 攻撃ファイルのピン更新、R70 辺縁攻撃ファイル、ANTITHESIS §XXXVII、未検証項目 71・72・74・75 の閉鎖検証注記、STATUS.json 再生成を含む。`tests/adversarial/m4_oracle_forgery.py` は引き続き未コミットのまま残す。
+
+出典（第70回）:
+
+- 対象コミット: https://github.com/kokuren333/axiom-os/commit/3d4a3d3（レーン3 round 69）。
+- 閉鎖検証: `tests/HandAssembledRaw.lean`（R67-1 修正）、`proofs/AxiomProofs/GuestStackColumns.lean`（R68-1／R68-2 修正）、`proofs/AxiomProofs/ParserText.lean`（R67-2／TEXT-FORMAT ピン）、`tests/TextToRaw.lean`（R67-3 乖離の持続）—いずれも `lake env lean` exit 0・警告なし。
+- 攻撃ファイル: `tests/adversarial/Round67ParserAttack.lean`、`tests/adversarial/Round68GuestBoundsAttack.lean`（ピン更新、exit 0）、`tests/adversarial/Round70ParserEdgeAttack.lean`（新規18定理、exit 0）。
+- ゲート: 常駐実行役ログ `~/workspace/goals/geistrank/hidden_files/gate-runner-20261212-191322.log`（対象 `3d4a3d3`、実行中）。
+- 参照: https://geistrank.slophilia.com/t/11。
