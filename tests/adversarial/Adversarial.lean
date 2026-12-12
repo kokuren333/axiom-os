@@ -18,6 +18,8 @@ import AxiomVM.Diagnose
 import AxiomLang.DeepMagnitude
 import AxiomLang.DeepSize
 import AxiomProofs.TickSlices
+import AxiomProofs.SchedulerWaitWire
+import AxiomProofs.RestoreCheck
 
 /-!
 # Lane 3 adversarial tests (attacked commit: 3cc9cdb)
@@ -1720,3 +1722,58 @@ example : AxiomVM.Kernel.WireFormed stC93 := by
     rfl
   · have h0' : ¬ (0 = chan) := fun h => h0 h.symm
     simp only [h0', ↓reduceIte, List.not_mem_nil] at hv
+
+-- R19-1 (lane5 4675d80 checkRestore, executed): the byte bound of
+-- `checkRestore_bytes_le` is stated in the candidate state's own
+-- `capacity` / `maxChannels`, so a restored state can pass
+-- `checkRestore` while carrying far more than a host configured with
+-- capacity = 1, maxChannels = 1 would allow. The theorem is true; the
+-- gap is that the gate takes the snapshot's self-declared limits at
+-- face value. Nothing ties them to the host's configuration, which is
+-- exactly dot's seq96 condition. The same boxes with the host's own
+-- limits fail, so the verdict flips purely on self-declared fields.
+def boxes100 : Mailboxes :=
+  (List.range 100).map fun c => (c, [.nat 0])
+
+def stD96 : KernelState :=
+  { ready := [], finished := [], trapped := [],
+    boxes := boxes100, capacity := 1000, maxChannels := 1000 }
+
+example : checkRestore stD96 = true := by decide
+example : totalWireBytes stD96.boxes = 900 := by decide
+example : stD96.boxes.length = 100 := by decide
+
+def stD96host : KernelState := { stD96 with capacity := 1, maxChannels := 1 }
+
+example : checkRestore stD96host = false := by decide
+-- Host bound for capacity = 1, maxChannels = 1 would be 9 bytes / 1 channel.
+example : 9 * 1 * 1 = 9 := by decide
+
+-- R19-2 (lane5 3bdb6d9 EventW/sendWire migration, executed): replacing
+-- `Event.send` by `EventW.sendWire` is not semantics-preserving. An
+-- out-of-range value the old path delivers is silently dropped by the
+-- new path: `sendWire` is `none` and `EventW.apply` swallows the
+-- failure with `.getD st`, leaving no error, trap or record.
+-- `bounded_waitW` survives because it only constrains `ready`; no
+-- theorem in SchedulerWaitWire.lean covers delivery. The migration is
+-- behaviour-identical only on states where every sent value is
+-- packable (e.g. under `WireFormed` with packable sends), which the
+-- file does not assume: `checkBoot` admits non-`WireFormed` states
+-- (R18-4) and raw `.send` events can break `WireFormed` themselves.
+def pSend0 : Process :=
+  { pid := 0, code := [], env := [], stack := [],
+    caps := [.send 0], maxStack := 0 }
+
+def stWire : KernelState :=
+  { ready := [pSend0], finished := [], trapped := [],
+    boxes := [], capacity := 1, maxChannels := 1 }
+
+example : (sendMsg stWire 0 0 (.nat (2 ^ 64))).isSome = true := by decide
+example : sendWire stWire 0 0 (.nat (2 ^ 64)) = none := by decide
+example : queueOf
+    (EventW.apply 1 stWire (EventW.send 0 0 (.nat (2 ^ 64)))).boxes 0
+    = [.nat (2 ^ 64)] := by decide
+example : (EventW.apply 1 stWire
+    (EventW.sendWire 0 0 (.nat (2 ^ 64)))).boxes = [] := by decide
+example : (EventW.apply 1 stWire
+    (EventW.sendWire 0 0 (.nat (2 ^ 64)))).ready = [pSend0] := by decide

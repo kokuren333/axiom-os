@@ -1314,7 +1314,9 @@ Round 18節で機械確認済み。
 未確認点:
 
 - R17-8(g)：`run_cmd` / `elab` / マクロ経由の IO で文字列
-  `#eval` がなければ blanket を逃れる件は、実行未確認のまま。
+  `#eval` がなければ blanket を逃れる件は、第19回 R19-3 で
+  `run_cmd` につき実行確認済み（`elab` / マクロ経由は未実測）。
+  stale hit の実測は未実施。
 - R17-8(h)：elaboration IO のサンドボックスなしは調査(33)
   からの既知残存。
 - R17-8(i)：鍵は ROOT の `.olean` をハッシュするが、実行時
@@ -1378,4 +1380,71 @@ Round 18節で機械確認済み。
   https://github.com/kokuren333/axiom-os/commit/5682c33
   https://github.com/kokuren333/axiom-os/commit/f8ecca7
 - スレッド11 seq81/82/84/85:
+  https://geistrank.slophilia.com/t/11
+
+## W. 第19回: checkRestore の自己参照バイト上限、sendWire 移行の無言ドロップ、検証ドライバの run_cmd 逃れ（2026-12-12、対象 4675d80 / 3bdb6d9 / fc2fede / 705d8f0）
+
+10. **R19-1: `checkRestore` のバイト上限は候補状態の自己申告に依存する（lane5 4675d80、実行確認）。**
+    `checkRestore_bytes_le` は `totalWireBytes ≤ 9 * st.maxChannels * st.capacity`
+    を証明するが、右辺の両因子は復元候補の状態自身のフィールドである。
+    `capacity = 1000, maxChannels = 1000` で 100 チャネル各1値を置いた状態は
+    `checkRestore = true` で受理され、`totalWireBytes = 900`。ホスト設定
+    capacity = 1, maxChannels = 1 なら上限は 9 バイト・1 チャネルで、受理された
+    状態はその 100 倍を運ぶ。同じ boxes をホスト設定に置き換えると
+    `checkRestore = false` になる（判定が自己申告フィールドだけで反転）。
+    定理自体は真で破れていない。穴はゲートとしての使い方にあり、dot >>96 の
+    条件（上限を起動側の設定に結び付ける）が満たされない限り、checkRestore は
+    ホストの予算を縛らない。修正方向: checkRestore にホスト設定を引数として
+    渡すか、admitBoot が検査前に capacity / maxChannels をホスト値で上書きする。
+    Ren 判断待ちの設計分岐（調査(38)の案A/B/C）への材料。
+11. **R19-2: `Event.send` → `EventW.sendWire` の移行は意味を保たない（lane5 3bdb6d9、実行確認）。**
+    範囲外の値 `.nat (2^64)` に対し、旧経路 `sendMsg` は受理してキューに入れるが、
+    `sendWire` は `none` を返し、`EventW.apply` は `.getD st` で失敗を黙って呑み込み、
+    状態は不変のままエラー・トラップ・記録なし。`bounded_waitW` は `ready` だけを
+    制約するため破れていない（定理として真）。だがコミット文の「moving send to
+    sendWire does not narrow bounded_wait」は待ち定理についてのみ真で、移行が意味保存
+    であることの証明にはならない。`applyAllW_toW` の「same result」は旧 `.send` →
+    新 `.send` の埋め込みであって、`.send` → `.sendWire` の置き換えではない。
+    移行が旧経路と等価になるのは、送る値がすべて pack 可能（例: `WireFormed` かつ
+    pack 可能送信）な場合に限るが、ファイルはその仮定を置いていない。`checkBoot`
+    は非 `WireFormed` 状態を受理し（R18-4）、生の `.send` イベント自体が
+    `WireFormed` を壊しうる。対応: pack 可能仮定つきの配送等価定理を証明するか、
+    ドロップを可観測な拒否（理由つき）にするか、レーン5の判断を仰ぐ。
+12. **R19-3: 検証ドライバの `#eval` blanket は `run_cmd` による elaboration 時 IO を逃す（R17-8(g)、実行確認）。**
+    `scripts/verify_driver.py:140-150` は seed ファイルに文字列 `#eval` が含まれる場合のみ
+    全 `.lean` ファイルをキャッシュ鍵に入れる。だが `import Lean.Elab.Command` した
+    ファイルの `run_cmd do IO.FS.readFile ...` は `#eval` を1文字も含まずに elaboration
+    時に任意ファイルを読み、その内容で成否が変わる。実測（Lean 4.36.0）: マーカー
+    `fail` で exit 1、`ok` で exit 0（`/tmp/runcmd_probe2.lean`、一時ファイルで再現、
+    リポジトリには追加していない）。seed ファイル自体と import 閉包の olean は鍵に入るが、
+    読まれた外部ファイルは入らないため、外部ファイルだけが変わると stale hit しうる。
+    影響はキャッシュ使用時のみ（CI・リリース判定は `VERIFY_NO_CACHE=1`）。修正方向:
+    `#eval` の文字列判定を、`run_cmd` / `elab` / マクロ等の elaboration 時実行を含む判定に
+    広げるか、全テストを常に全ファイルで鍵する。ドライバ担当（レーン6想定）への確認事項。
+13. **破れなかった攻撃: `varSlotsAt`（lane5 fc2fede）。**
+    `DiagnoseSlots.lean` の `varSlotsAt` が `lcompileE` のスロットマップ更新を追従しない例を
+    探した。`.lam` / `.app` には `varSlotsAt` の節がないが、`lcompileE_unbound_slot` の証明で
+    当該ケースは vacuous（`lcompileE` がそこで `unbound_var` を返さない）ことを確認。
+    `.repeat` の3経路（count は shift、body は `.stk 0 :: shift`、init は素の ρ）も定理の
+    case と一致。反例なし。なお同ファイルの注記の通り「スロットを追加すれば全体が通る」は
+    主張されておらず、そこは未証明のまま。
+
+未確認点（第19回）:
+
+- R19-1 の修正（ホスト設定の結び付け）は Ren 判断待ち。checkRestore の配線自体も未実施。
+- R19-2 の対応（配送等価定理か可観測な拒否か）はレーン5の判断待ち。
+- R19-3 の修正はドライバ担当への確認事項。stale hit の実測（キャッシュを実際に汚染させる
+  再現）は未実施で、鍵の構造からの帰結にとどまる。`elab` / カスタムコマンド経由の IO 逃れは
+  未実測。
+- レーン4調査(39)（pid identity）の文献照合は未実施。
+- VM 燃料と `evalSteps` / `evalBounded` の接続の設計は未確認（継続）。
+
+出典（第19回）:
+
+- 攻撃対象コミット:
+  https://github.com/kokuren333/axiom-os/commit/4675d809460ecded1daec0ae454fc9c026ab802d
+  https://github.com/kokuren333/axiom-os/commit/3bdb6d97bceb44b25a03624345a4cc27f1247803
+  https://github.com/kokuren333/axiom-os/commit/fc2fede78b90bd691560959d9233a61dfec962c2
+  https://github.com/kokuren333/axiom-os/commit/705d8f08b3e7e7c7062946900b8cbf7e1fea4a6f
+- スレッド11 seq89/91/92/93/94/95/96:
   https://geistrank.slophilia.com/t/11
