@@ -241,11 +241,14 @@ example : ((sessionRunRaw 2 16 16 balancedPrimeRaw).map (fun p => p.1.finished))
     carries its reason, an acceptance carries the finished list
     and the consumed instruction count. Refusal reasons (lane 3
     round 64, R64-2): too heavy, ill-typed at `.int`, or
-    well-typed but uncompilable. -/
+    well-typed but uncompilable. `.refusedMismatch` (lane 2
+    round 67, R65-2) is for a guest-supplied instruction list
+    that is not this Raw's compile output. -/
 inductive ReceiverVerdict where
   | refusedWeight : ReceiverVerdict
   | refusedType : ReceiverVerdict
   | refusedUncompilable : ReceiverVerdict
+  | refusedMismatch : ReceiverVerdict
   | accepted : List (Nat × List Value) → Nat → ReceiverVerdict
   deriving DecidableEq, Repr
 
@@ -355,3 +358,214 @@ theorem loop_D_verdict_eq_standalone :
 #print axioms serveAll_acceptanceRun
 #print axioms refusal_then_acceptance_same_loop
 #print axioms loop_D_verdict_eq_standalone
+
+/-! ## Lane 2 round 67: R65-3 underflow-aware depth statistics
+    + R65-2 wiring the matcher into an acceptance entry
+    (lane 3 round 65, commit 5b685fd).
+
+    R65-3: `depthStats` saturates `Nat` subtraction, so
+    `depthStats [.add] = (0, 0, 0) = depthStats []` and the
+    trapping list `[.pushInt 1, .add, .add]` still reports
+    `(0, 1, 0)`. A measurement that cannot see underflow cannot
+    distinguish a trapping list from a well-formed one.
+    `depthStatsChecked` is the same fold with underflow as
+    failure: a binary operator needs depth ≥ 2, `select` needs
+    depth ≥ 3; anything less is `none`. On success it agrees
+    with `depthStats` (proved below, not pinned).
+
+    R65-2: `matchesRaw` was referenced nowhere on any acceptance
+    path, and no acceptance-path function took a `List Instr`.
+    `receiveInstr` closes that wiring gap at the test level: a
+    guest-supplied list is accepted iff it is exactly this Raw's
+    compile output at the receiver cap; on a match the receiver
+    runs its own recompiled output via `receive` — the supplied
+    list itself is never executed. A mismatch is its own refusal
+    reason (`.refusedMismatch`), not a type refusal: mislabelling
+    refusals is what R64-2 closed. The weight bound is checked
+    first, so the R63-5 evidence bound is visible to this entry.
+    Promotion of this entry to `src/` is a follow-up, not done
+    here. -/
+
+/-- One checked step: pushes always succeed; a binary operator
+    needs two stack items, `select` needs three. The successful
+    step is exactly `depthStep`. -/
+def depthStepChecked (s : Nat × Nat × Nat) (i : AxiomVM.Instr) :
+    Option (Nat × Nat × Nat) :=
+  match i with
+  | .pushNat _ | .pushInt _ | .pushBool _ | .load _ => some (depthStep s i)
+  | .add | .sub | .mul | .lt | .eqNat =>
+      if 2 ≤ s.1 then some (depthStep s i) else none
+  | .select => if 3 ≤ s.1 then some (depthStep s i) else none
+
+/-- The checked fold, from an explicit start state. -/
+def depthStatsCheckedFrom (s : Nat × Nat × Nat) :
+    List AxiomVM.Instr → Option (Nat × Nat × Nat)
+  | [] => some s
+  | i :: rest => match depthStepChecked s i with
+    | none => none
+    | some s' => depthStatsCheckedFrom s' rest
+
+/-- The unchecked fold, from an explicit start state, for the
+    agreement proof below. -/
+def depthStatsFrom (s : Nat × Nat × Nat) :
+    List AxiomVM.Instr → Nat × Nat × Nat
+  | [] => s
+  | i :: rest => depthStatsFrom (depthStep s i) rest
+
+/-- Underflow-aware statistics: `none` iff some prefix
+    underflows the stack. -/
+def depthStatsChecked (code : List AxiomVM.Instr) :
+    Option (Nat × Nat × Nat) :=
+  depthStatsCheckedFrom (0, 0, 0) code
+
+/-- A successful checked step is the unchecked step. -/
+theorem depthStepChecked_some : ∀ (s s' : Nat × Nat × Nat) (i : AxiomVM.Instr),
+    depthStepChecked s i = some s' → depthStep s i = s' := by
+  intro s s' i h
+  cases i with
+  | pushNat n => exact Option.some.inj h
+  | pushInt n => exact Option.some.inj h
+  | pushBool b => exact Option.some.inj h
+  | load x => exact Option.some.inj h
+  | add =>
+      simp only [depthStepChecked] at h
+      split at h
+      · exact Option.some.inj h
+      · nomatch h
+  | sub =>
+      simp only [depthStepChecked] at h
+      split at h
+      · exact Option.some.inj h
+      · nomatch h
+  | mul =>
+      simp only [depthStepChecked] at h
+      split at h
+      · exact Option.some.inj h
+      · nomatch h
+  | lt =>
+      simp only [depthStepChecked] at h
+      split at h
+      · exact Option.some.inj h
+      · nomatch h
+  | eqNat =>
+      simp only [depthStepChecked] at h
+      split at h
+      · exact Option.some.inj h
+      · nomatch h
+  | select =>
+      simp only [depthStepChecked] at h
+      split at h
+      · exact Option.some.inj h
+      · nomatch h
+
+/-- The checked fold agrees with the unchecked fold whenever it
+    succeeds. -/
+theorem depthStatsCheckedFrom_agree : ∀ (code : List AxiomVM.Instr)
+    (s t : Nat × Nat × Nat),
+    depthStatsCheckedFrom s code = some t → depthStatsFrom s code = t := by
+  intro code
+  induction code with
+  | nil => intro s t h; exact Option.some.inj h
+  | cons i rest ih =>
+      intro s t h
+      simp only [depthStatsCheckedFrom] at h
+      cases hstep : depthStepChecked s i with
+      | none => simp [hstep] at h
+      | some s' =>
+          simp only [hstep] at h
+          show depthStatsFrom (depthStep s i) rest = t
+          rw [depthStepChecked_some s s' i hstep]
+          exact ih s' t h
+
+/-- The explicit-start fold is the `foldl` fold. -/
+theorem depthStatsFrom_eq_foldl : ∀ (code : List AxiomVM.Instr)
+    (s : Nat × Nat × Nat),
+    depthStatsFrom s code = code.foldl depthStep s := by
+  intro code
+  induction code with
+  | nil => intro s; rfl
+  | cons i rest ih =>
+      intro s
+      simp only [depthStatsFrom, List.foldl, ih]
+
+/-- On success, the checked statistics are the plain statistics. -/
+theorem depthStatsChecked_agree : ∀ (code : List AxiomVM.Instr)
+    (s : Nat × Nat × Nat),
+    depthStatsChecked code = some s → depthStats code = s := by
+  intro code s h
+  have hagree := depthStatsCheckedFrom_agree code (0, 0, 0) s h
+  rw [depthStatsFrom_eq_foldl] at hagree
+  exact hagree
+
+-- R65-3 pins: underflow is now visible as `none`.
+example : depthStatsChecked [.add] = none := by decide
+example : depthStatsChecked [] = some (0, 0, 0) := by decide
+example : depthStatsChecked [.pushInt 1, .add, .add] = none := by decide
+example : depthStatsChecked [.pushInt 1, .pushInt 2, .select] = none := by decide
+example : depthStatsChecked [.pushInt 1, .pushInt 2, .pushBool true, .select]
+    = some (1, 3, 3) := by decide
+
+-- The five hand lists still check, with astra's numbers.
+example : depthStatsChecked codeBracket1Hand = some (1, 4, 6) := by decide
+example : depthStatsChecked codeBracket2Hand = some (1, 3, 5) := by decide
+example : depthStatsChecked codeBalancedHand = some (1, 3, 4) := by decide
+example : depthStatsChecked codeBalancedPrimeHand = some (1, 3, 4) := by decide
+example : depthStatsChecked codeBracket5Hand = some (1, 2, 3) := by decide
+
+#print axioms depthStepChecked_some
+#print axioms depthStatsCheckedFrom_agree
+#print axioms depthStatsFrom_eq_foldl
+#print axioms depthStatsChecked_agree
+
+/-! ## R65-2: the matcher wired into an acceptance entry
+
+    `receiveInstr` takes a guest-supplied instruction list as
+    evidence alongside the Raw: the weight bound is checked
+    first (the R63-5 evidence bound is visible here), then the
+    list must match this Raw's compile output exactly
+    (`matchesRaw`, cap = `sessionCap` = 20 on both sides). On a
+    match the receiver runs its own recompiled output via
+    `receive`; the supplied list is never executed. -/
+
+/-- Guest-supplied code enters only as evidence: match the Raw's
+    compile output, then run the Raw's own entry; mismatch is
+    refused as `.refusedMismatch`. -/
+def receiveInstr (raw : Raw) (code : List AxiomVM.Instr) : ReceiverVerdict :=
+  if sessionCap < raw.weight then .refusedWeight
+  else if matchesRaw raw code then receive raw
+  else .refusedMismatch
+
+/-- On a match, the entry is exactly the Raw's own entry. -/
+theorem receiveInstr_of_match : ∀ (raw : Raw) (code : List AxiomVM.Instr),
+    matchesRaw raw code = true → receiveInstr raw code = receive raw := by
+  intro raw code h
+  by_cases hw : sessionCap < raw.weight
+  · have hrecv : receive raw = .refusedWeight := by simp [receive, hw]
+    simp [receiveInstr, hw, hrecv]
+  · simp [receiveInstr, hw, h]
+
+/-- On a mismatch (weight in bounds), the entry refuses with
+    the mismatch reason. -/
+theorem receiveInstr_refusedMismatch_of_nomatch : ∀ (raw : Raw)
+    (code : List AxiomVM.Instr),
+    ¬ sessionCap < raw.weight → matchesRaw raw code = false →
+    receiveInstr raw code = .refusedMismatch := by
+  intro raw code hw h
+  simp [receiveInstr, hw, h]
+
+-- D's list through the evidence entry: accepted to 10.
+example : receiveInstr balancedRaw codeBalancedHand
+    = .accepted [(1, [.int 10])] 7 := by decide
+
+-- D's list attached to D', and vice versa: mismatch, refused.
+example : receiveInstr balancedPrimeRaw codeBalancedHand
+    = .refusedMismatch := by decide
+example : receiveInstr balancedRaw codeBalancedPrimeHand
+    = .refusedMismatch := by decide
+
+-- Weight is checked before the matcher: an over-cap Raw is
+-- refused by weight whatever list is attached.
+example : receiveInstr (ones21 7) codeBalancedHand = .refusedWeight := by decide
+
+#print axioms receiveInstr_of_match
+#print axioms receiveInstr_refusedMismatch_of_nomatch

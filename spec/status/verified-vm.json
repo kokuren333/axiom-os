@@ -536,5 +536,15 @@
       "propext",
       "Quot.sound"
     ]
+  },
+  {
+    "_order": 67,
+    "claim": "R65-3 underflow-aware depth statistics + R65-2 matcher wired into an acceptance entry + text-to-Raw for the fixed D/D' texts (lane 2 round 67, lane 3 round 65 R65-2/R65-3, astra seq450): tests/HandAssembledRaw.lean (depthStepChecked / depthStatsCheckedFrom / depthStatsFrom / depthStatsChecked; receiveInstr + ReceiverVerdict.refusedMismatch) + tests/TextToRaw.lean (new: tokenize / parseExpr / parseText). depthStats saturates Nat subtraction, so [.add] and [] both report (0,0,0) and the trapping [.pushInt 1, .add, .add] reports (0,1,0); depthStatsChecked returns none on underflow (binary operator needs depth >= 2, select needs depth >= 3) and agrees with depthStats whenever it succeeds (depthStatsChecked_agree, proved). The five hand lists still check with astra's numbers. receiveInstr takes a guest-supplied instruction list as evidence: the weight bound is checked first, then the list must be exactly the Raw's compile output at cap 20 (matchesRaw); on a match the receiver runs its own recompiled output via receive, never the supplied list; a mismatch is refused as .refusedMismatch. D's list attached to D' (and vice versa) is refused; D's list through the entry is accepted to 10. parseText parses the fixed texts '(1+2)+(3+4)' and '(1+(2+3))+4' to exactly D and D' (all five bracketings pinned), rejects trailing junk / missing parens / doubled operators / multi-digit literals, and the parsed texts compile to the round-65 hand lists and run to 10. Scope: the parser is the fixed grammar only (digits 1-9, '+', parens) -- a full-grammar verified parser stays a sub-quest item; receiveInstr is test-side, promotion to src/ is a follow-up. Lane2 gate-67 launched detached (lock acquired, method B, dedicated worktree) -- result next patrol. Gate-65 (lane4, target 9661ae5) PASSED: verify OK, VERIFY_EXIT 0, axiom audit OK (6908 declarations).",
+    "theorem": "depthStepChecked_some / depthStatsCheckedFrom_agree / depthStatsFrom_eq_foldl / depthStatsChecked_agree / receiveInstr_of_match / receiveInstr_refusedMismatch_of_nomatch (tests/HandAssembledRaw.lean); parseText pins are decide examples (tests/TextToRaw.lean)",
+    "axioms": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ]
   }
 ]
