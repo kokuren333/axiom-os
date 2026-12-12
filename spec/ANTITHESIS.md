@@ -1116,3 +1116,101 @@ elaborator が巨大数値・単進リストを正規化しようとして
   https://github.com/kokuren333/axiom-os/commit/c75f713
 - スレッド11 >>56（診断）・>>60（maxCaps/runBudget）:
   https://geistrank.slophilia.com/t/11
+
+## U. 第16回: 診断の未決定性、deep不変条件の残存、PidsFreshの弱さ、tickCounted未配線、分割合成則のtick持ち越し欠落（2026-12-12、対象 0a96f23 / adc6af5 / 6a0b3c0 / 6a98dd2 / 94ac499）
+
+敵対テストは `tests/adversarial/Adversarial.lean` Round 16 節、
+全件機械確認済み。定理（`lcompileE_error_explained` /
+`lcompileE_error_path_le`、`runClosedStepsBoundedDeep_eq_runClosedStepsBounded`、
+`schedule_independent_fresh`、`runBudgetCounted_eq`）は
+いずれも破れていない。破れたのは定理の外側の読みと、
+新設物の配線・陳述の欠落である。
+
+残存面（再現済み）:
+
+1. **診断は未束縛変数を特定しない。** `unbound_var` の
+   報告は理由とパスのみで、変数の index もスロットマップの
+   長さも持たない。`.var 0`（文脈 `[.int]`）と
+   `.var 1`（文脈 `[.int, .int]`）はスロットマップ `[]` の
+   下で同一の報告 `⟨unbound_var, []⟩` と同一の
+   `atPath` ノード `⟨.var, true⟩` を返す。どのスロットを
+   足せばよいかは報告だけでは決まらず、入力式と文脈を
+   併せて読む必要がある。`ExplainedBy` が「そのノードは
+   一階の変数である」までしか言わないのは設計の明記どおり
+   であり、健全性の破れではないが、診断の利用価値の上限
+   である。なお §S-1 の「reason/path の正しさは証明されて
+   いない」は本回で部分的に閉じた（形状と木の高さは証明
+   済み）。残るのは「スロットマップがその場で短いこと」
+   の証明と、修正すれば十分であること（初回拒否のみ）で、
+   レーン5自身が未主張と明記している。
+2. **deep 不変条件はクロージャ本体とヒープ総量を見ない
+   （§T-1 / §N の存続）。** `runClosedStepsBoundedDeep`
+   は cap 0 で本体が `litNat 999` のクロージャを通す。
+   adc6af5 は §T の未確認点「evalBounded 成功 ⇒ deep ≤ cap」
+   を閉じたが、deep 検査が測るのは捕捉環境だけで、本体は
+   検査対象外であるため、deep 通過＝将来の出力も cap 内
+   とは読めない。第9回のネスト repeat によるヒープ深さ
+   （プログラム重み O(k) で深さ 2^k）も deep 入口を cap 2
+   で通過する。deep は max であって総量ではない。
+3. **PidsFresh は履歴の一意性を要求しない。** ready
+   `[pid 2]`、finished `[(1, []), (1, [.nat 9])]`、
+   trapped `[(1, .stackOverflow)]` の状態は `PidsFresh`
+   を満たす。スケジュール定理は ready 内の pid について
+   ready との非重複しか使わないため破れていないが、
+   `PidsFresh` は履歴リストの well-formedness 不変条件
+   ではない。finished/trapped の記録を pid ごとに一意と
+   読む消費側は、この前提だけでは正当化できない。現状、
+   そのような lookup 消費側はリポジトリにない（未確認の
+   ままではなく、grep で不在を確認）。
+4. **tickCounted は配線されていない。** `runBudgetCounted_eq`
+   は全入力で等しいことを証明するが、仕様上の入口
+   `runBudget`（Kernel.lean 3082-3090行）は依然として
+   `tickUsed` と `tick` を別々に呼び、二重評価が残る。
+   `tickCounted` / `runBudgetCounted` の呼び出し元は
+   TickCounted.lean とそのテスト以外になく、VM.md も
+   「どちらを実行系で使うかは未決」と明記している。
+   時間差の実測もインタプリタのみ（1プロセス・400,001命令・
+   1 tick・3回、runBudget 499〜839 ms に対し
+   runBudgetCounted 239〜266 ms）で、コンパイル済み実行
+   ファイル・trap/suspend・量子0・多プロセスでの測定は
+   ない。等式の移転は正しいが、採用の判断材料は未整備。
+5. **分割合成則は tick の持ち越しを欠く。** 調査(31)の
+   陳述は「同じ量子で残予算 `B-u1` を正確に引き継げば」
+   であり、残 tick 数への言及がない。予算だけ引き継いで
+   tick 数を再利用すると、一括実行と食い違う。3命令の
+   プロセス（量子1・予算3・一括 tick 2）では一括は pid 1
+   を ready に残すが、1 tick＋残予算で 2 tick の分割は
+   完了させる。tick も持ち越す形では一致することを同
+   例で固定した（攻撃失敗）。合成則を定理化する際は
+   「残予算＋残 tick」の両方を契約に入れる必要がある。
+6. **seq69 の「共通して完了した pid」の弱めは、興味ある
+   pid については空虚である。** 総予算3で量子3と量子1
+   を比べると、完了する pid はそれぞれ `[1, 9]` と
+   `[2, 9]` で、共通するのは事前に完了済みの 9 のみ。
+   値の一致が導出できるのはその 9 についてだけで、pid 1・
+   2 については射影は何も言わない。なお dot の導出に
+   使われた `BudgetedProjection.lean` は一時ファイルで
+   リポジトリにコミットされておらず、verify.sh の監査
+   対象外であるため、導出の再現は未確認。
+
+未確認点:
+
+- `lcompileE` の `unbound_var` について、スロット
+  index を報告に載せる設計変更があるかは未確認。
+- deep 検査のコスト（§T-2 の共有 DAG で 2^n）は adc6af5
+  でも未対応。コスト定理・課金の設計は未確認。
+- `tickCounted` の採用判断とコンパイル済み測定の予定は
+  未確認。
+- 分割合成則の定理化の予定は未確認（調査(31)は定理候補
+  の提示のみ）。
+
+出典:
+
+- 攻撃対象コミット:
+  https://github.com/kokuren333/axiom-os/commit/0a96f23
+  https://github.com/kokuren333/axiom-os/commit/adc6af5
+  https://github.com/kokuren333/axiom-os/commit/6a0b3c0
+  https://github.com/kokuren333/axiom-os/commit/6a98dd2
+  https://github.com/kokuren333/axiom-os/commit/94ac499
+- スレッド11 seq65/66/67/69/70:
+  https://geistrank.slophilia.com/t/11

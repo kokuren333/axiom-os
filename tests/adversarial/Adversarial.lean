@@ -16,6 +16,7 @@ import AxiomProofs.SchedulerWait
 import AxiomProofs.LoopVMToSource
 import AxiomVM.Diagnose
 import AxiomLang.DeepMagnitude
+import AxiomProofs.TickSlices
 
 /-!
 # Lane 3 adversarial tests (attacked commit: 3cc9cdb)
@@ -1433,3 +1434,104 @@ example :
     (AxiomVM.Kernel.runBudget 10 1 1 st).2 = 1
     ∧ (AxiomVM.Kernel.runBudget 10 1 1 st).1.finished
         = [(1, [.nat (2 ^ 100)])] := by decide
+
+/-! ## Round 16 (0a96f23 path soundness, adc6af5 deep invariant,
+   6a0b3c0 PidsFresh, 6a98dd2 tickCounted, 94ac499 research (31) / seq69)
+
+Attacks FAILED against the theorems themselves:
+`lcompileE_error_explained` / `lcompileE_error_path_le`,
+`runClosedStepsBoundedDeep_eq_runClosedStepsBounded`,
+`schedule_independent_fresh`, and `runBudgetCounted_eq` were not
+broken.  What follows attacks what the new results do NOT say:
+the diagnosis underdetermines the unbound variable, the deep
+check still ignores closure bodies and heap depth, `PidsFresh`
+allows duplicate history records, `tickCounted` is not wired
+into the specified entry point, and the split-composition rule
+as stated in research (31) omits the tick carry.  See
+ANTITHESIS section U. -/
+
+-- Path soundness: the unbound_var report carries no variable
+-- index and no slot-map length, so two different unbound
+-- variables produce the identical report and the identical
+-- atPath node.  The report alone does not say which slot to
+-- add; recovering the index needs the input expression and
+-- its context, not just the diagnosis.
+example : AxiomVM.lcompileE (.var .zero : Expr [.int] .int) [] = .error ⟨.unboundVar, []⟩
+    ∧ AxiomVM.lcompileE (.var (.succ .zero) : Expr [.int, .int] .int) [] = .error ⟨.unboundVar, []⟩ := ⟨rfl, rfl⟩
+
+example : AxiomVM.atPath (.var .zero : Expr [.int] .int) [] = some ⟨.var, true⟩
+    ∧ AxiomVM.atPath (.var (.succ .zero) : Expr [.int, .int] .int) [] = some ⟨.var, true⟩ := ⟨rfl, rfl⟩
+
+-- Deep invariant: the closed deep entry still admits a closure
+-- whose body yields 999 at cap 0 -- the deep check measures
+-- the captured environment only, and the body is invisible
+-- to it.  adc6af5 closes the §T unconfirmed point about
+-- evalBounded success implying deep <= cap, but §T-1 (body)
+-- survives in the deep entry itself.
+example : (runClosedStepsBoundedDeep 2000 80 0 (.arrow .nat .nat) (.lam .nat (.litNat 999))).isSome = true := by
+  simp [runClosedStepsBoundedDeep, runClosedStepsBounded, checkClosedWeighted, Raw.weight,
+    checkClosed, infer, expect, Ty.size, castExpr,
+    evalBounded, checkDeepMagnitude, Value.deepMagnitude, VEnv.deepMagnitude]
+
+-- Deep invariant: the round-9 nested-repeat heap depth (depth
+-- 2^k at program weight O(k)) still passes the deep entry at
+-- cap 2, because deep magnitude is a max over the captured
+-- environment, not a heap total.  adc6af5 does not close §N.
+example : (runClosedStepsBoundedDeep 2000 50 2 (.arrow .int .int)
+    (.repeat (.litNat 2)
+      (.lam (.arrow .int .int)
+        (.repeat (.litNat 2)
+          (.lam (.arrow .int .int) (.lam .int (.app (.var 1) (.var 0))))
+          (.var 0)))
+      (.lam .int (.var 0)))).isSome = true := by
+  simp [runClosedStepsBoundedDeep, runClosedStepsBounded, checkClosedWeighted, Raw.weight,
+    checkClosed, infer, expect, lookupVar, Ty.size, castExpr,
+    evalBounded, loopBounded, checkMagnitude, Var.lookupV,
+    Value.magnitude, checkDeepMagnitude, Value.deepMagnitude, VEnv.deepMagnitude]
+
+-- PidsFresh: the hypothesis allows a pid to appear twice in
+-- finished with different stacks, and in both finished and
+-- trapped at once.  The schedule theorems only need the
+-- ready-disjointness for pids in the ready queue, so they are
+-- not refuted; but PidsFresh is not a well-formedness invariant
+-- for the history lists, and no consumer may read a pid's
+-- finished/trapped record as unique on its strength alone.
+def proc16 (pid : Nat) (code : List AxiomVM.Instr) : AxiomVM.Kernel.Process :=
+  { pid := pid, code := code, env := [], stack := [], caps := [], maxStack := 16 }
+
+def dupState16 : AxiomVM.Kernel.KernelState :=
+  { ready := [proc16 2 []], finished := [(1, []), (1, [.nat 9])],
+    trapped := [(1, .stackOverflow)], boxes := [], maxCaps := 256 }
+
+example : AxiomVM.Kernel.PidsFresh dupState16 := by
+  unfold AxiomVM.Kernel.PidsFresh dupState16 proc16
+  refine ⟨by decide, ?_, ?_⟩ <;> simp
+
+-- Split composition as stated in research (31) -- "same quantum,
+-- carry the remaining budget B-u1" -- omits the tick carry.
+-- With the tick count reused, the split finishes a process the
+-- one-shot run leaves ready: 3 pushNat instructions, quantum 1,
+-- budget 3, one-shot ticks = 2 leaves pid 1 ready; split 1 tick
+-- then 2 ticks with the remaining budget finishes it.
+def splitState16 : AxiomVM.Kernel.KernelState :=
+  { ready := [proc16 1 (List.replicate 3 (.pushNat 0))], finished := [], trapped := [],
+    boxes := [], maxCaps := 256 }
+
+example :
+    let oneShot := AxiomVM.Kernel.runBudget 1 2 3 splitState16
+    let first := AxiomVM.Kernel.runBudget 1 1 3 splitState16
+    let split := AxiomVM.Kernel.runBudget 1 2 (3 - first.2) first.1
+    oneShot.1.ready.map AxiomVM.Kernel.Process.pid = [1]
+    ∧ split.1.finished.map Prod.fst = [1] := by decide
+
+-- Attack FAILED in the ticks-carried form: carrying the
+-- remaining ticks as well as the remaining budget, the split
+-- agrees with the one-shot run (same finished pids, same total
+-- spent).  The rule needs the tick carry stated, not just the
+-- budget carry.
+example :
+    let first := AxiomVM.Kernel.runBudget 1 1 3 splitState16
+    let split := AxiomVM.Kernel.runBudget 1 1 (3 - first.2) first.1
+    let oneShot := AxiomVM.Kernel.runBudget 1 2 3 splitState16
+    split.1.finished.map Prod.fst = oneShot.1.finished.map Prod.fst
+    ∧ first.2 + split.2 = oneShot.2 := by decide
