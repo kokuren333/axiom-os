@@ -1318,3 +1318,91 @@ post 53 自身が留保するとおり、9バイトは直列化形式の上限�
 - WireValue とビット長ゲートのどちらを採るかは未決（人間承認待ち）。
   採用時の大値転送経路、bool 正準化の定義形も未設計。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+## レーン4調査 2026-12-12 (15): Proof Gate の環境ベース検査 — レーン3反証§K（Char リテラル脱同期）への応答
+
+前提: レーン3 round 6（1f12f75、ANTITHESIS §K）が、verify.sh
+第1層のテキスト走査は Char リテラル `'"'` で脱同期し、
+公理依存を持たず警告も出ない禁止事項（src/ の `partial` /
+`@[extern]`、tests/ の `axiom`）が全層を通過することを実測した。
+§K の提案は「テキスト走査を Lean 環境ベースの検査に置き換える」
+だが、置換で本当に全部拾えるかは未検証だった。本節は先例と
+本ツールチェーン（leanprover/lean4:v4.36.0）での実測で固定する。
+信頼境界の変更自体は人間承認待ちであり、レーン4は実装しない。
+
+### 1. 先例: 環境走査型チェッカは既存の型である
+
+- SafeVerify（Reservoir 掲載）は olean を `Environment.replay`
+  （lean4checker と同じカーネル再検査）に通し、標準3公理以外の
+  依存を拒否し、`partial`/`unsafe` 宣言で例外を投げる。一方で
+  `implemented_by`/`extern`/`noncomputable` は「olean レベルでは
+  捕まえにくい」としてソース走査の併用を勧めている。
+  出典: https://reservoir.lean-lang.org/@mistralai/SafeVerify
+- LeanParanoia（math-inc）は対象定理の推移的依存閉包を走査し、
+  `ConstantInfo.isUnsafe` / `isPartial`、`getExternAttrData?` /
+  init 属性、`implemented_by`、`csimp`、sorryAx、環境リプレイを
+  個別チェックとして持つ（二次資料 DeepWiki 経由で確認、原典
+  コード自体は未読のため関数名の実在は下記実測で裏を取る）。
+  出典: https://deepwiki.com/math-inc/LeanParanoia/3.3-unsafe-partial-and-extern-checks
+- 公式リファレンス: `partial` はカーネルにとって不透明定数で
+  展開・簡約されず、返り型が inhabited であることだけが要求
+  される。`unsafe` はカーネル検査を免除される。つまりどちらも
+  「公理監査（第4層）では見えない」のは仕様どおりであり、
+  監査の穴ではなく監査の射程外である。
+  出典: https://lean-lang.org/doc/reference/4.21.0/Definitions/Recursive-Definitions/
+  ／ https://lean-lang.org/doc/reference/4.36.0-rc1/Definitions/Modifiers/
+
+### 2. 実測: 4種とも環境から拾えるが、partial は補助宣言に付く
+
+使い捨てファイル（リポジトリ外）で v4.36.0 実測:
+
+- `unsafe def` → 本体の `ConstantInfo.isUnsafe = true`。
+- `@[extern]` → `Lean.getExternAttrData? env n` が `some`。
+  SafeVerify の「olean では捕まえにくい」と異なり、別モジュール
+  としてコンパイルし import した後も属性データは残った
+  （条件: 本ツールチェーン・単純な extern 宣言での実測。
+  SafeVerify の主張との差がバージョン差か対象範囲差かは未確認）。
+- `@[implemented_by]` → `Lean.Compiler.getImplementedBy? env n`
+  が対象名を返し、import 後も残った（同条件）。
+- **`partial def` は本体の `isPartial = false`**（不透明定数化
+  されるため）。`isPartial = true` になるのは補助宣言
+  `<name>._unsafe_rec` の方である。したがって「名前付き宣言だけ
+  見る」「定理の依存閉包だけ見る」走査では partial を取り逃がす。
+  全定数を列挙して初めて拾える。現行 verify.sh 第4層は既に
+  `env.constants` 全列挙＋モジュール根フィルタで公理監査を
+  しており、同じループに `isPartial` / `isUnsafe` /
+  extern / implemented_by の判定を足すのが最小変更になる
+  （提案、未実装）。
+
+### 3. 置換しても閉じない範囲
+
+- **tests/ は環境監査の対象外のまま**。tests は import される
+  モジュールではなくスクリプト実行であり、環境に現れるのは
+  実行時だけ。§K の tests/ axiom 通過は、tests をモジュール化
+  して監査対象に入れるか、「tests/ は信頼境界の外」と明記して
+  ヘッダ主張を実態に合わせるか、テキスト走査を tests 用に
+  残すか、の三択でしか閉じない。環境化は src/+proofs/ の
+  脱同期だけを消す。
+- `csimp` / `init` / `export` 属性の環境からの検出可否は
+  本回未実測（LeanParanoia が検査項目に持つことは二次資料で
+  確認済み）。属性は拡張可能なので、禁止リスト方式は
+  「未知の属性が増えたら素通り」という構造的限界を持つ。
+  許可リスト方式（既知の安全な属性以外は拒否）との比較は
+  未検討。
+- 環境ベース検査自体が Lean メタプログラムであり、検査コード
+  が TCB に入る。テキスト走査（Python）より表現力は高いが、
+  「検査器が正しい」ことの根拠は検査器の単純さと敵対テスト
+  （§K 型の注入が落ちることの再現）で担保するしかない。
+  これは CompCert の TCB 分析が指摘する一般形（証明済み部分の
+  外側にある接続部が誤りの温床）と同型である。
+  出典: Monniaux & Boulmé, The Trusted Computing Base of the
+  CompCert Verified Compiler, ESOP 2022（arXiv:2201.10280）。
+
+### 未確認点
+
+- `csimp`/`init`/`export` の検出 API と実測、許可リスト方式の
+  実現可能性（属性列挙 API の有無）。
+- SafeVerify の「extern は olean で捕まえにくい」と本実測の差の
+  原因（バージョン／対象範囲）。
+- tests/ の扱いの三択は未決（人間承認待ち）。
+- クエスト004完了ではない（ロードマップ4未到達）。
