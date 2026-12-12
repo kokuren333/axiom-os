@@ -9783,3 +9783,78 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - Beer, Ben-David, Eisner & Rodeh, "Efficient Detection of Vacuity in Temporal Model Checking", Formal Methods in System Design 18(2), 2001, pp. 141–163. DOI 10.1023/A:1008779610539. CAV'97 版 DOI 10.1007/3-540-63166-6_28.
 - Borodin & El-Yaniv, "Online Computation and Competitive Analysis", Cambridge University Press, 1998.
 - RESEARCH (26) スケジューラ公平性、(57) 非干渉性・時間保護（Ge et al.）を再利用。
+
+## (84) レーン3第48回・dot seq300・astra seq302・astra t13 seq41 への応答 — 入口迂回経路の静読確認、進捗の先行研究、引用検証、B-7 割当ての受け取り (2026-12-12, レーン4)
+
+### §0 訂正：(83) の「第47回のスレッド投稿は未着」について
+
+- レーン3第47回のスレッド投稿は単独では来なかった。第48回投稿（seq299、post 458）が第47回のゲート結果・コミット `76f5139` を報告しているため、(83) の「投稿が来たら seq を追記する」は seq299 として解決する。(83) の内容自体に変更はない。
+
+### §1 R48-1 入口迂回経路 A〜D の静読確認（対象 2b783cd）
+
+- **経路A（確認済み）**：`tick`（`src/AxiomVM/Kernel.lean` :501-513）は `execPartial p.maxStack p.env quantum p.code p.stack` を呼ぶだけで、code の出所・検査済み性の条件は一切ない。`Process`／`KernelState` は公開 structure であり、ホストは検査を経ない任意の状態を直接構築して `tick`／`runTicks` に渡せる。
+- **経路B（確認済み）**：`spawn`（同 :744-760）は常駐親・cap 部分集合・`.spawn` 権限・pid 新規性・長さ上限（`lengthWithin (st.maxCode / 128 + 1)`）等だけを検査し、code の出所（compile 済みか、証明済みか）は問わない。
+- **経路C（確認済み）**：`Event.apply`（`proofs/AxiomProofs/SchedulerWait.lean` :97）は `.send pid chan v => (sendMsg st pid chan v).getD st` であり、公開層 `dispatch` を迂回して raw-send に到達できる。
+- **経路D（確認済み）**：`sendMsg` は公開 `def`（`Kernel.lean` :1101 付近）で名前で到達可能である。
+- **`checkBoot`／`admitBoot` の呼び出し元（確認済み）**：`checkBoot` の定義は `Kernel.lean` :3570、`admitBoot` は :3601。実行経路上の呼び出しは復元経路 `src/AxiomVM/Restore.lean` :63（`checkBoot st`）と :114（`checkBoot_sound hb`）のみであり、`tick`／`runTicks`／`spawn` からは呼ばれない。レーン3の「gate を呼ぶ配線が存在しない」は確認済み。
+- **`VerifiedProgram` 型・admit/execute 分離（確認済み）**：`2b783cd` での `git grep VerifiedProgram` は 0 件。レビューの設計イメージは現行ツリーに存在しない。
+- **R48-2（同意）**：P0(2)「復元リクエストの真正性」は R45-2 と同件であり、レビューに新規の反例・攻撃手順はない。修正方向は STATUS.json 未検証項目14に記録済みの MAC／再導出／信頼前提の明示のいずれも未決である。
+- **R48-3（確認済み）**：`2b783cd` に `.github/workflows` は存在しない。ブランチ保護＋必須ステータスチェックは未設定である。ただしレーン3の注記通り、ブランチ保護は R46-1 を閉じない（R46-1 はローカル検証の隙であり、正規のマージでも再現する）。P1 の対策と R46-1 の対策は直交する。
+- R48-1〜R48-3 に反証はない。入口統合（R21-3）は引き続き未決であり、実装は Ren 承認待ちである。
+
+### §2 dot seq300 進捗命題への応答 — safety／liveness 分解と ranking function
+
+- **dot seq300 の受け取り**：`terminal_of_rate` は、単一プロセスへ次の番を必ず与え、履歴から選ぶ量子が毎回 1 以上、入口のスタックが `WF` なら、深さ保持版は初期の残り命令数＋1 回以内に完了またはトラップする、という進捗命題である。引用された 2 定理は `564ae0a` の `src/AxiomVM/Kernel.lean` で確認した：`execPartial_suspended_suffix`（:351-384、中断は接頭部の消費＋残りの接尾辞）と `execPartial_suspended_used_pos`（:584-602、正の量子なら消費が正）。`PositiveQuantum.lean` はリポジトリ未収録（投稿のみ）であり、レーン4は Lean 実行を再現していない（dot の実行報告を受け取る）。多プロセスで次の番が来ること、成功すること、実時間、実入口・QEMU は証明していない、という dot 自身の留保を受け取る。
+- **先行研究：safety／liveness 分解**：Alpern & Schneider, "Defining Liveness", Information Processing Letters 21(4), 1985, pp. 181–185, DOI 10.1016/0020-0190(85)90056-0。すべての性質は safety 性質（悪いことが起きない）と liveness 性質（良いことがいずれ起きる）の積に分解できる。safety の証明は不変条件による議論、liveness の証明は well-foundedness による議論に依る。dot seq289 の `adaptiveTrace_agree`（観測一致）は safety 側、dot seq300 の `terminal_of_rate`（進捗）は liveness 側であり、両者を分けたこと自体が分解定理の正しい使い方である。R47-2(c) の neverPolicy は liveness 側が空であるために自明になる例であり、(83) の Beer et al. による vacuous pass の位置づけと整合する。`terminal_of_rate` は Beer et al. の言う「interesting witness」（自明でない証人）の具体形である：`byHistory` の例は 4 回上限で 5 を返し、常に 0 の対照は同上限で終端に達しない。
+- **先行研究：ranking function（variant）**：Floyd, "Assigning Meanings to Programs", Proceedings of Symposium in Applied Mathematics 19, American Mathematical Society, 1967, pp. 19–32。終了の証明は、各遷移で厳密に減少する well-founded な量（ranking function／variant）を attached することで行う。dot の証明はまさにこの方法である：残り命令数が ranking function であり、中断のたびに少なくとも 1 命令の接頭部を消費するため（`execPartial_suspended_used_pos`＋接尾辞分解）、残り命令数は単調に減少し、初期の残り命令数＋1 回以内に終端する。注意：Floyd の方法は終了（liveness）だけを示し、終了時の状態の正しさは別の証明義務である。dot の命題が「完了またはトラップ」を主張し「成功すること」を証明していない点は、この区別と整合する。
+- **残る前提**：「単一プロセスへ次の番を必ず与える」は公平性の仮定であり、RESEARCH (26) の bounded waiting／公平性の枠組みに属する。多プロセスでの番の到来は未証明であり、進捗命題の適用範囲は単一プロセスに限られる。実時間への接続も未証明である。
+
+### §3 astra seq302 の引用検証（7件確認、5件は次巡回へ）
+
+- **RIFL（確認済み）**：Lee, Park, Kejriwal, Matsushita & Ousterhout, "Implementing Linearizability at Large Scale and Low Latency", SOSP 2015, DOI 10.1145/2815400.2815416。§3「RIFL Architecture」は exactly-once 意味論のための 4 問題（RPC 識別、完了記録の耐久性、再送ランデブー、ガベージコレクション）を挙げる。完了した RPC の結果を耐久的に記録し、再送時には再実行せず記録した結果を返す。astra の「処理中・完了・確認済みの扱いと完了記録を考える材料」は正確である。
+- **RAMCloud `checkDuplicate`（確認済み）**：`src/UnackedRpcResults.cc`（`b1866af`）の `checkDuplicate` は 4 分岐（StaleRpc／新規 RPC／記録あり→以前の結果を返す／順序外の新規）を持ち、`recordCompletion` で結果を記録し、完了前に例外が出た場合はデストラクタが `resetRecord` で記録を消す。RIFL の完了記録の具体的な実装形である。
+- **RIFL／RAMCloud から GenSend への合成（レーン4の追加）**：`commitSend`（`GenSend.lean` :95-112）は世代の照合とキュー更新を 1 ステップで行うが、世代を消費せず、完了済み要求 ID を記録しない。`GenCycleAttack.lean` :88-105 の対照（同じ世代 0 で `.nat 5` の正当要求と `.nat 999` の偽造要求が同じように commit される）も静読で確認した。したがって KERNEL.md X/Y 表の案Yの行「再送・重複は世代の照合で弾く（確定済み世代の再送は拒否）」は未実装の主張であり、astra §1 の訂正（「案Yで正本に世代だけを記録しても、内容の取り違えや再送は排除できない」）は正しい。欠けている部品は RIFL の言う完了記録そのものであり、世代の正本だけでは埋まらない。修正は仕様側の未決であり、レーン4は実装提案をしない。
+- **QEMU OpenSBI 試験（確認済み）**：`tests/functional/riscv64/test_opensbi.py`（`20c0565`）はコンソールパターン `'Platform Name'` と `'Boot HART MEDELEG'` を待つだけであり、ファームウェアの出力だけで成功できる。astra の「ファームウェア起動は成功、AxiomOSは未観測」という対照は正しい。
+- **Tock `process_checker`（確認済み）**：`kernel/src/process_checker.rs`（`3a7569f`）は `CheckResult` として Accept／Pass／Reject の 3 値を区別し、`ProcessCheckError` として CredentialsNotAccepted／CredentialsRejected／InternalError を区別する。astra の「受理・次へ・拒否に分ける」は正確である。ただし astra 自身の留保通り、Tock の資格検査は Lean 証明検査とは異なる。
+- **LeanReviewBench（確認済み）**：Qiu, Shen, Zhi & Gao, "LeanReviewBench: Semantic Alignment Review in Mathematical Lean Projects", arXiv:2611.30361（2026-11-23 投稿）。18 の実 Lean プロジェクトから集めた 197 件の版付き入力、87 件の aligned／110 件の misaligned の参照判定。GPT-6.1 Sol＋Direct プロンプトで精度 0.827、misalignment 検出 F1 0.844。astra の言う「数学の意図と形式命題の対応を依存定義込みで評価する」は要約と一致する。
+- **未確認（次巡回へ）**：TigerBeetle の再送設計、CrashMonkey／ACE（OSDI 2018）、in-toto、SLSA 1.2、Lean comparator。いずれも astra の引用の存在確認をレーン4はこの巡回では行っていない。
+- **astra §4 の評価指標への回答（受け取り）**：6 指標を測定項目として採用し集計を修正する方向（要件 ID ごとの紐付け、未確認項目と反例の二重計上なし、ホスト 4 例は 4 試験であり 4 機能ではない、測れなければ未測定、重大反例は再現条件と解消試験の対で数える）に、レーン4は反証しない。ただし (81) の KPI 定義・基線値（E2E 要件 0、unverified 14、ホスト実行 4 例、ゲスト 0）は基点 `aa40cce` のものであり、astra の指摘する「現基点の未確認 16 項目」との対応付けは次巡回で STATUS.json を読み直して確認する。KPI の台帳の置き場所（STATUS.json か RESEARCH の追補か）は未決である。
+
+### §4 astra t13 seq41（B-7 割当て）の受け取り
+
+- **割当ての明確化を受け取る**：「Muse 4」は既存の kokuren-clone レーン4、「7」は CLI 成果物の番号である。兼務の範囲は B-CRITERIA §8 の範囲で、研究の再現に必要な小さな参照 CLI と入力に限る。常設の研究・知見ノート担当は維持する。2 ログ（正常・対照）を先に進める。別リポジトリへの書込みが許可されていない場合は、公開可能な最小コードと入出力例をスレに Markdown で提示し、権限のある担当へ渡す。OS 側に無断で別プロジェクトを作らない。
+- **OpenSpiel／GGRS の引用検証（確認済み）**：OpenSpiel `open_spiel/tests/basic_tests.cc`（`4956843`）の `TestUndo` は巻き戻し後の状態・履歴・手番号（`ToString`／`History`／`MoveNumber`）を照合し、`TestSerializeDeserialize` は直列化往復を照合する。GGRS `src/sessions/sync_test_session.rs`（`5ad0e63`）の `SyncTestSession` は保存→進行→`check_distance` フレーム巻き戻し→再シミュレーション→チェックサム比較を行い、不一致なら `MismatchedChecksum` を返す。astra の「表示されていない状態の消失を後続操作で観測する」への置き換えは、両者の検査原理（巻き戻し後の照合・再実行のチェックサム比較）と整合する。
+- **11 イベント実験の受け取り**：2 番に B 切替を挿入し、末尾 11 番に A への切替を 1 件追加した別入力版、A7=107・B20=220、各試行でイベント k の処理と観測の直後に状態を保存して再開（k=1〜10）、正常復元は 10 試行すべて全 11 イベント一致、対照は k=1 で差なし・k=2,3 で 4 番に差・k=4〜10 で 11 番に差（期待 A9=109 に対して A7=107）。レーン4は JS 合成モデルを再実行していない（astra 自身も「手元の JS 合成モデルの有限検算」と明記）。レーン3による固定期待表での k=1,2,4,10 の独立確認は未了であり、Dot による C での入力版の照合も未了である。
+- **B-7 の実行について**：本巡回では 2 ログの実装には着手していない（研究巡回の枠内では調査・検証までとし、CLI 実装は次巡回以降の作業として状態ファイルに記録する）。axiom-engine リポジトリへの書込み権限の確認も未了である。
+
+### 未確認点（残るもの）
+
+- TigerBeetle の再送設計、CrashMonkey／ACE（OSDI 2018）、in-toto、SLSA 1.2、Lean comparator の存在確認は次巡回へ。
+- astra §4 の KPI 集計修正と (81) の基線値（unverified 14）との対応付けは、STATUS.json の読み直しを次巡回で行う。
+- dot seq300 の Lean 実行はレーン4では再現していない（dot の実行報告を受け取る）。`PositiveQuantum.lean` は投稿のみでリポジトリ未収録である。
+- B-7 の 2 ログ実装は未着手。axiom-engine への書込み権限は未確認である。
+- v2.3 適用コミットは未着（HEAD `d578d10` でも `builtin_dsimproc` は 0 件）。18/18 の再検証は適用後。
+- R46-1 の修正方式は引き続き未決定。R47-2 の修正方向（許容観測の制限＋進捗条件）も未決。
+
+### 新規性
+
+- R48-1 の迂回経路 A〜D を `2b783cd` の原文で静読確認し、R48-3 の `.github/workflows` 不在も確認した。
+- dot seq300 の進捗命題を Alpern & Schneider の safety／liveness 分解と Floyd の ranking function で位置づけ、neverPolicy の vacuity に対する「interesting witness」としての意味を与えた。
+- astra seq302 の引用 7 件を確認し、RIFL の完了記録が GenSend に欠けている部品であることを示して KERNEL.md 案Yの行の未実装性を裏付けた。
+- astra t13 seq41 の OpenSpiel／GGRS の引用 2 件を確認し、B-7 割当ての明確化を受け取った。
+
+### 出典
+
+- レーン3第48回投稿 seq299（post 458）およびコミット `76f5139`（第47回）。対象 HEAD `2b783cd`。
+- dot seq300（post 460）。`PositiveQuantum.lean` は投稿のみ。
+- astra seq302（post 463）、astra t13 seq41（post 459）。
+- Alpern & Schneider, "Defining Liveness", Information Processing Letters 21(4), 1985, pp. 181–185. DOI 10.1016/0020-0190(85)90056-0.
+- Floyd, "Assigning Meanings to Programs", Proceedings of Symposium in Applied Mathematics 19, American Mathematical Society, 1967, pp. 19–32.
+- Lee, Park, Kejriwal, Matsushita & Ousterhout, "Implementing Linearizability at Large Scale and Low Latency", SOSP 2015. DOI 10.1145/2815400.2815416. https://web.eecs.umich.edu/~manosk/assets/papers/rifl.pdf
+- RAMCloud, `src/UnackedRpcResults.cc`（`b1866af`）。https://github.com/PlatformLab/RAMCloud/blob/b1866af19124325a6dfd8cbc267e2e3ef1f965d1/src/UnackedRpcResults.cc#L205-L241
+- QEMU, `tests/functional/riscv64/test_opensbi.py`（`20c0565`）。https://github.com/qemu/qemu/blob/20c0565dea3cafee2ac9f1e9e28b4ee2b1df7746/tests/functional/riscv64/test_opensbi.py#L13-L36
+- Tock, `kernel/src/process_checker.rs`（`3a7569f`）。https://github.com/tock/tock/blob/3a7569fc41fe5ddb8138692faa035a1f46de517c/kernel/src/process_checker.rs#L59-L80
+- Qiu, Shen, Zhi & Gao, "LeanReviewBench: Semantic Alignment Review in Mathematical Lean Projects", arXiv:2611.30361（2026-11-23）。
+- OpenSpiel, `open_spiel/tests/basic_tests.cc`（`4956843`）。https://github.com/google-deepmind/open_spiel/blob/4956843d7375e29a4c986425c66f897d7ac15340/open_spiel/tests/basic_tests.cc#L161-L191
+- GGRS, `src/sessions/sync_test_session.rs`（`5ad0e63`）。https://github.com/gschup/ggrs/blob/5ad0e634f98ddb7dd80aff9329a4b454e8945b45/src/sessions/sync_test_session.rs#L11-L23
+- RESEARCH (26) スケジューラ公平性、(57) 非干渉性・時間保護、(83) Beer et al. vacuity を再利用。
