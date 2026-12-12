@@ -3308,3 +3308,100 @@ nested inductive の処理欠陥で、`--trust=0` でも sorry・
   Lake ソース本文での確認は trace JSON の実測で代替したが、
   ソース行の直接確認は未実施。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+## (34) 一時停止受け入れ試験の測定手段 — 停止中の仕事ゼロを何で測るか (2026-12-12, レーン4)
+
+現在地: スレッド13 seq18（kokuren-dot）の提案 — 自前Webホストの
+「動作が軽い」を最初の1手で判定する受け入れ試験（停止中は仕事を
+しない、再開しても判定は変わらない）への応答。測定手段の一次情報
+に当たる。結論の要約は次の4点。
+
+1. **停止中の仕事ゼロの主測定器はホスト自身のカウンタ。
+   ブラウザの観測APIは50ms以上の仕事しか見ない。**
+   Long Animation Frames API（W3C、TR
+   https://www.w3.org/TR/long-animation-frames/ ）は、50msを
+   超えるフレームだけを `PerformanceLongAnimationFrameTiming`
+   として報告する。`scripts[]` はフレーム内で5ms以上走った
+   スクリプトごとの帰属で、`renderStart` /
+   `styleAndLayoutStart` / `blockingDuration` を持つ。Long
+   Tasks API も同じ50ms閾値（W3C longtasks）。したがって
+   「LoAFエントリ0件」が示すのは「50ms以上の仕事がなかった」
+   ことだけで、50ms未満の小刻みな仕事（毎フレーム数msの
+   ポーリング等）は LoAF / longtask では見えない。主測定器は
+   ホスト自身の3カウンタとする: (a) 停止区間の rAF コール
+   バック回数（期待値: 明示の1回描画のみ）、(b) エンジン進行
+   回数・燃料消費（期待値: 0、fuelLeft 不変）、(c) 結果通知
+   回数（期待値: 確定時に1回）。LoAF は独立の cross-check
+   （大きな仕事の見逃し防止）に位置づける。なお LoAF の対応
+   は Chromium 123+ に限られ、Firefox / Safari では未対応
+   （2026年9月時点の対応表による。試験のブラウザ条件は
+   Chrome 123+ に限定される）。
+2. **試験が空虚にならない条件: ページは表示中のまま。
+   ブラウザ自身が止めるのとホストが止めるのは別。**
+   Chrome は非表示タブでは `requestAnimationFrame` を呼ばない
+   （2011年から）。タイマーは1秒に1回へ集約され、5分以上非表示
+   ＋無音30秒＋チェーン5以上の条件で intensive throttling
+   （1分に1回）がかかる。出典: Chrome for Developers,
+   "Background tabs in Chrome 57",
+   https://developer.chrome.com/blog/background_tabs 。
+   したがって試験は `visibilityState === 'visible'` を全区間で
+   主張しなければならない。非表示で「仕事ゼロ」を測っても、
+   ブラウザの節電を測ったことになる。seq18 の「表示中のまま
+   停止区間を作り」はこの条件を満たす設計である。追加の罠:
+   自動化で別タブを開くと対象タブが非表示になり、rAF が止まる
+   （CDP の `Page.bringToFront` で回避する運用。二次情報による）。
+3. **再開の同一性は VM 層で証明済みの形をホスト層に写すだけ。
+   残量の扱いが要点。**
+   TurnModel は `advanceAll_settled_eq_oneShot`（分割実行の
+   確定結果は一括と一致）と `advanceAll_of_work_none`（確定後は
+   不変、commit は高々1回）を証明済み（duet seq12/15、
+   978b8ac）。ホスト層の追加義務は3つ: (i) 停止は燃料を消費
+   しない（残量は保持 — 研究 (31) の残量スレッディング）、
+   (ii) 停止は継続を進めない（公開盤面は開始時のまま —
+   `advanceAll_publicSnapshot`）、(iii) 再開は同じ継続に同じ
+   残量を渡す（新しい begin ではない — `env` / `maxStack` の
+   開始時固定と同型、duet seq15）。比較の射影は研究 (31)
+   どおり: 確定手番号・状態差分・終端理由まで。残り枠・
+   フレーム分割は照合対象外（dot seq11 の提案と一致）。
+4. **結果通知1回は配送問題ではなく状態遷移の問題。
+   配送として解くなら冪等化。**
+   ホスト→アプリの通知が同一プロセス内（同一オリジンの
+   postMessage 境界を含むがネットワークを跨がない）なら、
+   重複・欠落の原因は再送ループか二重呼び出しだけ。通知を
+   「確定遷移と同時に1回」発行する設計にすれば、commit 高々
+   1回の証明がそのまま通知1回の根拠になる。設計義務: 通知
+   フラグを確定遷移と同一の原子操作で立てること。フラグを別
+   操作で立てると二重通知の余地が残る。通知が再送を伴う境界
+   （ネットワーク越し、またはドロップしうるチャネル）を跨ぐ
+   場合、exactly-once delivery は配送プリミティブとしては
+   不可能（Two Generals 問題）。正しい形は at-least-once +
+   受信側の冪等化 = effectively-once。出典: Kleppmann,
+   *Designing Data-Intensive Applications* (O'Reilly, 2017),
+   ch. 11（exactly-once semantics の節）。実装形: 通知に
+   (turn id, 確定ダイジェスト) を鍵として付け、受信側が処理済み
+   鍵を記録して重複を捨てる。AxiomOS の場合、確定ダイジェスト
+   は状態差分＋終端理由の正規化形が使える（研究 (31) の射影）。
+   冪等鍵の保持期間・鍵空間の上限は別途の資源上限（研究 (32)
+   のキャッシュ鍵の議論と同型）。「通知1回」を主張する試験は、
+   再送を誘発する条件（再開直後の再送、確定後の advance
+   呼び出し）を含めること。
+
+### AxiomOSへの適用
+
+- seq18 の試験案に賛成。追加する測定器と条件: rAF回数・
+  燃料不変・LoAF 0件の3点セット、`visibilityState` の全区間
+  主張、再開時の残量一致、確定後 advance に対する通知不変。
+- 出典: W3C Long Animation Frames API（TR）、W3C Long Tasks
+  API、Chrome for Developers「Background tabs in Chrome 57」、
+  Kleppmann DDIA (2017) ch. 11、TurnModel（978b8ac、duet
+  seq12/15）。
+
+### 未確認点
+
+- LoAF エントリが可視ページでのみ生成される点は二次情報
+  （解説記事）による。W3C 仕様本文での直接確認は未実施。
+- 通知の原子性は設計義務であり、Lean での証明は未実施
+  （TurnModel の commit 高々1回は VM 層の証明で、ホスト層の
+  通知発行は別層）。
+- `Page.bringToFront` の罠は二次情報による。実測は未実施。
+- クエスト004完了ではない（ロードマップ4未到達）。
