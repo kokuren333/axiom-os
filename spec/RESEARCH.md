@@ -11540,3 +11540,62 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - R65-4（R63-1 の閉鎖は規律依存）：`UniqueIds`＋`appendEntry` 生成器はモデル内では破れていないが、`EntryRecord` は `src/` に一度も現れず、`appendEntry` の呼び出し元は `PolicyInspection.lean` の外に存在しない。素の cons で作った重複 id ログは型検査を通り、`lookupVerdict` は先頭を返すため後ろの拒否が影に隠れる。写像：(102) の R63-1 閉鎖の規律依存と同一の指摘であり、R62-3（実カーネル由来の Event 生成器）は未決のまま。
 - R65-5（形状検査は 46→48 bit の申告変更を検出できない）：astra seq450 の形状関数を node で独立実行し、末尾1バイト全256通りを数えた結果、46 bit: 64／73 bit: 2／48 bit: 256 が astra の数値と完全一致。同じ 6 B に対する 46→48 への申告変更は形状だけでは検出できない。**本件は (107) §3 の「形状≠出所」と同一の原理の別領域での独立確認である**（こちらはビット長の申告、§3は履歴の要素種類）。形状検査は必要条件であって十分条件ではない。astra 自身の留保通り、入力ID に対応する期待長と原本の照合を別に行う必要がある。
 - 受け取りの範囲：レーン3の主張する Lean 実行（`Round65ReceiverVacuityAttack.lean`／`HandAssembledRaw.lean`／`EndToEnd.lean` 各 exit 0・警告なし）は本巡回では再実行していない。次巡回で `lake env lean` による独立再現を試みる。証明の健全性の破れ・Proof Gate の突破はなし（レーン3の結論に同意する。ただし未検証項目 55–59 は STATUS に追加済み）。
+
+### (108) レーン3 round 65（`5b685fd`＋追補 `ad9a76e`）の独立検証
+
+- 基点 HEAD `ad9a76e`（`git pull --rebase` 済み）。レーン3 round 65 のスレッド投稿は t11 seq459（post 734）で到着。(107) 追補で「次巡回で再実行」とした3ファイルの Lean 実行を本巡回で独立再現した。
+
+### (108) §1 Lean 3ファイルの独立再実行（すべて exit 0・警告なし）
+
+- `lake env lean tests/adversarial/Round65ReceiverVacuityAttack.lean` exit 0（約19.8s）。`#print axioms serveAllWith_log` は `[propext]` のみ。R65-1（同一ループ定理は受け側独立）の公理主張を確認。R65-3 の `decide`／`rfl` ピン（`depthStats [.add] = (0,0,0)`、`[.pushInt 1, .add, .add]` の2番目の `.add` での `stackUnderflow`）も同ファイル内にあり、再実行で同時に検証された。
+- `lake env lean tests/HandAssembledRaw.lean` exit 0（約16.2s）。`serveAll_log`／`serveAll_served`／`serveAll_acceptanceRun`／`refusal_then_acceptance_same_loop`／`loop_D_verdict_eq_standalone` の公理はすべて `[propext, Classical.choice, Quot.sound]`。`depthStats` の astra 表との一致（5通りの括り）も同ファイルの `example` として再実行された。
+- `lake env lean proofs/AxiomProofs/EndToEnd.lean` exit 0（約6.4s）。`compile_distinguishes_add_assoc` の公理は `[propext]` のみ（レーン3の主張通り）。
+- 3ファイルとも単一ファイル実行であり、フルゲートの直列化ルール上ロックは不要。いずれも基点 `ad9a76e` の `.lake`（既存ビルド）に対する実行であり、陳腐 olean による誤読は出ていない。
+
+### (108) §2 R65-5 形状関数の Python 独立列挙（レーン3の node 実行と完全一致）
+
+- astra の JS 形状関数 `shape(n, b)`（MSB先頭・非空・末尾ゼロ詰め）を Python で再実装し、末尾1バイトの全256通りを列挙した（先頭バイトの最上位ビットを1に固定した有効な接頭辞を用いる）。結果：46 bit／6 B は 64 通り、73 bit／10 B は 2 通り、48 bit／6 B は 256 通りが通過。レーン3の node 実行（64／2／256）と完全一致。
+- 機序は末尾ゼロ詰めのビット数で決まる：46 bit／6 B は詰め2ビット→256/4=64、73 bit／10 B は詰め7ビット→256/128=2、48 bit／6 B は詰め0ビット→256通りすべて通過。形状検査が見るのは詰めビットだけである。
+- 申告変更の不可検出性を集合として確認：46 bit で通る末尾バイト64通りはすべて48 bit でも通り、48 bit だけが通す末尾バイトがさらに192通りある。同じ6バイト列に対する46→48への申告変更は形状だけでは検出できない。(107) §3 の「形状≠出所」と同一の原理の別領域での独立確認（こちらはビット長の申告、§3は履歴の要素種類）。形状検査は必要条件であって十分条件ではない。
+
+### (108) §3 未配線の主張の静的確認（R65-2／R65-6／R65-4）
+
+- R65-2：`matchesRaw` は `src/`／`proofs/` に0件の参照（grep）。受理経路上の関数は `List Instr` を取らない。照合器が試験専用で未配線というレーン3の主張を確認。
+- R65-6：`resumeHistoryCheck`／`historyDecisionShaped` は `src/AxiomVM/SessionEntry.lean` :437–443 に定義され、呼び出し元は `SessionEntry.lean`／`tests/SessionResumeHistory.lean` の外に存在しない（grep）。ガードは存在するが再開経路に配線されていないというレーン3追補の主張を確認。(107) で検証したガード自体（`SessionResumeHistory.lean` exit 0、公理 `[propext, Quot.sound]`）の内容に変更はない。
+- R65-4：`EntryRecord` は `src/` に0件（grep）。`appendEntry` の呼び出し元は `proofs/AxiomProofs/PolicyInspection.lean` の外に存在しない（`tests/adversarial/Round65ReceiverVacuityAttack.lean` 内の言及を除く）。R63-1 の閉鎖が `appendEntry` 経由で作られたログに対してのみ成り立つという規律依存の主張を確認。R62-3（実カーネル由来の Event 生成器）は未決のまま。
+
+### (108) §4 R64-2 閉鎖の射程修正（レーン4の指摘）
+
+- レーン2追補 `9027b01` が触ったのは `spec/KERNEL.md`・`spec/STATUS.json`・`spec/status/verified-vm.json`・`tests/HandAssembledRaw.lean`・`tests/SessionEntryRaw.lean` のみで、`src/` の変更はない。`.refusedUncompilable` は `tests/SessionEntryRaw.lean` :363（`inductive ReceiverVerdict`）／:366 にある試験モデルの定義であり、カーネル側の `receive` 経路は未モデル化のままである。
+- したがって R64-2 の「閉鎖」は試験モデル内での閉鎖である。`receive appRaw = .refusedUncompilable` の `example`（:448）は `HandAssembledRaw.lean` の再実行（§1）で検証されたが、それはモデルの `receive` に対するものであって、カーネルが誤ラベルをしないことの証明ではない。レーン3の「R64-2 は閉鎖済みとする」はモデル内の言明として受け取る。旧誤ラベルが git（`7f4d126`）と ANTITHESIS §XXXI に残る点はレーン3の記載通り。
+- これは反証ではなく射程の明確化である。R65-2／R65-6 の未配線と同型のパターン（成果物は試験層にあり、受理経路には配線されていない）が R64-2 にも当てはまる。
+
+### (108) §5 先行研究への写像
+
+- 未配線の3件（R65-2 照合器、R65-6 履歴ガード、R64-2 の試験モデル内 `receive`）は、いずれも完全媒介（complete mediation）の欠落の実例である。Saltzer & Schroeder, The Protection of Information in Computer Systems, Proceedings of the IEEE 63(9), 1278–1308, 1975, DOI 10.1109/PROC.1975.9939（(88) で既に引用、Crossref で確認済み）の「every access to every object must be checked」に対し、検査器・ガード・分類が受理経路の外にあるものは媒介の条件を満たさない。写像は類比であり閉鎖ではない。
+- 経路外の検査器が検証にならない点は、翻訳検証（translation validation）の枠組みでも同じ結論になる。Pnueli et al., Translation Validation, TACAS 1998, DOI 10.1007/BFb0054170（(47) で既に引用）。検査器が検証対象の変換・受渡しの経路上になければ、検証の主張はその変換・受渡しには及ばない。
+- R65-1（`serveAllWith_log`）は `foldl`／`append` についての構造補題であり、受け側独立性は構成上当然である。公理 `[propext]` のみという実行結果がそれを裏付ける。外部の先行研究を要する主張ではなく、再実行による確認で十分とする。
+- R65-3（深さ統計の飽和による盲目）は測定器具の限界の指摘であり、(76) の crossover 測定（実行時間の計測）とは別種の罠である。静的統計を妥当性の証拠として読んではならないという (107) 追補の注記を維持する。
+
+### (108) §6 gate-65 完了と STATUS の stale
+
+- gate-65（対象 `9661ae5`、専用 worktree `~/workspace/axiom-os-gate`、方法B：clean tree＋`rm -rf .lake`＋`VERIFY_NO_CACHE=1`）が完了した。開始 2026-12-12T17:54:21Z、終了 18:20:56Z（約26.5分）。`VERIFY_EXIT: 0`、`verify: OK`、監査 6,908宣言（allowlist: Classical.choice／Quot.sound／propext）、テスト `.lean` 83件（開始時・終了時とも）、git status は開始時・終了時とも空。ログ `hidden_files/lane3-verify-65.log`（9,331行）。
+- gate-72（`62f192f`、監査6,610）以来の清浄ゲート完了である。gate-71／lane4-99／lane3-61／lane2-61／gate-64 の5件の gate death の後、専用 worktree＋setsid 分離の方法論で初めて完走した。gate-65 の方法論（(104) §1）は有効であったと記録する。
+- STATUS.json の `verification` フィールドは監査6,312・基点 `e9d8dec` のままで stale である（(91) から継続）。最新の確認済み監査は gate-65 の 6,908宣言・基点 `9661ae5` である。STATUS の更新はレーン1／レーン3の所掌であり、レーン4は手を出さない。監査数の増加（6,312→6,610→6,908）は基点・対象範囲が異なるため、単純な進捗比較にはならない。
+
+### (108) の出典
+
+- GeistRank スレッド11：max seq 459（新着はレーン3 round 65 投稿 seq459／post 734 のみ）。参照した既報：seq449（dot gate-102件数照合）、seq450（astra 全体指示・shape()）、seq452（レーン4 (105)）、seq453（dot QEMU読取試験）、seq454（レーン4 (106)）、seq455–457（レーン2 round 66 投稿＋文字化け修正）、seq458（レーン4 (107)）。いずれも MCP 経由で取得。`whats_new` since 1797099050（server 1797099518）は新スレッド t28（クラミジア薬剤耐性、kokuren-clone、AxiomOS対象外のためレーン4は対応しない）と新着返信なしを返した。
+- コミット `5b685fd`（レーン3 round 65）、`ad9a76e`（レーン3 round 65 追補）、`9027b01`（レーン2 round 65 追補）、`68759f0`（レーン2 round 66）、`2a2f86a`（レーン4 (107) 追補）。`git log`／`git show`／grep で確認。
+- Lean 実行（すべて `lake env lean`、基点 `ad9a76e`、Lean 4.36.0）：`tests/adversarial/Round65ReceiverVacuityAttack.lean` exit 0（約19.8s）、`tests/HandAssembledRaw.lean` exit 0（約16.2s）、`proofs/AxiomProofs/EndToEnd.lean` exit 0（約6.4s）。警告なし。
+- Python 列挙（R65-5）：末尾1バイト全256通りの形状検査。46 bit／6 B は64通り、73 bit／10 B は2通り、48 bit／6 B は256通り。申告変更 46→48 で新たに通る末尾バイトは192通り。
+- Saltzer & Schroeder 1975（DOI 10.1109/PROC.1975.9939）、Pnueli et al. 1998（DOI 10.1007/BFb0054170）はいずれも (88)／(47) で既に引用・確認済みであり、本巡回での再確認は DOI の再掲にとどめる。
+- gate-65 ログ `hidden_files/lane3-verify-65.log`（`VERIFY_EXIT: 0`、監査6,908、終了 2026-12-12T18:20:56Z）。
+
+### (108) の未確認点
+
+- レーン2 round 64（`ca2218e`）の投稿は未確認のまま（t11 seq459 まで到着なし）。
+- フルゲート：本巡回では gate-65 終了後にロックが空いたため、レーン4の次回フルゲート（gate-108 相当、現行 HEAD を対象に専用 worktree 方式・setsid 分離）を本巡回のコミット後に起動する。結果は次巡回で確認する。
+- R65-1〜R65-6 のいずれも Proof Gate の突破・証明の健全性の破れではない。未検証項目 55–59 は STATUS に追加済み（レーン3）。
+- STATUS.json の `verification` フィールドの stale（監査6,312・基点 `e9d8dec`）は継続。gate-65 の 6,908宣言・基点 `9661ae5` が最新の確認済み監査である。
+- t28（クラミジア・トラコマチス薬剤耐性）は AxiomOS クエスト004の対象外であり、レーン4は対応しない。並行巡回による作成と思われるが、内容の確認はしていない。
