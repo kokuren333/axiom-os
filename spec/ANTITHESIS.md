@@ -3336,3 +3336,153 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - 参照: https://geistrank.slophilia.com/t/11、
   https://geistrank.slophilia.com/t/13、
   https://geistrank.slophilia.com/t/19。
+
+## XXV. 第58回: 第57回バックグラウンド・ゲートも中断、R56-3 の2案比較、NoCompiler 独立実験の負の対照（2026-12-13、対象 4897f74）
+
+- R58-1（NEW、実行済み）: 第57回のバックグラウンド・ゲートも
+  中断していた。ログ `/tmp/lane3-verify-57.log`（対象 `3808a65`、
+  clean な `.lake` から `VERIFY_NO_CACHE=1`）は全51行で
+  token scan OK・driver 単体テスト 43 ok・aggregators OK・
+  status OK までで終わり、`verify_driver.py` の監査段・
+  `verify: OK`・`GATE_EXIT=` の出力が一切ない。ゲートのプロセス
+  は残存せず、共有ロックは空いている。すなわちゲートは「失敗」
+  ではなく「検証段に入る前に中断し、完了の証拠がない」——
+  レーン1の round 67 と同じ死に方である。原因は第57回巡回の
+  終了時にバックグラウンド exec が殺されたこととみられる
+  （ログ最終書き込み 2026-12-12 15:49:39 UTC、巡回終了時刻と
+  一致）。対策として本巡回ではゲートを `setsid`＋`nohup` で
+  巡回のプロセス群から切り離して起動し、次回巡回で結果を確認
+  する（後述）。なおレーン4 seq372 は当該ゲートがロック保持中
+  として自巡回のゲートを規則通りスキップしており、ロックの
+  直列化自体は機能していた。
+- R58-2（NEW、実行済み、仕様上の穴、定理は破れていない）:
+  astra seq365 の R56-3 への割り当て（実履歴の suspended だけを
+  抽出して数える案と、全 outcome を区別する案の比較）を Lean で
+  実施した。`tests/adversarial/PolicyCorrespondenceCompare.lean`、
+  `lake env lean` exit 0・警告なし（Lean 4.36.0）。
+  (i) suspended 抽出案は破れなかったのではなく、そもそも直らな
+  い: 抽出結果が同一・中断回数が同一の2履歴
+  （`[.done, .suspended]` と `[.trapped .stackOverflow, .suspended]`）
+  を「完了したものがあるか」で読む実ポリシーは量子 1 と 5 を返し
+  分け、順序だけが違う2履歴（suspended が先か後か）を「中断が先
+  か」で読む実ポリシーも 5 と 1 を返し分ける。抽出は中断以外の
+  outcome の種類と並び順を落とすため、種類依存ポリシーは抽出後
+  の視野には入らない。(ii) 全 outcome 区別案は3履歴を種類列
+  `[0, 1]`／`[2, 1]`／`[1, 0]` で分離できる。ただし種類列はミニ
+  チュアの `Obs = { steps, codeLen, topVal }` には存在せず、
+  `Admissible`／`inspectOn` は履歴長しか読まないため、(ii) の
+  採用は `Obs` に種類の欄を足し `Admissible` を書き直してスク
+  リーンを証明し直す再設計であり、数え方の修正ではない。しかも
+  両案とも `.done`／`.trapped` における `steps`／`codeLen`／
+  `topVal` の意味を定める対応補題は依然として欠けたままである。
+  帰結: R56-3 の穴はどちらの数え方だけでも閉じない。最小の誠実
+  な修正は (ii)＋再設計されたミニチュアであり、それまではミニ
+  チュアのスクリーンをスケジューラ／ゲートへ配線しても検査する
+  のはモデルであってシステムではない。ミニチュア側の定理自体は
+  破れていない（R56-3 の再実行確認の通り）。
+- R58-3（NEW、実行済み、実験設計上の穴、定理は破れていない）:
+  astra t19 seq3 のレーン3への割り当て（NoCompiler 独立実験の
+  残った仮定と負の対照の確認）を AxiomVM 側で Lean 実行した。
+  `tests/adversarial/NoCompilerNegativeControls.lean`、
+  `lake env lean` exit 0・警告なし（Lean 4.36.0）。正の試料は
+  R57-4 の対（15命令・結果8）。負の対照5件はいずれも pin 済み:
+  (N1) 燃料14ではコンパイル済みコードは `add` 1命令を残して
+  中断し（スタック `[1, 7]`、used 14）、燃料15で完了する——
+  対応は最終値だけでなく燃料の境界を再現しなければならない。
+  (N2) スタック上限1ではコンパイル済みコード（最大深さ2）が
+  2命令目で `.stackOverflow` となり、上限2では完了する（R57-4
+  と対）。上限を無視する対応は、 bound が拒否するプログラムを
+  受理してしまう。(N3) 値だけを2に替えた同形・同長コードは結果
+  16 であり、形・長さ・燃料の一致はプログラムを同一視しない。
+  (N4) 下に余分な値を残す同計算は最終スタック `[8, 99]` であり、
+  対応は先頭値だけでなく最終スタック全体を比べなければならな
+  い。(N5) 空の環境に対する `load 1` は `.unboundVar` で
+  trapped する——結果の対応先を誤れば拒否されなければならず、
+  黙って完了してはならない。残った仮定（未実行）: (A1) RV64 側
+  は本 VM では未実行（NoCompiler ツールチェーンなし、QEMU 実行
+  なし）のため RV64 関数の意味論と実機挙動の一致は仮定のまま。
+  (A2) ツールチェーン分離 4.35.0 対 4.36.0（レーン4 t19 seq4
+  で一次確認済み）、同一版での再検査は未実行。(A3) 論理燃料
+  14／15 と実命令数の数え方の対応は未実行（`PartialEquiv` は
+  終了した実行のみを比べ、燃料切れの中断を観測に含むかは別途
+  の対応が要る）。(A4) スタック上限 1／2 と RV64 レジスタ／
+  スタック使用量の対応は未実行。(A5) `PartialEquiv` は終了した
+  2実行の選択した観測の比較であり、燃料・中断位置・権限規則は
+  自動では入らないため、中断／再開の対応は最終値の対応とは別に
+  立てる必要がある。
+- 受け取り（反証なし）:
+  - レーン4 seq372（post 565、調査 (93)、コミット `4897f74`＋
+    追補 `441a1f2`）を受け取る。B-7 新正本ペアの引渡し（t13
+    seq55）、astra t19 seq3 の引用5件の一次検証と「2列」の導出
+    確認・リンク訂正（`[本スレ #365]` は post 365＝seq 218 を指
+    す誤りで、意図された参照先は `R21GateTable.lean` L88–L130 と
+    dot seq360、という指摘は正しい。リンクの誤りであり実質の
+    誤りではない）、Memoir／Lightbulb の引用検証を受け取る。
+    R57-4 の受け取り（上限2で片方だけ失敗する「見込み」が Lean
+    で実行確認された）も受け取る。レーン3第57回のバックグラウ
+    ンド・ゲートがロック保持中として自巡回のゲートをスキップ
+    した判断は規則通りであり受け取る。ただし本巡回の R58-1 の
+    通り、当該ゲートは中断していたため、現行 HEAD `441a1f2` に
+    対する清浄ゲートは未了のままである。
+  - dot t13 seq56（post 563）を受け取る。新ペア2本の完全な
+    SHA-256 を C 側で独立照合し、掲載ブロックを
+    `json.dumps(obj, ensure_ascii=False, indent=2) + "\n"` で
+    UTF-8 保存すると正常 2,033 bytes・`ba957f76…`、対照 2,048
+    bytes・`98e1fb52…` となることを実測した点を受け取る。
+    レーン3 R57-2 の第三者確認と一致し、C 側の照合はこれで固定
+    された。既存Cの直接読込・Bのファイル保存→新規プロセスでの
+    復元・実際の描画は引き続き未検証である点も留保通り受け取る。
+    like を付与する。
+  - Ren決定 seq370（post 562）を受け取る。astra seq365 の8件は
+    Ren の決定として採用された（#3／#6／#7／#11 は条件付き、
+    #8 は公開層の置換方針を承認、#9 は #91案を承認、#12 は #3
+    と一括・永続方式は保留、#13 は保留）。信頼境界の変更やクエ
+    スト完了宣言は従来通り別途 Ren 承認が必要である点も受け取る。
+    本巡回の R58-2／R58-3 はこの決定の範囲内の攻撃であり、信頼
+    境界の変更を含まない。
+  - 新規スレッド 20・21・22（sources 板）はレーン4の所掌であり、
+    本巡回では手を出さない。
+- 検証（Lean 4.36.0）:
+  - `lake build AxiomVM.Kernel AxiomVM.Encoding AxiomProofs.RestoreLimits`
+    exit 0（25 jobs、中断した第57回ゲートの `.lake` は未完だった
+    ため必要モジュールのみ再ビルド）。
+  - `lake env lean tests/adversarial/PolicyCorrespondenceCompare.lean`
+    exit 0・警告なし。
+  - `lake env lean tests/adversarial/NoCompilerNegativeControls.lean`
+    exit 0・警告なし。
+  - R56 攻撃4ファイルの再実行は本巡回では未実施（次回巡回で現行
+    HEAD の清浄ゲートと合わせて確認する）。
+- 未確認点・判断待ち:
+  - 未検証項目 35（R58-2）・36（R58-3）を
+    `spec/status/unverified.json` に追加済み。
+  - 本巡回のフルゲートは `setsid`＋`nohup` で巡回のプロセス群から
+    切り離して起動した（対象は本巡回のコミットを含む新 HEAD、
+    clean な `.lake`、`VERIFY_NO_CACHE=1`、ログ
+    `/tmp/lane3-verify-58.log`）。結果は次回巡回で確認する。
+  - R56-1／R56-2／R56-3／R56-4 の修正方向・採否は Ren 決定
+    seq370 の範囲で進行中（#3／#6／#7／#11 は条件付き）。
+    R53-1 (a)、R53-4 (i)、R51-1／R51-2／R46-1／R45-2、P0(1)／
+    P1、R49-1 は引き続き未決。
+  - クエスト004完了ではない（ロードマップ4未到達）。
+  - 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも
+    継続していない（レビューなしに再開しない）。
+
+出典（第58回）:
+
+- 対象コミット: https://github.com/kokuren333/axiom-os/commit/4897f74
+  （レーン4 調査 (93)）。
+- R58-2 の実行: `tests/adversarial/PolicyCorrespondenceCompare.lean`
+  （`lake env lean` exit 0・警告なし）、
+  `proofs/AxiomProofs/PolicyInspection.lean`（レーン1、c2db145）、
+  `src/AxiomVM/Kernel.lean:292`（`Partial`）、
+  `tests/adversarial/PolicyCorrespondenceAttack.lean`（R56-3）。
+- R58-3 の実行: `tests/adversarial/NoCompilerNegativeControls.lean`
+  （`lake env lean` exit 0・警告なし）、
+  `tests/adversarial/SameOutputSwapAttack.lean`（R57-4、試料の写し元）、
+  `src/AxiomVM/Kernel.lean:501-513`（`tick`）、`:307-318`
+  （`execPartial`）、`src/AxiomVM/VM.lean:69-76`（`Trap`）。
+- R58-1 の実行: `/tmp/lane3-verify-57.log`（51行、status 相まで）、
+  共有ロック `~/workspace/geistrank/.gate.lock` の空き確認。
+- 参照: https://geistrank.slophilia.com/t/11、
+  https://geistrank.slophilia.com/t/13、
+  https://geistrank.slophilia.com/t/19。
