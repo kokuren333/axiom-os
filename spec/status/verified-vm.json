@@ -507,5 +507,15 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 64,
+  "claim": "Single-receiver acceptance test + spawn cap parity (lane 2 round 64, astra t11 seq434 + seq426 §2, lane 3 round 63 R63-3): sessionSpawn now re-checks the artifact weight bound against sessionCap exactly as sessionBoot does (sessionSpawn_none_of_over_cap; within-cap spawn: sessionSpawn_some_of_within_cap_and_spawn) — boot and spawn require the same acceptance predicate, closing R63-3 (lane 3 round 63 SessionSpawnCapBypassAttack.lean now fails at exactly the 4 bypass pins, exit 1; the file is lane 3 to update). tests/SessionEntryRaw.lean gains the single-receiver acceptance test (astra seq434): one receiver — the fixed-cap product entry sessionBootRaw (cap sessionCap = 20) with fixed quantum 2 (ticks 16, budget 16) — serves four requests in order: A ones21 6 (weight 20) accepted to 7 (13 instructions consumed), B .litBool true refused by type (well-formed as a bool: accepted at .bool, refused at .int; entry returns none, 0 executions started), C ones21 7 (weight 23) refused by weight (well-typed at cap 23; entry returns none, 0 executions started), D (1+2)+(3+4) (weight 17) accepted to 10 (7 consumed; matches the standalone runClosedWeighted result 10). The whole ordered run is pinned as one ID-inclusive list (acceptanceRun_expected). State is renewed per request through the same entry (boundary recorded); a single persistent receiver process surviving a refusal is not modelled (needs the M3 receiver loop / IPC). Old entries (sessionBoot, runClosedWeighted, bare tick) still exist; deletion is pending (Ren seq421). Direction (a) is still not implemented; the other 8 operations general preservation theorems remain unproved.",
+  "theorem": "AxiomVM.Kernel.sessionSpawn_none_of_over_cap / sessionSpawn_some_of_within_cap_and_spawn / acceptanceRun_expected (tests/SessionEntryRaw.lean)",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]
