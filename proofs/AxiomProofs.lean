@@ -6,6 +6,7 @@ import AxiomProofs.Bounded
 import AxiomProofs.BranchSteps
 import AxiomProofs.Checker
 import AxiomProofs.CheckerCost
+import AxiomProofs.CompileDepth
 import AxiomProofs.CompileImage
 import AxiomProofs.Completeness
 import AxiomProofs.ConfigMatchGap

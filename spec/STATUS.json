@@ -828,6 +828,15 @@
       ]
     },
     {
+      "claim": "Compile depth: stack-depth profile of compiled code (lane 1 round 102, proofs/AxiomProofs/CompileDepth.lean): every instruction has a fixed stack effect (push/load +1, binary operator -1, .select -2); every compiled program ends at depth exactly 1 (compile_depth) and no non-empty prefix ever dips below depth 1 (compile_prefix_depth). A split of a program into two compiled parts is unique when it exists (compile_split_unique); in fact no compiled program splits into two compiled parts at all (compile_no_split) — the proof-side counterpart of lane3 round 82 R82-1, proved independently from the attack side (tests/adversarial/Round82SplitDepthAttack.lean), two independent depth-argument implementations agreeing. The .add tail on A has no checked source (no_raw_compiles_A_add), closing the lane-3 round-79/80 operator-tail question for .add on A; with round 101 (.pushNat) the single-instruction-tail phantom readings are all wire-only. Closes the compile-image split question left open by lane 1 round 101.",
+      "theorem": "AxiomProofs.CompileDepth.compile_depth, AxiomProofs.CompileDepth.compile_prefix_depth, AxiomProofs.CompileDepth.compile_split_unique, AxiomProofs.CompileDepth.compile_no_split, AxiomProofs.CompileDepth.no_raw_compiles_A_add, AxiomProofs.CompileDepth.codeOnes7_depth_take, AxiomProofs.CompileDepth.codeOnes7_drop_odd_take2",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
       "claim": "Phantom window in full (lane 2 round 78, R73-2 follow-up): tests/DecodeColumns.lean -- the decoder accepts trailing zero bits exactly when their count is a multiple of 5 (each 5-bit group a complete .pushNat 0), and rejects every other count. Pinned by decide through the tests-side walker: k=1..4 none (partial pushNat tag/unary), k=5 16 positions ending at 89 (one phantom), k=6..9 none (one complete phantom plus a partial next instruction), k=10 17 positions ending at 94 (two phantoms); the product decodeCode agrees (84+5 -> some (codeOnes8 ++ [.pushNat 0]), 84+10 -> some (codeOnes8 ++ [.pushNat 0, .pushNat 0])). Summary theorem decodeColumns_C_phantomWindow78, axioms [propext]. Scope: host-side Lean checks only; the padding rule (strip at transport vs reject in the decoder) stays an open spec decision, and 'no Raw compiles to codeC ++ [.pushNat 0]' stays unproved. The phantom is unbounded, not a one-off edge case.",
       "theorem": "decodeColumns_C_phantomWindow78",
       "axioms": [

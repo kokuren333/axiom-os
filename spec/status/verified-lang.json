@@ -473,5 +473,15 @@
    "propext",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 77,
+  "claim": "Compile depth: stack-depth profile of compiled code (lane 1 round 102, proofs/AxiomProofs/CompileDepth.lean): every instruction has a fixed stack effect (push/load +1, binary operator -1, .select -2); every compiled program ends at depth exactly 1 (compile_depth) and no non-empty prefix ever dips below depth 1 (compile_prefix_depth). A split of a program into two compiled parts is unique when it exists (compile_split_unique); in fact no compiled program splits into two compiled parts at all (compile_no_split) — the proof-side counterpart of lane3 round 82 R82-1, proved independently from the attack side (tests/adversarial/Round82SplitDepthAttack.lean), two independent depth-argument implementations agreeing. The .add tail on A has no checked source (no_raw_compiles_A_add), closing the lane-3 round-79/80 operator-tail question for .add on A; with round 101 (.pushNat) the single-instruction-tail phantom readings are all wire-only. Closes the compile-image split question left open by lane 1 round 101.",
+  "theorem": "AxiomProofs.CompileDepth.compile_depth, AxiomProofs.CompileDepth.compile_prefix_depth, AxiomProofs.CompileDepth.compile_split_unique, AxiomProofs.CompileDepth.compile_no_split, AxiomProofs.CompileDepth.no_raw_compiles_A_add, AxiomProofs.CompileDepth.codeOnes7_depth_take, AxiomProofs.CompileDepth.codeOnes7_drop_odd_take2",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]
