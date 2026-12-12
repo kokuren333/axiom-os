@@ -21,6 +21,7 @@ import AxiomProofs.TickSlices
 import AxiomProofs.SchedulerWaitWire
 import AxiomProofs.RestoreCheck
 import AxiomProofs.NotifyDedup
+import AxiomLang.Entry
 
 /-!
 # Lane 3 adversarial tests (attacked commit: 3cc9cdb)
@@ -1910,3 +1911,111 @@ example : EventW.apply 1 stWire (EventW.sendWire 0 0 (.nat (2 ^ 64))) = stWire :
 
 example : (EventW.sendWire 0 0 (.nat (2 ^ 64))).reject = some .outOfRange :=
   (sendWire_apply_refused 1 stWire (by decide)).2
+
+/-! ## Round 21 (8aeb80b + astra seq 103, lane1 61c43ef, Ren seq 107)
+
+The targets are astra's overall-design antithesis review (seq 103) and
+the lane-1 fuel-connection theorem (61c43ef).  All three attacks below
+were executed in a scratch file (Lean 4.36.0, exit 0) before being
+moved here.  No theorem is broken.  R21-1 and R21-2 execute astra's
+two static scenarios: the restore checks accept both, and the runs
+diverge (R21-1) / resurrect a revoked capability (R21-2).  R21-3 shows
+the weighted gate is not consulted on the Kernel path: a computation
+whose `Raw` weight is 299 is refused by the gate at 20, while a
+hand-built 199-instruction code list computing the same value is
+admitted by `checkBoot` and runs to completion under `tick`.
+-/
+
+-- R21-1: astra seq 103 section 1 (executed). Same code `[.pushInt 7]`,
+-- same boot (1,1), empty history/boxes, pid 1 only, env/caps empty,
+-- maxStack 1. A: empty stack. B: stack [.int 0]. Both pass `checkBoot`
+-- and `checkRestoreBoot 1 1`; one tick finishes A with 7 and traps B
+-- with stackOverflow. The checks see only the stack *length*, so the
+-- same code and configuration cannot distinguish a reachable
+-- continuation from a forged one. Reachability of B from a legitimate
+-- 1-instruction interrupt is NOT proved here (that proof is lane 1/2
+-- work); what is executed is acceptance plus divergence.
+def pA21 : Process :=
+  { pid := 1, code := [.pushInt 7], env := [], stack := [], caps := [], maxStack := 1 }
+
+def pB21 : Process :=
+  { pid := 1, code := [.pushInt 7], env := [], stack := [.int 0], caps := [], maxStack := 1 }
+
+def stA21 : KernelState :=
+  { ready := [pA21], finished := [], trapped := [], boxes := [],
+    capacity := 1, maxChannels := 1,
+    maxProcesses := 1, maxCode := 1, maxEnv := 0, maxStackLimit := 1, maxCaps := 0 }
+
+def stB21 : KernelState := { stA21 with ready := [pB21] }
+
+example : checkBoot stA21 = true := by decide
+example : checkBoot stB21 = true := by decide
+example : checkRestoreBoot 1 1 stA21 = true := by decide
+example : checkRestoreBoot 1 1 stB21 = true := by decide
+example : (tick 1 stA21).finished = [(1, [.int 7])] := by decide
+example : (tick 1 stB21).trapped = [(1, .stackOverflow)] := by decide
+
+-- R21-2: astra seq 103 section 2 (executed). S: pid 1 holds `.send 0`.
+-- T: the same state after `revokeHeldCap`. S passes `checkRestoreBoot`,
+-- the send succeeds from S and fails from T, so restoring the saved S
+-- resurrects the revoked capability. Ren decision material (M5
+-- rollback scope): whether restore is meant to include capabilities,
+-- or must be checked against the current revocation policy/generation.
+def pSend21 : Process :=
+  { pid := 1, code := [], env := [], stack := [], caps := [.send 0], maxStack := 1 }
+
+def stS21 : KernelState :=
+  { ready := [pSend21], finished := [], trapped := [], boxes := [],
+    capacity := 1, maxChannels := 1,
+    maxProcesses := 1, maxCode := 0, maxEnv := 0, maxStackLimit := 1, maxCaps := 1 }
+
+def stT21 : KernelState := revokeHeldCap stS21 1 (.send 0)
+
+example : checkRestoreBoot 1 1 stS21 = true := by decide
+example : (sendMsg stS21 1 0 (.nat 0)).isSome = true := by decide
+example : (sendMsg stT21 1 0 (.nat 0)).isSome = false := by decide
+example : (sendMsg stS21 1 0 (.nat 0)).map (fun s => s.boxes)
+    = some [(0, [.nat 0])] := by decide
+
+-- R21-3: the weighted gate is not on the Kernel path (61c43ef,
+-- executed). A 100-term sum of ones has `Raw` weight 299, so the gate
+-- at maxWeight 20 refuses it; the hand-built 199-instruction code
+-- list computing the same value is admitted by `checkBoot` and runs
+-- to 100 under `tick`. This is NOT a counterexample to
+-- `weighted_gate_to_select_vm` (that theorem is conditional on the
+-- gate having been applied). It shows the gate is not applied on the
+-- Kernel path: `Process.code` is a plain `List Instr`, `tick` runs
+-- whatever it holds, and no Kernel definition references
+-- `checkClosedWeighted` or `compile`. Enforcement today is host
+-- discipline (STATUS documents spawn/tick as "host-driven by raw
+-- name"); the M4 claim that only Proof-Gate-passed code runs still
+-- lacks entry-wiring evidence (dot seq 100).
+def ones21 : Nat → Raw
+  | 0 => .litInt 1
+  | n + 1 => .add (ones21 n) (.litInt 1)
+
+def code21 : List AxiomVM.Instr :=
+  List.replicate 100 (AxiomVM.Instr.pushInt 1) ++ List.replicate 99 AxiomVM.Instr.add
+
+def pGate21 : Process :=
+  { pid := 1, code := code21, env := [], stack := [], caps := [], maxStack := 200 }
+
+def stGate21 : KernelState :=
+  { ready := [pGate21], finished := [], trapped := [], boxes := [],
+    capacity := 1, maxChannels := 1,
+    maxProcesses := 1, maxCode := 0, maxEnv := 0, maxStackLimit := 200, maxCaps := 0 }
+
+theorem weight_ones21 : ∀ n, Raw.weight (ones21 n) = 3 * n + 2 := by
+  intro n
+  induction n with
+  | zero => rfl
+  | succ n ih => simp only [ones21, Raw.weight, ih]; omega
+
+example : Raw.weight (ones21 99) = 299 := by rw [weight_ones21]
+
+example : checkClosedWeighted 20 .int (ones21 99) = none := by
+  simp [checkClosedWeighted, weight_ones21]
+
+example : checkBoot stGate21 = true := by decide
+set_option maxRecDepth 10000 in
+example : (tick 200 stGate21).finished = [(1, [.int 100])] := by decide
