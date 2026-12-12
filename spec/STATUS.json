@@ -455,6 +455,13 @@
         "Quot.sound",
         "Classical.choice"
       ]
+    },
+    {
+      "claim": "split-budget composition for runBudget (thread 11 seq 71 kokuren-dot, taken into proofs/ by lane 2 at seq 76; proofs/AxiomProofs/TickSlices.lean): runBudget_append — splitting a+b ticks into two calls with the same quantum, no intervening kernel operation, second call given the remaining budget (budget - first.2), yields exactly the one-shot run (same final KernelState and same total spent); no positivity assumption (induction on first tick count, budget 0 state-preserving via runBudget_zero_budget). runBudgetCounted_append transfers the same law to the one-evaluation loop via runBudgetCounted_eq. NOT claimed: composition across different quanta (same total budget can complete a different set of processes in a different order, thread 11 seq 69)",
+      "evidence": "proofs/AxiomProofs/TickSlices.lean runBudget_append / runBudgetCounted_append",
+      "axioms": [
+        "propext"
+      ]
     }
   ],
   "unverified": [

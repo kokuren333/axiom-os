@@ -1,4 +1,5 @@
 import AxiomProofs.KernelSlices
+import AxiomVM.TickCounted
 
 /-!
 # Quantum split independence lifted to `tick` (lane 5)
@@ -543,5 +544,57 @@ theorem runBudget_eq_runQuanta (quantum : Nat) :
         (budget + 1 - tickUsed (min quantum (budget + 1)) st)
         (tick (min quantum (budget + 1)) st)
       exact ⟨min quantum (budget + 1) :: ks, hks⟩
+
+/-- Split-budget composition (`runBudget_append`, thread 11 seq 71,
+    kokuren-dot; taken into `proofs/` by lane 2 at seq 76).
+
+    Splitting `a + b` ticks into two `runBudget` calls with the *same*
+    quantum, no other kernel operation in between, and the second call
+    given the remaining budget (`budget - first.2`), yields exactly the
+    one-shot run: same final kernel state and same total spent count.
+    No positivity assumption is needed: induction is on the first tick
+    count, so zero-spent ticks still progress, and budget `0` is
+    state-preserving on both sides (`runBudget_zero_budget`).
+
+    Not claimed here: the same does *not* hold when the quantum
+    changes between the two calls — with the same total budget, a
+    different quantum can complete a different set of processes in a
+    different order (thread 11 seq 69).  Only the same-quantum,
+    remaining-budget form above transfers to replay comparisons. -/
+theorem runBudget_append (q a b budget : Nat) (st : KernelState) :
+    runBudget q (a + b) budget st =
+      let first := runBudget q a budget st
+      let second := runBudget q b (budget - first.2) first.1
+      (second.1, first.2 + second.2) := by
+  induction a generalizing budget st with
+  | zero => simp [runBudget]
+  | succ a ih =>
+      cases budget with
+      | zero => simp only [runBudget_zero_budget, Nat.sub_zero, Nat.zero_add]
+      | succ n =>
+          simp only [Nat.succ_add]
+          let u := tickUsed (min q (n+1)) st
+          let s := tick (min q (n+1)) st
+          let first := runBudget q a (n+1-u) s
+          let next := runBudget q b (n+1 - (u+first.2)) first.1
+          change
+            ((runBudget q (a+b) (n+1-u) s).1, u + (runBudget q (a+b) (n+1-u) s).2)
+              = (next.1, u + first.2 + next.2)
+          rw [ih (n+1-u) s]
+          have h : n+1-u-first.2 = n+1-(u+first.2) := Nat.sub_sub _ _ _
+          change ((runBudget q b (n+1-u-first.2) first.1).1,
+            u + (first.2 + (runBudget q b (n+1-u-first.2) first.1).2)) =
+            (next.1, u + first.2 + next.2)
+          rw [h, Nat.add_assoc]
+
+/-- The same split-budget composition for the one-evaluation loop
+    (`runBudgetCounted`, lane 5), by transfer through
+    `runBudgetCounted_eq`. -/
+theorem runBudgetCounted_append (q a b budget : Nat) (st : KernelState) :
+    runBudgetCounted q (a + b) budget st =
+      let first := runBudgetCounted q a budget st
+      let second := runBudgetCounted q b (budget - first.2) first.1
+      (second.1, first.2 + second.2) := by
+  simpa only [runBudgetCounted_eq] using runBudget_append q a b budget st
 
 end AxiomVM.Kernel
