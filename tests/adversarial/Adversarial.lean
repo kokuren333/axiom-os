@@ -1589,6 +1589,15 @@ example : (runClosedStepsBoundedSized 20 8 0 1 (.arrow .int .int)
 -- `{emitLog, delegate emitLog}`; the child then grants `emitLog`
 -- onward.  `grantDelegated`'s meta-bit discipline is bypassed
 -- through `spawn`, whose check is `capsSubset` only.
+--
+-- CLOSED (lane 3 round 63): the Ren-approved #91 rule (lane 2
+-- round 60, `ef98527`, Ren seq370) adds the second-level
+-- delegate check to `spawn`: a `delegate c` in the child's list
+-- requires the parent to hold `delegate (delegate c)`. The
+-- spawn below is now refused, and gate-74 (target `4ffb8ac`,
+-- the first clean gate after #91) failed exactly on these
+-- three pins asserting the old bypass. The pins now assert the
+-- closure; the bypass itself is gone.
 def parent18 : AxiomVM.Kernel.Process :=
   { pid := 1, code := [], env := [], stack := [],
     caps := [.spawn, .emitLog, .delegate .emitLog], maxStack := 16 }
@@ -1604,19 +1613,25 @@ def st18 : AxiomVM.Kernel.KernelState :=
   { ready := [parent18, dst18], finished := [], trapped := [],
     boxes := [], maxCaps := 256 }
 
-example : (AxiomVM.Kernel.spawn parent18 child18 st18).isSome = true := by
+-- R17-5 closed by #91: the parent lacks
+-- `delegate (delegate .emitLog)`, so the spawn is refused.
+example : (AxiomVM.Kernel.spawn parent18 child18 st18).isSome = false := by
   decide
 
 example : (AxiomVM.Kernel.spawn parent18 child18 st18).map
     (fun s => s.ready.map AxiomVM.Kernel.Process.pid) =
-    some [1, 3, 2] := by decide
+    none := by decide
 
 -- The parent cannot grant the delegation bit itself: it holds no
 -- `delegate (delegate .emitLog)`.
 example : (AxiomVM.Kernel.grantDelegated st18 1 2
     (.delegate .emitLog)).isSome = false := by decide
 
--- But the spawned child can grant `.emitLog` onward to pid 3.
+-- Hypothetical only since #91 (round 63): a child holding
+-- `.delegate .emitLog` could still grant `.emitLog` onward to
+-- pid 3 if it were resident -- but the spawn that would put it
+-- there is now refused, so this path no longer starts from
+-- `spawn`.
 example : (AxiomVM.Kernel.grantDelegated
     { st18 with ready := [parent18, dst18, child18] } 2 3
     .emitLog).isSome = true := by decide
@@ -1884,6 +1899,13 @@ example : queueOf stDup20.boxes 0 = [.nat 0, .nat 1] := by decide
 -- `delegate (delegate .emitLog)` can grant `.delegate .emitLog`
 -- directly; a parent WITHOUT it cannot (round 18) — yet both spawn
 -- the identical child holding `.delegate .emitLog`.
+--
+-- CLOSED (lane 3 round 63) by the same #91 rule as R17-5
+-- (`ef98527`, Ren seq370): `spawn` is now sensitive to the
+-- meta-bit too. The parent WITH the double delegate spawns the
+-- child; the parent WITHOUT it is refused. The old pin asserted
+-- the two spawns give the same ready list; the new pin asserts
+-- they differ.
 def parent20meta : Process :=
   { pid := 1, code := [], env := [], stack := [],
     caps := [.spawn, .emitLog, .delegate .emitLog,
@@ -1900,7 +1922,7 @@ example : (spawn parent20meta child18 stMeta20).isSome = true := by decide
 
 example : (spawn parent20meta child18 stMeta20).map
     (fun s => s.ready.map Process.pid)
-    = (spawn parent18 child18 st18).map (fun s => s.ready.map Process.pid) := by
+    ≠ (spawn parent18 child18 st18).map (fun s => s.ready.map Process.pid) := by
   decide
 
 -- R20-6 (residual, not a break): the R19-2 fix makes input refusals
