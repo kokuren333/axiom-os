@@ -550,17 +550,27 @@ theorem runBudget_eq_runQuanta (quantum : Nat) :
 
     Splitting `a + b` ticks into two `runBudget` calls with the *same*
     quantum, no other kernel operation in between, and the second call
-    given the remaining budget (`budget - first.2`), yields exactly the
+    given the remaining budget (`budget - first.2`) *and* the remaining
+    tick count (`b`, not a fresh full count), yields exactly the
     one-shot run: same final kernel state and same total spent count.
     No positivity assumption is needed: induction is on the first tick
     count, so zero-spent ticks still progress, and budget `0` is
     state-preserving on both sides (`runBudget_zero_budget`).
 
+    The "remaining ticks" half of the contract is load-bearing:
+    carrying only the budget and reusing the tick count diverges from
+    the one-shot run (spec/ANTITHESIS.md §U-5: 3-instruction process,
+    quantum 1, budget 3 — one-shot 2 ticks leaves pid 1 ready, while
+    1 tick + remaining budget with 2 ticks completes it).  The theorem
+    as stated splits `a + b` into `a` then `b`, so both remainders are
+    carried.
+
     Not claimed here: the same does *not* hold when the quantum
     changes between the two calls — with the same total budget, a
     different quantum can complete a different set of processes in a
     different order (thread 11 seq 69).  Only the same-quantum,
-    remaining-budget form above transfers to replay comparisons. -/
+    remaining-budget-and-ticks form above transfers to replay
+    comparisons. -/
 theorem runBudget_append (q a b budget : Nat) (st : KernelState) :
     runBudget q (a + b) budget st =
       let first := runBudget q a budget st

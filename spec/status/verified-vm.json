@@ -1,324 +1,324 @@
 [
-  {
-    "_order": 9,
-    "claim": "VM semantic preservation for first-order fragment (compile success + first-order env => sufficient fuel/stack bound execution pushes encoding of Expr.eval)",
-    "theorem": "AxiomVM.compile_correct",
-    "axioms": [
-      "propext",
-      "Classical.choice",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 10,
-    "claim": "VM stack bound invariant (continuing execution never exceeds maxStack; push beyond traps)",
-    "theorem": "AxiomVM.exec_stack_bound",
-    "axioms": [
-      "propext",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 11,
-    "claim": "VM step bound: remaining fuel <= initial fuel; fuel monotonicity; code concatenation decomposition",
-    "theorem": "AxiomVM.exec_fuel_le / exec_fuel_mono / exec_append",
-    "axioms": [
-      "propext",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 14,
-    "claim": "VM closed-form resource budget: budget e = (compiled code length, stackDepth e) computable before execution; exact-fuel semantic preservation (residual fuel 0) and fuel minimality (below code length never continues); stack budget sufficient, minimality not claimed",
-    "theorem": "AxiomVM.budget_correct / compile_budget_correct / exec_fuel_exact / exec_fuel_minimal",
-    "axioms": [
-      "propext",
-      "Classical.choice",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 17,
-    "claim": "VM binary encoding v0 (bitstream, 4-bit tags, unary Nat immediates): decode(encode(code))=code round-trip, canonicality encode(decode(bits))=bits for accepted bitstreams (no malleability), malformed/truncated/unknown-tag/negative-zero/trailing-garbage rejection, and budget theorem transported across serialization (runEncoded with exact budget yields Expr.eval encoding). Unary immediates are exponential in literal bit-length: reference format fixing the interface, not a compact final format.",
-    "theorem": "AxiomVM.decodeCode_encodeCode / encodeCode_decodeCode / runEncoded_encodeCode / budget_runEncoded_correct",
-    "axioms": [
-      "propext",
-      "Classical.choice",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 19,
-    "claim": "M3 first slice kernel model: deterministic round-robin scheduler over VM processes (execPartial quantum execution with exact resume suffix, agreement with exec, stack bound preserved), scheduling never changes pid/capabilities, process count preserved over ticks, spawn requires spawn capability and child caps subset of parent (no amplification), attenuation subset-only. Model only: not integrated into Proof Gate/language effects (trust-boundary proposal pending human approval); IPC, grant/revocation, fairness beyond round-robin order, per-process lifetime fuel budget not modelled/proved",
-    "theorem": "AxiomVM.Kernel.execPartial_used_le / execPartial_suspended_suffix / execPartial_done_exec / execPartial_stack_bound / tick_caps_preserved / runTicks_count_preserved / spawn_caps_subset / spawn_no_amplify / attenuate_subset",
-    "axioms": [
-      "propext",
-      "Classical.choice",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 22,
-    "claim": "M3 second slice IPC mailboxes: capability-checked FIFO queues per channel (send requires Cap.send chan, recv requires Cap.recv chan, no-cap gives none), send appends at tail, recv returns head leaving exact tail, other channels unchanged, empty recv is none, send-then-recv on empty channel returns sent value leaving empty. Messages are Values only (cannot carry capabilities); queues unbounded, non-blocking only, not integrated into Proof Gate/language effects (trust-boundary proposal pending human approval)",
-    "theorem": "AxiomVM.Kernel.sendMsg_requires_cap / recvMsg_requires_cap / sendMsg_no_cap / recvMsg_no_cap / sendMsg_queue / recvMsg_fifo / sendMsg_other_unchanged / recvMsg_empty / sendMsg_recvMsg_empty",
-    "axioms": [
-      "propext",
-      "Classical.choice",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 23,
-    "claim": "M3 interface hardening after lane3 round 3 (ANTITHESIS section H, six quantification-scope holes): spawn requires resident parent in ready, child caps subset, parent spawn cap, child pid fresh against ready/finished/trapped, child initial stack within maxStack (fabricated parent / duplicate pid / over-bound child rejected); IPC is pid-referenced with caps read from resident process record and mailboxes inside KernelState (non-resident pid can neither send nor receive), duplicate channel entries normalised by queueOf concatenation + setQueue single-entry rewrite (no shadowing/loss); progress measure (total remaining code + ready count) strictly decreases per tick at quantum >= 1 and ready drains within measure ticks (quantum 0 outside guarantee); WellFormed (ready pid uniqueness, channel uniqueness, stack bounds) preserved by tick/spawn/sendMsg/recvMsg. Still model only, not integrated into Proof Gate/language effects (human approval pending); queue-length bound, child code/env length bound, finished/trapped history cap not built",
-    "theorem": "AxiomVM.Kernel.spawn_requires / spawn_not_resident / spawn_duplicate_pid / spawn_stack_over / sendMsg_not_resident / recvMsg_not_resident / tick_measure_lt / runTicks_ready_empty_of_measure_le / tick_wellFormed / spawn_wellFormed / sendMsg_wellFormed / recvMsg_wellFormed",
-    "axioms": [
-      "propext",
-      "Classical.choice",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 26,
-    "claim": "M3 bounded IPC queues: KernelState.capacity is kernel configuration fixed at state creation and changed by no operation (tick/spawn/send/recv capacity preservation); sendMsg succeeds only below capacity, a full channel rejects regardless of capability (no drop/overwrite), successful send leaves queue length <= capacity enforced by the send itself; WellFormed extended with per-channel queue length <= capacity and preservation re-proved. Bound is per channel only: channel count and single-message Value size unbounded, total memory bound not closed; blocking receive/grant/revocation still not modelled",
-    "theorem": "AxiomVM.Kernel.sendMsg_full / sendMsg_queue_length_le / tick_capacity / spawn_capacity / recvMsg_capacity / sendMsg_wellFormed / recvMsg_wellFormed",
-    "axioms": [
-      "propext",
-      "Classical.choice",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 27,
-    "claim": "M3 channel-entry bound and total queued bound: KernelState.maxChannels is kernel configuration fixed at state creation and changed by no operation (tick/spawn/send/recv preservation); sendMsg succeeds only if resulting channel-entry count <= maxChannels, so sending on a new channel at the entry limit is rejected regardless of capability while sending on an existing channel never grows the count; entry bound kept as separate invariant from WellFormed (tick/spawn boxes unchanged, recv never grows entry count, send enforces bound); in a well-formed state within the entry bound total queued messages <= maxChannels * capacity. Bound is message count, not bytes: single-message Value size unbounded; blocking receive/grant/revocation still not modelled",
-    "theorem": "AxiomVM.Kernel.sendMsg_new_channel_at_limit / sendMsg_boxes_length_le / tick_maxChannels / spawn_maxChannels / sendMsg_maxChannels / recvMsg_maxChannels / tick_boxes / spawn_boxes / recvMsg_boxes_length_le / WellFormed.totalQueued_le",
-    "axioms": [
-      "propext",
-      "Classical.choice",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 28,
-    "claim": "M3 wire-frame IPC byte bound: WireValue fixed frame (1-byte tag + 8-byte payload = 9 bytes) at IPC boundary only; packValue accepts exactly 64-bit-representable values (nat < 2^64, -2^63 <= int < 2^63, any bool) and rejects out-of-range without truncation; unpack(pack v)=v and pack(unpack w)=w for valid w; sendWire gates sendMsg (out-of-range rejected with no successor state, accepted value queued exactly); WireFormed (every queued value packable) preserved by sendWire/recvMsg/tick/spawn; well-formed wire-formed state within channel-entry bound has total queued frame bytes <= 9*maxChannels*capacity. Bound is the proposed serialization format only, not Lean heap or whole-kernel memory; raw sendMsg still admits unpackable values (sendWire as sole entry awaits trust-boundary human approval); frame byte-layout encode/decode not built",
-    "theorem": "AxiomVM.Kernel.packValue_some_valid / unpackValue_packValue / packValue_unpackValue / packValue_nat_none_iff / packValue_int_none_iff / sendWire_rejects_out_of_range / sendWire_eq_sendMsg / sendWire_queue / sendWire_wireFormed / recvMsg_wireFormed / tick_wireFormed / spawn_wireFormed / WellFormed.totalWireBytes_le",
-    "axioms": [
-      "propext",
-      "Classical.choice",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 29,
-    "claim": "M3 wire-frame byte layout: encodeWire fixes tag byte (0 nat / 1 int / 2 bool) plus 8 little-endian payload bytes (signed as two's-complement residue i % 2^64), bytes modelled as Nat below 256; every encoding is exactly 9 bytes with all bytes < 256; valid frames round-trip decode(encode w)=w; decoding is canonical (accepted byte strings re-encode to exactly themselves and accepted frames are valid, no malleable second spelling); wrong length, unknown tag, byte >= 256 and bool payload other than 0/1 are rejected; packable values survive pack-encode-decode-unpack exactly. Proposed serialization format of the model only: no socket/file/device performs this encoding, sendWire as sole IPC entry still awaits trust-boundary human approval, channel ids/metadata outside the 9-byte bound",
-    "theorem": "AxiomVM.Kernel.encodeWire_length / encodeWire_mem_lt / decodeWire_encodeWire / encodeWire_decodeWire / decodeWire_length_ne / decodeWire_encodeWire_pack",
-    "axioms": [
-      "propext",
-      "Classical.choice",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 32,
-    "claim": "M3 spawn resource bounds: KernelState.maxProcesses/maxCode/maxEnv/maxStackLimit are kernel configuration fixed at state creation and changed by no operation (tick/spawn/send/recv preservation); spawn succeeds only if resulting total process-record count (ready+finished+trapped, history included) <= maxProcesses and child code length <= maxCode, env length <= maxEnv, declared maxStack <= maxStackLimit, so at-limit spawn and over-bound code/env/maxStack children are rejected regardless of capability and successful spawn leaves totalProcesses <= maxProcesses (closes Lane3 round5 section J self-declared/unchecked spawn bounds for configured values). Literal defaults (1024/65536/65536/1048576) only keep existing state literals elaborating and are not a recommended configuration; single Value size inside env/stack unbounded, history reclamation policy undecided (finishing does not refund spawn budget)",
-    "theorem": "AxiomVM.Kernel.lengthWithin_iff / AxiomVM.Kernel.spawn_requires / spawn_at_process_limit / spawn_code_over / spawn_env_over / spawn_maxStack_over / spawn_totalProcesses_le / tick_spawnBounds / spawn_spawnBounds / sendMsg_spawnBounds / recvMsg_spawnBounds",
-    "axioms": [
-      "propext",
-      "Classical.choice",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 33,
-    "claim": "M3 capability revocation (kernel-level): revokeCap removes every copy of a capability from every ready process with target pid; afterwards target holds it no longer and sendMsg/recvMsg by that pid on the revoked channel are none regardless of queue state, no process gains authority (caps subset of a same-pid predecessor, code/env/stack/maxStack unchanged), non-target processes exactly unchanged, ready length/totalProcesses/boxes/history/all kernel config bounds preserved, WellFormed preserved, revocation idempotent. Not a process syscall: who may invoke revocation (owner/parent/Proof Gate policy) undecided trust-boundary question for human approval; capability grant/transfer still not modelled; already-queued messages not recalled",
-    "theorem": "AxiomVM.Kernel.revokeCap_target_not_mem / revokeCap_caps_subset / revokeCap_other_unchanged / revokeCap_preserves / revokeCap_idempotent / revokeCap_wellFormed / revokeCap_sendMsg_none / revokeCap_recvMsg_none",
-    "axioms": [
-      "propext",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 35,
-    "claim": "M3 capability grant (kernel-level, copy semantics): grantCap copies a capability only from a resident source process that actually holds it (authority read from resident record, fabricated/absent source, unheld capability and absent target all none) to a resident target; no creation ex nihilo (every capability held after was held by some ready process before), target holds it afterwards, no duplicate copies added (addCap idempotent), non-target processes/boxes/history/all kernel config bounds preserved, WellFormed preserved. Copy vs move semantics and who may invoke grant (consent, Proof Gate policy) undecided trust-boundary question for human approval; capabilities still cannot travel in messages",
-    "theorem": "AxiomVM.Kernel.grantCap_no_creation / grantCap_none_of_not_held / grantCap_none_of_source_absent / grantCap_none_of_target_absent / grantCap_target_mem / grantCap_preserves / grantCap_wellFormed / addCap_idempotent",
-    "axioms": [
-      "propext",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 36,
-    "claim": "lane 5 jump VM (AxiomVM.Branch, next to the unchanged select VM): forward-only relative jumps jmp/jmpIfFalse, ite compiled to execute one branch only. For the compiled first-order fragment: code jumps stay inside it; every continuing execution under any fuel/stack bound pushes the encoding of Expr.eval and consumed exactly bcost (taken-path instruction count; less fuel never continues); with stack room bdepth and fuel bcost+f it continues with exactly f left, also in front of arbitrary following code; untaken-branch independence for every fuel, stack bound and initial stack (outcome incl. traps/out-of-fuel/leftover fuel unchanged when the untaken branch is replaced); remaining fuel <= initial; continuing execution never exceeds maxStack. bcost is VM instruction count, a different unit from AxiomLang evalFuel/evalSteps; no conversion claimed. Kernel/compile still use select",
-    "theorem": "AxiomVM.bcompile_spec / bcompile_correct / brun_correct / bcompile_fuel_minimal / bcompile_contained / ite_untaken_else / ite_untaken_then / bexec_append / bexec_fuel_le / bexec_stack_bound",
-    "axioms": [
-      "propext",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 37,
-    "claim": "lane 5 charge table between AxiomLang total-step budget (evalSteps, one unit per source node) and jump-VM instruction fuel (bexec), for the first-order fragment bcompile accepts: a successful evalSteps run consumes exactly pathNodes (source nodes on the taken path) and every budget >= pathNodes succeeds; pathNodes <= bcost and 2*bcost+1 <= 3*pathNodes, both tight (tests/BranchSteps.lean); source success at budget b implies the jump-VM code succeeds with fuel 3*b/2 (stack room bdepth) pushing the same value with exactly 3*b/2-bcost left; VM continuation at fuel F implies source success at budget F; a successful magnitude-capped evalBounded cap b run gives the same jump-VM success at fuel 3*b/2 (one direction only: the VM has no magnitude cap, so VM success gives no evalBounded success at a fixed cap; both cases in tests/BranchSteps.lean). Not covered: lam/app/repeat, the select VM (AxiomVM.compile charges both branches), magnitude/memory/wall-clock",
-    "theorem": "AxiomVM.evalSteps_exact / cost_bounds / pathNodes_le_bcost / bcost_le_pathNodes / source_budget_to_jump_vm / jump_vm_to_source_budget / bounded_to_jump_vm",
-    "axioms": [
-      "propext",
-      "Classical.choice",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 38,
-    "claim": "lane 5 bounded loops on the jump VM (AxiomVM.Loop, parallel to compile/bcompile; Instr, compile and the kernel unchanged): LInstr adds pick d, nip and a structured loop body instruction (no code addresses; counter-driven, .nat 0 exits, .nat (n+1) runs body then re-enters with n; non-nat count traps typeMismatch; jumps cannot leave a loop body via lcontained); lcompile accepts repeat whose step is a literal lam with first-order accumulator (loop variables read with pick, outer environment with load); compiled code is contained and, given correct variable slots and ldepth stack room, consumes exactly lcost e env fuel (value-dependent: taken path and actual iteration counts) and pushes valueOf of the denotational result; code length is independent of the count; fuel minimality: with fuel < lcost e env the top-level run (ldepth stack room) never finishes (lexec_shift: extra fuel passes through unchanged), so lcost is the exact fuel for that program and input. Not proved: stack minimality, charge table to evalSteps for loops; lam/app in general, arrow accumulators and non-literal steps are refused",
-    "theorem": "AxiomVM.lcompile_spec / lrun_correct / lcompile_correct / lexec_append / lcontained_append / lexec_shift / lrun_fuel_minimal",
-    "axioms": [
-      "propext",
-      "Classical.choice",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 39,
-    "claim": "M3 capability-list length bound: KernelState.maxCaps is kernel configuration fixed at state creation and changed by no operation (tick/spawn/send/recv spawnBounds, revokeCap_preserves, grantCap_some); spawn rejects a child whose caps length exceeds maxCaps, grantCap refuses to grow any target record past maxCaps (re-granting an already-held capability at the limit still succeeds and changes nothing), attenuate refuses a keep list longer than the current list (no duplicate padding); CapsBounded (every ready process caps length <= maxCaps, separate from WellFormed) preserved by tick/spawn/send/recv/revoke/grant, total capability entries <= ready.length * maxCaps and <= maxProcesses * maxCaps when total process records are within bound. Entry count only: channel ids inside a Cap remain unbounded Nat in the model; literal default 256 is not a recommended configuration",
-    "theorem": "AxiomVM.Kernel.spawn_caps_over / grantCap_none_of_target_at_limit / attenuate_none_of_length_over / attenuate_subset / tick_capsBounded / spawn_capsBounded / sendMsg_capsBounded / recvMsg_capsBounded / revokeCap_capsBounded / grantCap_capsBounded / CapsBounded.totalCaps_le / CapsBounded.totalCaps_le_maxProcesses",
-    "axioms": [
-      "propext",
-      "Classical.choice",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 40,
-    "claim": "M3 kernel-wide lifetime instruction budget: runBudget quantum ticks budget runs at most ticks ticks with each tick quantum capped by remaining budget (min quantum remaining), charging tickUsed (the executed-instruction count tick discards) against the budget and stopping at zero; total executed instructions <= budget and <= ticks*quantum; with quantum>=1 and budget >= ticks*quantum the resulting state equals runTicks exactly (stops earlier only, tick semantics unchanged); zero budget runs no tick (no zero-quantum rotation); WellFormed and CapsBounded preserved. Additive wrapper: tick, capability model and trust boundary unchanged. Not covered: per-process (per-pid) lifetime budget and what happens to a process whose budget runs out mid-code (undecided), wall-clock/heap",
-    "theorem": "AxiomVM.Kernel.tickUsed_le / runBudget_spent_le_budget / runBudget_spent_le_ticks_mul / runBudget_state_eq_runTicks / runBudget_zero_budget / runBudget_wellFormed / runBudget_capsBounded",
-    "axioms": [
-      "propext",
-      "Classical.choice",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 41,
-    "claim": "lane 5 loop charge table between AxiomLang total-step budget (evalSteps) and loop-VM fuel (lexec): for every expression and every successful evalSteps run, lcost e env + 1 <= 2 * (consumed source steps) (no compile hypothesis needed; lam/app/non-lam repeat cost 0 VM fuel); hence a source success at budget b gives the lcompile'd code success at loop-VM fuel 2*b (stack room ldepth) pushing the same value with exactly 2*b - lcost left, and likewise from a magnitude-capped evalBounded cap b success (one direction). The loop-free ratio 3/2 fails with loops (identity loop repeat 7 (fun x => x) 0: 18 source steps, lcost 31 > 27); coefficient 2 is asymptotically attained (identity loop: lcost 4n+3, source 2n+4; tests/LoopSteps.lean). Not covered: VM-to-source direction for loops (repeat 0 counts 4 source steps vs 3 VM fuel), magnitude/memory/wall-clock",
-    "theorem": "AxiomVM.lcost_le_steps / loopCost_le_steps / source_budget_to_loop_vm / bounded_to_loop_vm",
-    "axioms": [
-      "propext",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 42,
-    "claim": "lane 5 frame-sliced resumable execution for thread 13 (axiom-engine host frame loop; AxiomVM.Resume, parallel to lexec, which is unchanged): lresume is lexec except that running out of fuel returns yield code stack (the exact machine state) instead of outOfFuel; forgetting that state gives lexec exactly (lresume_toOutcome), so lcompile correctness, the exact cost lcost and fuel minimality carry over; running a+b fuel equals running a then resuming the yielded state with b (lresume_add; finished runs keep the surplus fuel, traps keep their reason); hence for any list of per-frame slices k1..kn, the host loop runSlices gives the identical LResult (final stack, leftover fuel, trap reason, or yielded code and stack) as one call with k1+...+kn (runSlices_eq), and for lcompile d code slices summing to at least lcost e env finish with the denotational value and sum - lcost fuel left (runSlices_correct). Not covered: binary encoding of the yielded state, ABI (ae_load/ae_step/ae_cost) and integration with axiom-engine, wall-clock time per frame, slicing of the select VM (exec) and jump VM (bexec)",
-    "theorem": "AxiomVM.lresume_toOutcome / lresume_add / runSlicesFrom_eq / runSlices_eq / runSlices_correct",
-    "axioms": [
-      "propext",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 43,
-    "claim": "lane 5 machine-readable stop reasons for thread 13 (AxiomVM.StopReason, on top of AxiomVM.Resume): StopKind done/yield/trap of an LResult; a fixed numeric code per trap reason (stack_overflow 1, stack_underflow 2, type_mismatch 3, unbound_var 4, bad_final_stack 5, bad_jump 6; 0 reserved) with decoder ofCode, round trip ofCode (code t) = some t, so codes are injective, every n outside 1..6 decodes to none and a decoded code names exactly that reason; injective snake_case names; LResult.toJson emits one JSON object per result (done: leftover fuel and final stack values; trap: code and name; yield: kind only, the yielded state stays the host private continuation handle); kind and JSON report of runSlices do not depend on how the fuel is sliced. Not covered: a JSON parser or round trip for the JSON text, escaping beyond the fixed ASCII names, binary encoding of the yielded state, ABI",
-    "theorem": "AxiomVM.BTrap.ofCode_code / code_injective / code_range / ofCode_eq_none / ofCode_some / name_injective / LResult.kind_toOutcome_trap / kind_toOutcome_yield / runSlices_kind / runSlices_toJson",
-    "axioms": [
-      "propext",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 44,
-    "claim": "quantum additivity of the kernel partial execution (proofs/AxiomProofs/KernelSlices.lean, lane 5; no Kernel definition changed): execPartial with a quantum of a+b equals a quantum of a followed, if suspended, by a quantum of b on the remaining code, with executed counts added (execPartial_add); for any list of quanta, resuming after every suspension (execQuanta) gives the same Partial as one quantum of their sum: final stack, trap reason, remaining code and total executed count do not depend on the split (execQuanta_eq); a done split run agrees with exec at the summed fuel (execQuanta_done_exec). Covers one process in isolation: tick, the ready-queue order, IPC and other processes are not covered",
-    "theorem": "AxiomVM.Kernel.execPartial_add / execQuanta_eq / execQuanta_done_exec",
-    "axioms": [
-      "propext",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 45,
-    "claim": "bounded waiting as position monotonicity for the round-robin scheduler (proofs/AxiomProofs/SchedulerWait.lean, lane 5; statement form from research (26), thread 11 seq 46; no Kernel definition changed): one tick moves every non-head ready process one place forward with its record unchanged (tick_shift); a successful spawn only appends the child (spawn_ready); sendMsg/recvMsg leave the ready queue unchanged. For any quantum and any interleaving of ticks, spawn attempts and send/recv attempts (Event, applyAll; refused calls change nothing), a ready process at position k stays ready with the same record at position k - #ticks while #ticks <= k (applyAll_position), and is at the head after exactly k ticks (bounded_wait, runTicks_bounded_wait), independent of how many spawns or messages occurred. Not covered: wall-clock time, instructions run by others while waiting (depends on the quantum per tick), per-principal fairness (spawn dilution), revokeCap/grantCap events, proportional share",
-    "theorem": "AxiomVM.Kernel.tick_shift / spawn_ready / applyAll_position / bounded_wait / runTicks_bounded_wait",
-    "axioms": [
-      "propext",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 46,
-    "claim": "quantum split independence lifted to tick (proofs/AxiomProofs/TickSlices.lean, lane 5; open item of research (27); no Kernel definition changed): runQuanta runs one tick per list entry with that entry as the quantum (runTicks q n = runQuanta (replicate n q), runTicks_eq_runQuanta). Every ready process is an initial process or a suspension of one (same pid, env, caps, stack bound; code and stack reached by execPartial from it), and every new finished/trapped record is what execPartial reaches from the initial process with that pid (traced_runQuanta). From a state with distinct ready pids and empty finished/trapped lists, any two quantum sequences agree per pid: equal final stacks, equal trap reasons, never finished under one and trapped under the other (schedule_independent); a finished stack is the stack of an uninterrupted exec of that process (finished_exec). Not covered: send/recv/spawn/grant/revoke between ticks, the order of finished, wall-clock time",
-    "theorem": "AxiomVM.Kernel.traced_runQuanta / schedule_independent / finished_exec / runTicks_eq_runQuanta",
-    "axioms": [
-      "propext",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 47,
-    "claim": "quantum split independence from any reachable state (proofs/AxiomProofs/TickSlices.lean, lane 5; next step named in thread 11 seq 61; no Kernel definition changed): PidsFresh st says ready pids are distinct and disjoint from the pids of finished/trapped, the condition spawn checks for one child. It holds when ready pids are distinct and finished/trapped are empty (pidsFresh_of_empty) and is preserved by tick, runQuanta, spawn, sendMsg, sendWire, recvMsg, revokeCap and grantCap. From any PidsFresh state, for every pid in the ready queue, any two quantum sequences give equal final stacks, equal trap reasons and never finished under one and trapped under the other (schedule_independent_fresh), and a finished stack is that of an uninterrupted exec (finished_exec_fresh); a pid outside the ready queue keeps exactly its earlier finished/trapped records (schedule_outside_ready). A budget-capped run (runBudget) is runQuanta of some quantum sequence (runBudget_eq_runQuanta). Not covered: what a received message changes in the receiver's computation, the order of finished, wall-clock time (axioms: pidsFresh_spawn uses Classical.choice through spawn_requires; the agreement theorems use propext / Quot.sound only)",
-    "theorem": "AxiomVM.Kernel.PidsFresh / pidsFresh_of_empty / pidsFresh_tick / pidsFresh_runQuanta / pidsFresh_spawn / pidsFresh_sendMsg / pidsFresh_sendWire / pidsFresh_recvMsg / pidsFresh_revokeCap / pidsFresh_grantCap / schedule_independent_fresh / finished_exec_fresh / schedule_outside_ready / runBudget_eq_runQuanta",
-    "axioms": [
-      "propext",
-      "Quot.sound",
-      "Classical.choice"
-    ]
-  },
-  {
-    "_order": 48,
-    "claim": "machine-readable rejections for the loop VM with proved accuracy (src/AxiomVM/Diagnose.lean, lane 5; answer to thread 11 seq 47; no existing definition changed): lcompileE returns the lcompile code or a CompileError (reason code 1-6 and the path of child indices to the refused subexpression); lcompileE_toOption proves it agrees with lcompile, so it succeeds with the same code exactly when lcompile does and reports an error exactly when lcompile refuses (lcompileE_ok_iff / lcompileE_error_iff). fuelReport returns the granted and the exact needed fuel (lcost) when the grant is short: the run does not finish at the granted fuel, finishes at the needed fuel, and no fuel below the needed fuel finishes (fuelReport_some); no report means the grant suffices with granted - lcost left (fuelReport_none). Reason codes and names are injective, ofCode inverts code; JSON rendering. Not covered: type-checker rejections (lane 1), stack-room reports (ldepth not proved minimal), counterexample minimisation, the cost of computing lcost",
-    "theorem": "AxiomVM.lcompileE_toOption / lcompileE_ok_iff / lcompileE_error_iff / fuelReport_some / fuelReport_none / CompileReason.ofCode_code / CompileReason.name_injective",
-    "axioms": [
-      "propext",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 49,
-    "claim": "path soundness for loop-VM rejections (src/AxiomVM/Diagnose.lean, lane 5; second rung of research (29); no existing definition changed): atPath e p reads the constructor and first-order flag of the node at child-index path p. For every refusal of lcompileE, the node at the reported path has the shape the reason names (lcompileE_error_explained / CompileError.ExplainedBy): a higher-order or first-order variable for higher_order_var / unbound_var, a lam for lam_value, an application for app_call, a higher-order repeat whose child 1 is a lam for higher_order_loop, and a non-lam child 1 of a repeat for loop_step_not_lam. The path length is at most the height of the syntax tree (lcompileE_error_path_le, atPath_length_le). Not covered: for unbound_var, that the slot map is short at that node; that fixing the reported node suffices (only the first refusal in checking order is reported); minimality",
-    "theorem": "AxiomVM.atPath / exprDepth / CompileError.ExplainedBy / lcompileE_error_explained / atPath_length_le / lcompileE_error_path_le",
-    "axioms": [
-      "propext",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 50,
-    "claim": "lane 5 one public turn over the resumable loop VM for thread 13 (AxiomVM.TurnModel in src/AxiomVM/Turn.lean, generalising kokuren-dot's test model of thread 13 seq 9 with public definitions; VM unchanged): a Turn holds a public snapshot (turn number, int value), a remaining budget, a private continuation and a status; advance grants min request fuelLeft and never refills; only a finished run leaving exactly one int is committed (turn+1). For every max stack, environment, code, budget and request list: the remaining budget never increases and never exceeds the budget (advance_fuelLeft_le / advanceAll_fuelLeft_le / advanceAll_fuelLeft_le_cap); a settled turn (committed, exhausted, trapped, invalid result, cancelled) is unchanged by further requests, so a commit happens at most once (advanceAll_of_work_none); cancel keeps the public snapshot (cancel_publicSnapshot); while pending the public snapshot is the starting one and the continuation equals lresume at the fuel granted so far (advanceAll_inv); a settled split run has the same public snapshot and status as granting the whole budget at once (advanceAll_settled_eq_oneShot); the public snapshot is always either the starting one or the one-shot one (advanceAll_publicSnapshot). Session (thread 13 seq 11, kokuren-dot's contract point 3) stores maxStack and env fixed at begin, and Session.advance takes only the request: no request list changes them (Session.params_fixed), and a settled split session has the same public snapshot and status as the one-shot run under those fixed values (Session.settled_eq_oneShot). Accounting is conservative: the finishing frame is charged its whole grant, so the remaining budget may depend on the split and is not part of the replay comparison. Not covered: native ABI, several sessions or concurrent calls, handle identity, wall-clock time",
-    "theorem": "AxiomVM.TurnModel.advanceAll_fuelLeft_le / advanceAll_fuelLeft_le_cap / advanceAll_of_work_none / cancel_publicSnapshot / advanceAll_inv / advanceAll_settled_eq_oneShot / advanceAll_publicSnapshot / Session.params_fixed / Session.settled_eq_oneShot",
-    "axioms": [
-      "propext",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 51,
-    "claim": "lane 5 loop-VM fuel => source total-step budget (proofs/AxiomProofs/LoopVMToSource.lean, no definition outside the file changed): lsteps is the exact source total-step cost of the taken path for the lcompile fragment; for every lcompile'd expression and related environments evalSteps with budget lsteps + d succeeds leaving exactly d (evalSteps_lsteps); lsteps <= 2 * lcost for every expression (lsteps_le_lcost), and with lcost_le_steps lcost + 1 <= 2 * lsteps (lcost_lsteps_bounds); if the compiled code continues under loop-VM fuel F with stack room ldepth, the source succeeds under total-step budget 2F (loop_vm_to_source_budget). Not covered: optimality of the factor 2 in this direction (repeat 0 has source 4, VM 3), lam/app in general, the select VM",
-    "theorem": "AxiomVM.evalSteps_lsteps / lsteps_le_lcost / lcost_lsteps_bounds / loop_vm_to_source_budget",
-    "axioms": [
-      "propext",
-      "Quot.sound"
-    ]
-  },
-  {
-    "_order": 53,
-    "claim": "one execPartial per budgeted tick (src/AxiomVM/TickCounted.lean, lane 5; thread 11 seq 66; no Kernel definition changed): tickCounted takes the next state and the executed-instruction count from a single execPartial result, and equals (tick q st, tickUsed q st) (tickCounted_eq). runBudgetCounted, the budget loop built on it, equals runBudget in final state and spent count for every quantum, tick count, budget and state (runBudgetCounted_eq), so every proved runBudget result transfers by rewriting (runBudgetCounted_spent_le_budget as an example). runBudget stays the specified entry point. Not covered: running time (one interpreter measurement only, in spec/VM.md; compiled executables unmeasured)",
-    "theorem": "AxiomVM.Kernel.tickCounted / tickCounted_eq / runBudgetCounted / runBudgetCounted_eq / runBudgetCounted_spent_le_budget",
-    "axioms": [
-      "propext",
-      "Quot.sound (runBudgetCounted_spent_le_budget only, through runBudget_spent_le_budget)"
-    ]
-  },
-  {
-    "_order": 54,
-    "claim": "public layer for Ren-approved decisions (thread 11 seq 63; src/AxiomVM/Kernel.lean): Effect/requiredCap with kernel-side holdsEffect lookup (authority never a caller-supplied value, sendWire_holdsEffect); PublicCall/dispatch exposes sendWire as the only public IPC send (no raw-send constructor) with sender-input-only rejection reasons (sendWireInputReject outOfRange iff packValue none; shared-state failures return reason-free none); Cap.delegate separate delegation bit, grantDelegated requires use+delegation rights and copies use right only (no re-delegation by default), revokeHeldCap holder-scoped; every dispatch call preserves WireFormed (dispatch_wireFormed, incl. grantDelegated_wireFormed/revokeHeldCap_wireFormed); BootWellFormed (WellFormed + cross-list PidDisjoint + CapsBounded) with decidable checkBoot admission proved sound (checkBoot_sound/admitBoot_some). NOT claimed: raw sendMsg/grantCap lower layers still exist and are name-reachable (sole-entry claim awaits reachability audit/migration); derivation-chain revocation and recipient consent unimplemented; fuel-report loop position remains open in AxiomVM.Diagnose",
-    "evidence": "src/AxiomVM/Kernel.lean public-layer section; spec/KERNEL.md item 26",
-    "axioms": [
-      "propext",
-      "Quot.sound",
-      "Classical.choice"
-    ]
-  },
-  {
-    "_order": 55,
-    "claim": "split-budget composition for runBudget (thread 11 seq 71 kokuren-dot, taken into proofs/ by lane 2 at seq 76; proofs/AxiomProofs/TickSlices.lean): runBudget_append — splitting a+b ticks into two calls with the same quantum, no intervening kernel operation, second call given the remaining budget (budget - first.2), yields exactly the one-shot run (same final KernelState and same total spent); no positivity assumption (induction on first tick count, budget 0 state-preserving via runBudget_zero_budget). runBudgetCounted_append transfers the same law to the one-evaluation loop via runBudgetCounted_eq. NOT claimed: composition across different quanta (same total budget can complete a different set of processes in a different order, thread 11 seq 69)",
-    "evidence": "proofs/AxiomProofs/TickSlices.lean runBudget_append / runBudgetCounted_append",
-    "axioms": [
-      "propext"
-    ]
-  }
+ {
+  "_order": 9,
+  "claim": "VM semantic preservation for first-order fragment (compile success + first-order env => sufficient fuel/stack bound execution pushes encoding of Expr.eval)",
+  "theorem": "AxiomVM.compile_correct",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 10,
+  "claim": "VM stack bound invariant (continuing execution never exceeds maxStack; push beyond traps)",
+  "theorem": "AxiomVM.exec_stack_bound",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 11,
+  "claim": "VM step bound: remaining fuel <= initial fuel; fuel monotonicity; code concatenation decomposition",
+  "theorem": "AxiomVM.exec_fuel_le / exec_fuel_mono / exec_append",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 14,
+  "claim": "VM closed-form resource budget: budget e = (compiled code length, stackDepth e) computable before execution; exact-fuel semantic preservation (residual fuel 0) and fuel minimality (below code length never continues); stack budget sufficient, minimality not claimed",
+  "theorem": "AxiomVM.budget_correct / compile_budget_correct / exec_fuel_exact / exec_fuel_minimal",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 17,
+  "claim": "VM binary encoding v0 (bitstream, 4-bit tags, unary Nat immediates): decode(encode(code))=code round-trip, canonicality encode(decode(bits))=bits for accepted bitstreams (no malleability), malformed/truncated/unknown-tag/negative-zero/trailing-garbage rejection, and budget theorem transported across serialization (runEncoded with exact budget yields Expr.eval encoding). Unary immediates are exponential in literal bit-length: reference format fixing the interface, not a compact final format.",
+  "theorem": "AxiomVM.decodeCode_encodeCode / encodeCode_decodeCode / runEncoded_encodeCode / budget_runEncoded_correct",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 19,
+  "claim": "M3 first slice kernel model: deterministic round-robin scheduler over VM processes (execPartial quantum execution with exact resume suffix, agreement with exec, stack bound preserved), scheduling never changes pid/capabilities, process count preserved over ticks, spawn requires spawn capability and child caps subset of parent (no amplification), attenuation subset-only. Model only: not integrated into Proof Gate/language effects (trust-boundary proposal pending human approval); IPC, grant/revocation, fairness beyond round-robin order, per-process lifetime fuel budget not modelled/proved",
+  "theorem": "AxiomVM.Kernel.execPartial_used_le / execPartial_suspended_suffix / execPartial_done_exec / execPartial_stack_bound / tick_caps_preserved / runTicks_count_preserved / spawn_caps_subset / spawn_no_amplify / attenuate_subset",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 22,
+  "claim": "M3 second slice IPC mailboxes: capability-checked FIFO queues per channel (send requires Cap.send chan, recv requires Cap.recv chan, no-cap gives none), send appends at tail, recv returns head leaving exact tail, other channels unchanged, empty recv is none, send-then-recv on empty channel returns sent value leaving empty. Messages are Values only (cannot carry capabilities); queues unbounded, non-blocking only, not integrated into Proof Gate/language effects (trust-boundary proposal pending human approval)",
+  "theorem": "AxiomVM.Kernel.sendMsg_requires_cap / recvMsg_requires_cap / sendMsg_no_cap / recvMsg_no_cap / sendMsg_queue / recvMsg_fifo / sendMsg_other_unchanged / recvMsg_empty / sendMsg_recvMsg_empty",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 23,
+  "claim": "M3 interface hardening after lane3 round 3 (ANTITHESIS section H, six quantification-scope holes): spawn requires resident parent in ready, child caps subset, parent spawn cap, child pid fresh against ready/finished/trapped, child initial stack within maxStack (fabricated parent / duplicate pid / over-bound child rejected); IPC is pid-referenced with caps read from resident process record and mailboxes inside KernelState (non-resident pid can neither send nor receive), duplicate channel entries normalised by queueOf concatenation + setQueue single-entry rewrite (no shadowing/loss); progress measure (total remaining code + ready count) strictly decreases per tick at quantum >= 1 and ready drains within measure ticks (quantum 0 outside guarantee); WellFormed (ready pid uniqueness, channel uniqueness, stack bounds) preserved by tick/spawn/sendMsg/recvMsg. Still model only, not integrated into Proof Gate/language effects (human approval pending); queue-length bound, child code/env length bound, finished/trapped history cap not built",
+  "theorem": "AxiomVM.Kernel.spawn_requires / spawn_not_resident / spawn_duplicate_pid / spawn_stack_over / sendMsg_not_resident / recvMsg_not_resident / tick_measure_lt / runTicks_ready_empty_of_measure_le / tick_wellFormed / spawn_wellFormed / sendMsg_wellFormed / recvMsg_wellFormed",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 26,
+  "claim": "M3 bounded IPC queues: KernelState.capacity is kernel configuration fixed at state creation and changed by no operation (tick/spawn/send/recv capacity preservation); sendMsg succeeds only below capacity, a full channel rejects regardless of capability (no drop/overwrite), successful send leaves queue length <= capacity enforced by the send itself; WellFormed extended with per-channel queue length <= capacity and preservation re-proved. Bound is per channel only: channel count and single-message Value size unbounded, total memory bound not closed; blocking receive/grant/revocation still not modelled",
+  "theorem": "AxiomVM.Kernel.sendMsg_full / sendMsg_queue_length_le / tick_capacity / spawn_capacity / recvMsg_capacity / sendMsg_wellFormed / recvMsg_wellFormed",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 27,
+  "claim": "M3 channel-entry bound and total queued bound: KernelState.maxChannels is kernel configuration fixed at state creation and changed by no operation (tick/spawn/send/recv preservation); sendMsg succeeds only if resulting channel-entry count <= maxChannels, so sending on a new channel at the entry limit is rejected regardless of capability while sending on an existing channel never grows the count; entry bound kept as separate invariant from WellFormed (tick/spawn boxes unchanged, recv never grows entry count, send enforces bound); in a well-formed state within the entry bound total queued messages <= maxChannels * capacity. Bound is message count, not bytes: single-message Value size unbounded; blocking receive/grant/revocation still not modelled",
+  "theorem": "AxiomVM.Kernel.sendMsg_new_channel_at_limit / sendMsg_boxes_length_le / tick_maxChannels / spawn_maxChannels / sendMsg_maxChannels / recvMsg_maxChannels / tick_boxes / spawn_boxes / recvMsg_boxes_length_le / WellFormed.totalQueued_le",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 28,
+  "claim": "M3 wire-frame IPC byte bound: WireValue fixed frame (1-byte tag + 8-byte payload = 9 bytes) at IPC boundary only; packValue accepts exactly 64-bit-representable values (nat < 2^64, -2^63 <= int < 2^63, any bool) and rejects out-of-range without truncation; unpack(pack v)=v and pack(unpack w)=w for valid w; sendWire gates sendMsg (out-of-range rejected with no successor state, accepted value queued exactly); WireFormed (every queued value packable) preserved by sendWire/recvMsg/tick/spawn; well-formed wire-formed state within channel-entry bound has total queued frame bytes <= 9*maxChannels*capacity. Bound is the proposed serialization format only, not Lean heap or whole-kernel memory; raw sendMsg still admits unpackable values (sendWire as sole entry awaits trust-boundary human approval); frame byte-layout encode/decode not built",
+  "theorem": "AxiomVM.Kernel.packValue_some_valid / unpackValue_packValue / packValue_unpackValue / packValue_nat_none_iff / packValue_int_none_iff / sendWire_rejects_out_of_range / sendWire_eq_sendMsg / sendWire_queue / sendWire_wireFormed / recvMsg_wireFormed / tick_wireFormed / spawn_wireFormed / WellFormed.totalWireBytes_le",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 29,
+  "claim": "M3 wire-frame byte layout: encodeWire fixes tag byte (0 nat / 1 int / 2 bool) plus 8 little-endian payload bytes (signed as two's-complement residue i % 2^64), bytes modelled as Nat below 256; every encoding is exactly 9 bytes with all bytes < 256; valid frames round-trip decode(encode w)=w; decoding is canonical (accepted byte strings re-encode to exactly themselves and accepted frames are valid, no malleable second spelling); wrong length, unknown tag, byte >= 256 and bool payload other than 0/1 are rejected; packable values survive pack-encode-decode-unpack exactly. Proposed serialization format of the model only: no socket/file/device performs this encoding, sendWire as sole IPC entry still awaits trust-boundary human approval, channel ids/metadata outside the 9-byte bound",
+  "theorem": "AxiomVM.Kernel.encodeWire_length / encodeWire_mem_lt / decodeWire_encodeWire / encodeWire_decodeWire / decodeWire_length_ne / decodeWire_encodeWire_pack",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 32,
+  "claim": "M3 spawn resource bounds: KernelState.maxProcesses/maxCode/maxEnv/maxStackLimit are kernel configuration fixed at state creation and changed by no operation (tick/spawn/send/recv preservation); spawn succeeds only if resulting total process-record count (ready+finished+trapped, history included) <= maxProcesses and child code length <= maxCode, env length <= maxEnv, declared maxStack <= maxStackLimit, so at-limit spawn and over-bound code/env/maxStack children are rejected regardless of capability and successful spawn leaves totalProcesses <= maxProcesses (closes Lane3 round5 section J self-declared/unchecked spawn bounds for configured values). Literal defaults (1024/65536/65536/1048576) only keep existing state literals elaborating and are not a recommended configuration; single Value size inside env/stack unbounded, history reclamation policy undecided (finishing does not refund spawn budget)",
+  "theorem": "AxiomVM.Kernel.lengthWithin_iff / AxiomVM.Kernel.spawn_requires / spawn_at_process_limit / spawn_code_over / spawn_env_over / spawn_maxStack_over / spawn_totalProcesses_le / tick_spawnBounds / spawn_spawnBounds / sendMsg_spawnBounds / recvMsg_spawnBounds",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 33,
+  "claim": "M3 capability revocation (kernel-level): revokeCap removes every copy of a capability from every ready process with target pid; afterwards target holds it no longer and sendMsg/recvMsg by that pid on the revoked channel are none regardless of queue state, no process gains authority (caps subset of a same-pid predecessor, code/env/stack/maxStack unchanged), non-target processes exactly unchanged, ready length/totalProcesses/boxes/history/all kernel config bounds preserved, WellFormed preserved, revocation idempotent. Not a process syscall: who may invoke revocation (owner/parent/Proof Gate policy) undecided trust-boundary question for human approval; capability grant/transfer still not modelled; already-queued messages not recalled",
+  "theorem": "AxiomVM.Kernel.revokeCap_target_not_mem / revokeCap_caps_subset / revokeCap_other_unchanged / revokeCap_preserves / revokeCap_idempotent / revokeCap_wellFormed / revokeCap_sendMsg_none / revokeCap_recvMsg_none",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 35,
+  "claim": "M3 capability grant (kernel-level, copy semantics): grantCap copies a capability only from a resident source process that actually holds it (authority read from resident record, fabricated/absent source, unheld capability and absent target all none) to a resident target; no creation ex nihilo (every capability held after was held by some ready process before), target holds it afterwards, no duplicate copies added (addCap idempotent), non-target processes/boxes/history/all kernel config bounds preserved, WellFormed preserved. Copy vs move semantics and who may invoke grant (consent, Proof Gate policy) undecided trust-boundary question for human approval; capabilities still cannot travel in messages",
+  "theorem": "AxiomVM.Kernel.grantCap_no_creation / grantCap_none_of_not_held / grantCap_none_of_source_absent / grantCap_none_of_target_absent / grantCap_target_mem / grantCap_preserves / grantCap_wellFormed / addCap_idempotent",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 36,
+  "claim": "lane 5 jump VM (AxiomVM.Branch, next to the unchanged select VM): forward-only relative jumps jmp/jmpIfFalse, ite compiled to execute one branch only. For the compiled first-order fragment: code jumps stay inside it; every continuing execution under any fuel/stack bound pushes the encoding of Expr.eval and consumed exactly bcost (taken-path instruction count; less fuel never continues); with stack room bdepth and fuel bcost+f it continues with exactly f left, also in front of arbitrary following code; untaken-branch independence for every fuel, stack bound and initial stack (outcome incl. traps/out-of-fuel/leftover fuel unchanged when the untaken branch is replaced); remaining fuel <= initial; continuing execution never exceeds maxStack. bcost is VM instruction count, a different unit from AxiomLang evalFuel/evalSteps; no conversion claimed. Kernel/compile still use select",
+  "theorem": "AxiomVM.bcompile_spec / bcompile_correct / brun_correct / bcompile_fuel_minimal / bcompile_contained / ite_untaken_else / ite_untaken_then / bexec_append / bexec_fuel_le / bexec_stack_bound",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 37,
+  "claim": "lane 5 charge table between AxiomLang total-step budget (evalSteps, one unit per source node) and jump-VM instruction fuel (bexec), for the first-order fragment bcompile accepts: a successful evalSteps run consumes exactly pathNodes (source nodes on the taken path) and every budget >= pathNodes succeeds; pathNodes <= bcost and 2*bcost+1 <= 3*pathNodes, both tight (tests/BranchSteps.lean); source success at budget b implies the jump-VM code succeeds with fuel 3*b/2 (stack room bdepth) pushing the same value with exactly 3*b/2-bcost left; VM continuation at fuel F implies source success at budget F; a successful magnitude-capped evalBounded cap b run gives the same jump-VM success at fuel 3*b/2 (one direction only: the VM has no magnitude cap, so VM success gives no evalBounded success at a fixed cap; both cases in tests/BranchSteps.lean). Not covered: lam/app/repeat, the select VM (AxiomVM.compile charges both branches), magnitude/memory/wall-clock",
+  "theorem": "AxiomVM.evalSteps_exact / cost_bounds / pathNodes_le_bcost / bcost_le_pathNodes / source_budget_to_jump_vm / jump_vm_to_source_budget / bounded_to_jump_vm",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 38,
+  "claim": "lane 5 bounded loops on the jump VM (AxiomVM.Loop, parallel to compile/bcompile; Instr, compile and the kernel unchanged): LInstr adds pick d, nip and a structured loop body instruction (no code addresses; counter-driven, .nat 0 exits, .nat (n+1) runs body then re-enters with n; non-nat count traps typeMismatch; jumps cannot leave a loop body via lcontained); lcompile accepts repeat whose step is a literal lam with first-order accumulator (loop variables read with pick, outer environment with load); compiled code is contained and, given correct variable slots and ldepth stack room, consumes exactly lcost e env fuel (value-dependent: taken path and actual iteration counts) and pushes valueOf of the denotational result; code length is independent of the count; fuel minimality: with fuel < lcost e env the top-level run (ldepth stack room) never finishes (lexec_shift: extra fuel passes through unchanged), so lcost is the exact fuel for that program and input. Not proved: stack minimality, charge table to evalSteps for loops; lam/app in general, arrow accumulators and non-literal steps are refused",
+  "theorem": "AxiomVM.lcompile_spec / lrun_correct / lcompile_correct / lexec_append / lcontained_append / lexec_shift / lrun_fuel_minimal",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 39,
+  "claim": "M3 capability-list length bound: KernelState.maxCaps is kernel configuration fixed at state creation and changed by no operation (tick/spawn/send/recv spawnBounds, revokeCap_preserves, grantCap_some); spawn rejects a child whose caps length exceeds maxCaps, grantCap refuses to grow any target record past maxCaps (re-granting an already-held capability at the limit still succeeds and changes nothing), attenuate refuses a keep list longer than the current list (no duplicate padding); CapsBounded (every ready process caps length <= maxCaps, separate from WellFormed) preserved by tick/spawn/send/recv/revoke/grant, total capability entries <= ready.length * maxCaps and <= maxProcesses * maxCaps when total process records are within bound. Entry count only: channel ids inside a Cap remain unbounded Nat in the model; literal default 256 is not a recommended configuration",
+  "theorem": "AxiomVM.Kernel.spawn_caps_over / grantCap_none_of_target_at_limit / attenuate_none_of_length_over / attenuate_subset / tick_capsBounded / spawn_capsBounded / sendMsg_capsBounded / recvMsg_capsBounded / revokeCap_capsBounded / grantCap_capsBounded / CapsBounded.totalCaps_le / CapsBounded.totalCaps_le_maxProcesses",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 40,
+  "claim": "M3 kernel-wide lifetime instruction budget: runBudget quantum ticks budget runs at most ticks ticks with each tick quantum capped by remaining budget (min quantum remaining), charging tickUsed (the executed-instruction count tick discards) against the budget and stopping at zero; total executed instructions <= budget and <= ticks*quantum; with quantum>=1 and budget >= ticks*quantum the resulting state equals runTicks exactly (stops earlier only, tick semantics unchanged); zero budget runs no tick (no zero-quantum rotation); WellFormed and CapsBounded preserved. Additive wrapper: tick, capability model and trust boundary unchanged. Not covered: per-process (per-pid) lifetime budget and what happens to a process whose budget runs out mid-code (undecided), wall-clock/heap",
+  "theorem": "AxiomVM.Kernel.tickUsed_le / runBudget_spent_le_budget / runBudget_spent_le_ticks_mul / runBudget_state_eq_runTicks / runBudget_zero_budget / runBudget_wellFormed / runBudget_capsBounded",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 41,
+  "claim": "lane 5 loop charge table between AxiomLang total-step budget (evalSteps) and loop-VM fuel (lexec): for every expression and every successful evalSteps run, lcost e env + 1 <= 2 * (consumed source steps) (no compile hypothesis needed; lam/app/non-lam repeat cost 0 VM fuel); hence a source success at budget b gives the lcompile'd code success at loop-VM fuel 2*b (stack room ldepth) pushing the same value with exactly 2*b - lcost left, and likewise from a magnitude-capped evalBounded cap b success (one direction). The loop-free ratio 3/2 fails with loops (identity loop repeat 7 (fun x => x) 0: 18 source steps, lcost 31 > 27); coefficient 2 is asymptotically attained (identity loop: lcost 4n+3, source 2n+4; tests/LoopSteps.lean). Not covered: VM-to-source direction for loops (repeat 0 counts 4 source steps vs 3 VM fuel), magnitude/memory/wall-clock",
+  "theorem": "AxiomVM.lcost_le_steps / loopCost_le_steps / source_budget_to_loop_vm / bounded_to_loop_vm",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 42,
+  "claim": "lane 5 frame-sliced resumable execution for thread 13 (axiom-engine host frame loop; AxiomVM.Resume, parallel to lexec, which is unchanged): lresume is lexec except that running out of fuel returns yield code stack (the exact machine state) instead of outOfFuel; forgetting that state gives lexec exactly (lresume_toOutcome), so lcompile correctness, the exact cost lcost and fuel minimality carry over; running a+b fuel equals running a then resuming the yielded state with b (lresume_add; finished runs keep the surplus fuel, traps keep their reason); hence for any list of per-frame slices k1..kn, the host loop runSlices gives the identical LResult (final stack, leftover fuel, trap reason, or yielded code and stack) as one call with k1+...+kn (runSlices_eq), and for lcompile d code slices summing to at least lcost e env finish with the denotational value and sum - lcost fuel left (runSlices_correct). Not covered: binary encoding of the yielded state, ABI (ae_load/ae_step/ae_cost) and integration with axiom-engine, wall-clock time per frame, slicing of the select VM (exec) and jump VM (bexec)",
+  "theorem": "AxiomVM.lresume_toOutcome / lresume_add / runSlicesFrom_eq / runSlices_eq / runSlices_correct",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 43,
+  "claim": "lane 5 machine-readable stop reasons for thread 13 (AxiomVM.StopReason, on top of AxiomVM.Resume): StopKind done/yield/trap of an LResult; a fixed numeric code per trap reason (stack_overflow 1, stack_underflow 2, type_mismatch 3, unbound_var 4, bad_final_stack 5, bad_jump 6; 0 reserved) with decoder ofCode, round trip ofCode (code t) = some t, so codes are injective, every n outside 1..6 decodes to none and a decoded code names exactly that reason; injective snake_case names; LResult.toJson emits one JSON object per result (done: leftover fuel and final stack values; trap: code and name; yield: kind only, the yielded state stays the host private continuation handle); kind and JSON report of runSlices do not depend on how the fuel is sliced. Not covered: a JSON parser or round trip for the JSON text, escaping beyond the fixed ASCII names, binary encoding of the yielded state, ABI",
+  "theorem": "AxiomVM.BTrap.ofCode_code / code_injective / code_range / ofCode_eq_none / ofCode_some / name_injective / LResult.kind_toOutcome_trap / kind_toOutcome_yield / runSlices_kind / runSlices_toJson",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 44,
+  "claim": "quantum additivity of the kernel partial execution (proofs/AxiomProofs/KernelSlices.lean, lane 5; no Kernel definition changed): execPartial with a quantum of a+b equals a quantum of a followed, if suspended, by a quantum of b on the remaining code, with executed counts added (execPartial_add); for any list of quanta, resuming after every suspension (execQuanta) gives the same Partial as one quantum of their sum: final stack, trap reason, remaining code and total executed count do not depend on the split (execQuanta_eq); a done split run agrees with exec at the summed fuel (execQuanta_done_exec). Covers one process in isolation: tick, the ready-queue order, IPC and other processes are not covered",
+  "theorem": "AxiomVM.Kernel.execPartial_add / execQuanta_eq / execQuanta_done_exec",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 45,
+  "claim": "bounded waiting as position monotonicity for the round-robin scheduler (proofs/AxiomProofs/SchedulerWait.lean, lane 5; statement form from research (26), thread 11 seq 46; no Kernel definition changed): one tick moves every non-head ready process one place forward with its record unchanged (tick_shift); a successful spawn only appends the child (spawn_ready); sendMsg/recvMsg leave the ready queue unchanged. For any quantum and any interleaving of ticks, spawn attempts and send/recv attempts (Event, applyAll; refused calls change nothing), a ready process at position k stays ready with the same record at position k - #ticks while #ticks <= k (applyAll_position), and is at the head after exactly k ticks (bounded_wait, runTicks_bounded_wait), independent of how many spawns or messages occurred. Not covered: wall-clock time, instructions run by others while waiting (depends on the quantum per tick), per-principal fairness (spawn dilution), revokeCap/grantCap events, proportional share",
+  "theorem": "AxiomVM.Kernel.tick_shift / spawn_ready / applyAll_position / bounded_wait / runTicks_bounded_wait",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 46,
+  "claim": "quantum split independence lifted to tick (proofs/AxiomProofs/TickSlices.lean, lane 5; open item of research (27); no Kernel definition changed): runQuanta runs one tick per list entry with that entry as the quantum (runTicks q n = runQuanta (replicate n q), runTicks_eq_runQuanta). Every ready process is an initial process or a suspension of one (same pid, env, caps, stack bound; code and stack reached by execPartial from it), and every new finished/trapped record is what execPartial reaches from the initial process with that pid (traced_runQuanta). From a state with distinct ready pids and empty finished/trapped lists, any two quantum sequences agree per pid: equal final stacks, equal trap reasons, never finished under one and trapped under the other (schedule_independent); a finished stack is the stack of an uninterrupted exec of that process (finished_exec). Not covered: send/recv/spawn/grant/revoke between ticks, the order of finished, wall-clock time",
+  "theorem": "AxiomVM.Kernel.traced_runQuanta / schedule_independent / finished_exec / runTicks_eq_runQuanta",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 47,
+  "claim": "quantum split independence from any reachable state (proofs/AxiomProofs/TickSlices.lean, lane 5; next step named in thread 11 seq 61; no Kernel definition changed): PidsFresh st says ready pids are distinct and disjoint from the pids of finished/trapped, the condition spawn checks for one child. It holds when ready pids are distinct and finished/trapped are empty (pidsFresh_of_empty) and is preserved by tick, runQuanta, spawn, sendMsg, sendWire, recvMsg, revokeCap and grantCap. From any PidsFresh state, for every pid in the ready queue, any two quantum sequences give equal final stacks, equal trap reasons and never finished under one and trapped under the other (schedule_independent_fresh), and a finished stack is that of an uninterrupted exec (finished_exec_fresh); a pid outside the ready queue keeps exactly its earlier finished/trapped records (schedule_outside_ready). A budget-capped run (runBudget) is runQuanta of some quantum sequence (runBudget_eq_runQuanta). Not covered: what a received message changes in the receiver's computation, the order of finished, wall-clock time (axioms: pidsFresh_spawn uses Classical.choice through spawn_requires; the agreement theorems use propext / Quot.sound only)",
+  "theorem": "AxiomVM.Kernel.PidsFresh / pidsFresh_of_empty / pidsFresh_tick / pidsFresh_runQuanta / pidsFresh_spawn / pidsFresh_sendMsg / pidsFresh_sendWire / pidsFresh_recvMsg / pidsFresh_revokeCap / pidsFresh_grantCap / schedule_independent_fresh / finished_exec_fresh / schedule_outside_ready / runBudget_eq_runQuanta",
+  "axioms": [
+   "propext",
+   "Quot.sound",
+   "Classical.choice"
+  ]
+ },
+ {
+  "_order": 48,
+  "claim": "machine-readable rejections for the loop VM with proved accuracy (src/AxiomVM/Diagnose.lean, lane 5; answer to thread 11 seq 47; no existing definition changed): lcompileE returns the lcompile code or a CompileError (reason code 1-6 and the path of child indices to the refused subexpression); lcompileE_toOption proves it agrees with lcompile, so it succeeds with the same code exactly when lcompile does and reports an error exactly when lcompile refuses (lcompileE_ok_iff / lcompileE_error_iff). fuelReport returns the granted and the exact needed fuel (lcost) when the grant is short: the run does not finish at the granted fuel, finishes at the needed fuel, and no fuel below the needed fuel finishes (fuelReport_some); no report means the grant suffices with granted - lcost left (fuelReport_none). Reason codes and names are injective, ofCode inverts code; JSON rendering. Not covered: type-checker rejections (lane 1), stack-room reports (ldepth not proved minimal), counterexample minimisation, the cost of computing lcost",
+  "theorem": "AxiomVM.lcompileE_toOption / lcompileE_ok_iff / lcompileE_error_iff / fuelReport_some / fuelReport_none / CompileReason.ofCode_code / CompileReason.name_injective",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 49,
+  "claim": "path soundness for loop-VM rejections (src/AxiomVM/Diagnose.lean, lane 5; second rung of research (29); no existing definition changed): atPath e p reads the constructor and first-order flag of the node at child-index path p. For every refusal of lcompileE, the node at the reported path has the shape the reason names (lcompileE_error_explained / CompileError.ExplainedBy): a higher-order or first-order variable for higher_order_var / unbound_var, a lam for lam_value, an application for app_call, a higher-order repeat whose child 1 is a lam for higher_order_loop, and a non-lam child 1 of a repeat for loop_step_not_lam. The path length is at most the height of the syntax tree (lcompileE_error_path_le, atPath_length_le). Not covered: for unbound_var, that the slot map is short at that node; that fixing the reported node suffices (only the first refusal in checking order is reported); minimality",
+  "theorem": "AxiomVM.atPath / exprDepth / CompileError.ExplainedBy / lcompileE_error_explained / atPath_length_le / lcompileE_error_path_le",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 50,
+  "claim": "lane 5 one public turn over the resumable loop VM for thread 13 (AxiomVM.TurnModel in src/AxiomVM/Turn.lean, generalising kokuren-dot's test model of thread 13 seq 9 with public definitions; VM unchanged): a Turn holds a public snapshot (turn number, int value), a remaining budget, a private continuation and a status; advance grants min request fuelLeft and never refills; only a finished run leaving exactly one int is committed (turn+1). For every max stack, environment, code, budget and request list: the remaining budget never increases and never exceeds the budget (advance_fuelLeft_le / advanceAll_fuelLeft_le / advanceAll_fuelLeft_le_cap); a settled turn (committed, exhausted, trapped, invalid result, cancelled) is unchanged by further requests, so a commit happens at most once (advanceAll_of_work_none); cancel keeps the public snapshot (cancel_publicSnapshot); while pending the public snapshot is the starting one and the continuation equals lresume at the fuel granted so far (advanceAll_inv); a settled split run has the same public snapshot and status as granting the whole budget at once (advanceAll_settled_eq_oneShot); the public snapshot is always either the starting one or the one-shot one (advanceAll_publicSnapshot). Session (thread 13 seq 11, kokuren-dot's contract point 3) stores maxStack and env fixed at begin, and Session.advance takes only the request: no request list changes them (Session.params_fixed), and a settled split session has the same public snapshot and status as the one-shot run under those fixed values (Session.settled_eq_oneShot). Accounting is conservative: the finishing frame is charged its whole grant, so the remaining budget may depend on the split and is not part of the replay comparison. Not covered: native ABI, several sessions or concurrent calls, handle identity, wall-clock time",
+  "theorem": "AxiomVM.TurnModel.advanceAll_fuelLeft_le / advanceAll_fuelLeft_le_cap / advanceAll_of_work_none / cancel_publicSnapshot / advanceAll_inv / advanceAll_settled_eq_oneShot / advanceAll_publicSnapshot / Session.params_fixed / Session.settled_eq_oneShot",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 51,
+  "claim": "lane 5 loop-VM fuel => source total-step budget (proofs/AxiomProofs/LoopVMToSource.lean, no definition outside the file changed): lsteps is the exact source total-step cost of the taken path for the lcompile fragment; for every lcompile'd expression and related environments evalSteps with budget lsteps + d succeeds leaving exactly d (evalSteps_lsteps); lsteps <= 2 * lcost for every expression (lsteps_le_lcost), and with lcost_le_steps lcost + 1 <= 2 * lsteps (lcost_lsteps_bounds); if the compiled code continues under loop-VM fuel F with stack room ldepth, the source succeeds under total-step budget 2F (loop_vm_to_source_budget). Not covered: optimality of the factor 2 in this direction (repeat 0 has source 4, VM 3), lam/app in general, the select VM",
+  "theorem": "AxiomVM.evalSteps_lsteps / lsteps_le_lcost / lcost_lsteps_bounds / loop_vm_to_source_budget",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 53,
+  "claim": "one execPartial per budgeted tick (src/AxiomVM/TickCounted.lean, lane 5; thread 11 seq 66; no Kernel definition changed): tickCounted takes the next state and the executed-instruction count from a single execPartial result, and equals (tick q st, tickUsed q st) (tickCounted_eq). runBudgetCounted, the budget loop built on it, equals runBudget in final state and spent count for every quantum, tick count, budget and state (runBudgetCounted_eq), so every proved runBudget result transfers by rewriting (runBudgetCounted_spent_le_budget as an example). runBudget stays the specified entry point. Not covered: running time (one interpreter measurement only, in spec/VM.md; compiled executables unmeasured)",
+  "theorem": "AxiomVM.Kernel.tickCounted / tickCounted_eq / runBudgetCounted / runBudgetCounted_eq / runBudgetCounted_spent_le_budget",
+  "axioms": [
+   "propext",
+   "Quot.sound (runBudgetCounted_spent_le_budget only, through runBudget_spent_le_budget)"
+  ]
+ },
+ {
+  "_order": 54,
+  "claim": "public layer for Ren-approved decisions (thread 11 seq 63; src/AxiomVM/Kernel.lean): Effect/requiredCap with kernel-side holdsEffect lookup (authority never a caller-supplied value, sendWire_holdsEffect); PublicCall/dispatch exposes sendWire as the only public IPC send (no raw-send constructor) with sender-input-only rejection reasons (sendWireInputReject outOfRange iff packValue none; shared-state failures return reason-free none); Cap.delegate separate delegation bit, grantDelegated requires use+delegation rights and copies use right only (no re-delegation by default), revokeHeldCap holder-scoped; every dispatch call preserves WireFormed (dispatch_wireFormed, incl. grantDelegated_wireFormed/revokeHeldCap_wireFormed); BootWellFormed (WellFormed + cross-list PidDisjoint + CapsBounded) with decidable checkBoot admission proved sound (checkBoot_sound/admitBoot_some). Reachability audit 2026-12-12 (spec/KERNEL.md item 26): intended call paths are sendWire->sendMsg and grantDelegated->grantCap only; one bypass remains, Event.apply .send in proofs/AxiomProofs/SchedulerWait.lean calls raw sendMsg skipping the wire gate (migration proposed to lane 1); spawn/tick have no PublicCall constructor and are host-driven by raw name; spawn delegate-bit bypass (thread 11 seq 85 R17-5) fix proposed, Ren approval pending. NOT claimed: sole-entry for the whole model; derivation-chain revocation and recipient consent unimplemented; fuel-report loop position remains open in AxiomVM.Diagnose",
+  "evidence": "src/AxiomVM/Kernel.lean public-layer section; spec/KERNEL.md item 26 (reachability audit 2026-12-12)",
+  "axioms": [
+   "propext",
+   "Quot.sound",
+   "Classical.choice"
+  ]
+ },
+ {
+  "_order": 55,
+  "claim": "split-budget composition for runBudget (thread 11 seq 71 kokuren-dot, taken into proofs/ by lane 2 at seq 76; proofs/AxiomProofs/TickSlices.lean): runBudget_append — splitting a+b ticks into two calls with the same quantum, no intervening kernel operation, second call given the remaining budget (budget - first.2), yields exactly the one-shot run (same final KernelState and same total spent); no positivity assumption (induction on first tick count, budget 0 state-preserving via runBudget_zero_budget). runBudgetCounted_append transfers the same law to the one-evaluation loop via runBudgetCounted_eq. NOT claimed: composition across different quanta (same total budget can complete a different set of processes in a different order, thread 11 seq 69)",
+  "evidence": "proofs/AxiomProofs/TickSlices.lean runBudget_append / runBudgetCounted_append",
+  "axioms": [
+   "propext"
+  ]
+ }
 ]

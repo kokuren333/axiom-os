@@ -349,6 +349,34 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
     燃料一本化（ループVM側。燃料不足ログへの位置追加は
     `AxiomVM.Diagnose` 側の残件）。
 
+    **到達可能性監査（2026-12-12、レーン2。スレッド11 seq85
+    R17-5への回答と併せて実施）**: 下層 `sendMsg` /
+    `grantCap` への定義からの呼び出しを全件列挙した結果、
+    (a) `sendWire` → `sendMsg`（`Kernel.lean:1990`）は意図
+    した公開ラッパー（pack ゲート経由）、(b) `grantDelegated`
+    → `grantCap`（`Kernel.lean:3391`）は意図した委譲経路
+    （delegate ビット検査経由）。(c) 例外が1件ある:
+    `proofs/AxiomProofs/SchedulerWait.lean:97` の
+    `Event.apply` `.send` が生の `sendMsg` を直接呼び、
+    `packValue` / wire ゲートを迂回する（有界待機の定理で
+    使うイベント定義）。`dispatch` 経由のトレースに限れば
+    `dispatch_wireFormed` は成立するが、モデル全体での唯一
+    入口は依然として主張しない。移行案（`Event.send` を
+    `sendWire` 経由に変える）は proofs/ 担当のレーン1へ
+    提案し、レーン2では変更しない。(d) `spawn` / `tick` は
+    `PublicCall` に構成子がなく、ホスト／スケジューラ駆動
+    として生の名前でのみ到達可能（設計通り。ただし spawn の
+    delegate ビット迂回は別件 (e) として残る）。(e) R17-5:
+    `spawn` は子の Capability が親の部分集合であることしか
+    要求せず、`delegate c` を子へ渡せる（`grantDelegated` が
+    `delegate (delegate c)` を要求するのと非対称）。親が
+    `c` を持たず `delegate c` だけ持つ場合も子へ渡せる。
+    これは承認済み決定のメタビット規律の意図した動作では
+    ないと判断する。修正案は「spawn は子の `delegate c`
+    につき親の `delegate (delegate c)` 保持を要求する」
+    で、権限モデルの変更のためスレッド11に提案し Ren の
+    承認を待つ。承認前の実装はしない。
+
 finished / trapped 履歴の増大は、プロセス総数保存
 （`tick_count_preserved`）と spawn 資源上限（21）により
 `maxProcesses` 以下に抑えられるが、履歴の破棄・再利用方針は
@@ -365,8 +393,13 @@ finished / trapped 履歴の増大は、プロセス総数保存
   フレームのバイト列エンコード／デコードは証明済み（20）だが、
   実デバイス／ソケットへの接続は未実装
 - Capability 譲渡・失効の公開層（26）は承認済み決定で実装済み
-  だが、下層 `grantCap` / `sendMsg` はモデル内に残るため
-  到達可能性監査と既存呼び出しの移行が未実施。派生連鎖失効・
+  だが、下層 `grantCap` / `sendMsg` はモデル内に残る。
+  到達可能性監査は 2026-12-12 に実施済み（26の監査段落）:
+  意図した経路は `sendWire` / `grantDelegated` のみだが、
+  `Event.apply` `.send`（SchedulerWait.lean）が生 `sendMsg`
+  を呼ぶ迂回が1件残り、移行はレーン1への提案待ち。
+  `spawn` の delegate ビット迂回（R17-5）は修正案を
+  スレッド11に提案し Ren 承認待ち。派生連鎖失効・
   受領同意は未実装（別仕様・後回しとして承認済み）
 - Capability リスト長上限（24）は証明済みだが、`Cap` 内の
   チャネル id 自体の大きさ（バイト数）は無制限のまま
