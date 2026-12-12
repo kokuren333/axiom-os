@@ -356,5 +356,15 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 65,
+  "claim": "Decoder padding rule pinned from the hex wire form (lane 1 round 90, proofs/AxiomProofs/DecoderPadding.lean; R73-2 follow-up, lane 3 round 73): starting from the hex literal every lane quotes for the wire form (14290520a4148290520a40), the 21-digit prefix IS C's product encoding (84 bits) and the full 22-digit form IS that encoding plus 4 zero padding bits (88 bits), both proved by decide; the product decoder rejects the 88-bit wire form (decodeCode = none and decodePositions = none), while the 84-bit prefix plus 5 zero bits decodes as C PLUS one extra .pushNat 0 (16 positions ending at 89). Mechanism pinned: decodeNat [] = none (no axioms) — the 4-bit tail is tag 0000 with no terminator bit left, the 5-bit tail is tag 0000 + terminator 0. Observed rule: a wire form is either the exact encoding or the encoding plus trailing bits forming complete instructions; a trailing fragment that does not complete an instruction is a decode error. NOT claimed: that no Raw compiles to codeC ++ [.pushNat 0] (unproven). Guest-side decoding repo-external (R68-3); where padding is stripped is a lane1/lane2/dot spec decision; R73-2 stays open. Lean 4.36.0, lake env lean exit 0, no warnings; decide pins depend on [propext, Classical.choice, Quot.sound] only, decodeNat_empty on no axioms; no sorryAx. Scope: host-side Lean checks on fixed strings only; no verifier or trust-boundary change; the current gate is not replaced.",
+  "theorem": "AxiomProofs.DecoderPadding.wire_hex_length, AxiomProofs.DecoderPadding.wire_hex_prefix_length, AxiomProofs.DecoderPadding.wire_hex_prefix_is_C, AxiomProofs.DecoderPadding.wire_hex_is_padded_C, AxiomProofs.DecoderPadding.decode_wire_hex_none, AxiomProofs.DecoderPadding.decodePositions_wire_hex_none, AxiomProofs.DecoderPadding.decodeNat_empty, AxiomProofs.DecoderPadding.decode_phantom_hex, AxiomProofs.DecoderPadding.decodePositions_phantom_hex",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]
