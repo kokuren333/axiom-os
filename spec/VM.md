@@ -224,13 +224,14 @@
   変数の置き場所 `ρ`（環境の `load i` かスタックの `pick d`）が正しくスタック余裕 `ldepth e` があるとき
   `lexec … (lcost e env + fuel) code s = .cont (val :: s) fuel`。ループの場合は回数に関する帰納法。
 - `lrun_correct` / `lcompile_correct`: 最上位・後続コード付きの形。消費燃料はちょうど `lcost e env`。
+- `lexec_shift` / `lrun_fuel_minimal`: 余分な燃料はそのまま残る（燃料 $f$ で継続するなら $f+d$ でも同じ状態で $d$ 多く残る）。これと決定性から、スタック余裕 `ldepth` のもとで燃料が `lcost e env` 未満なら最上位の実行は決して完了しない（燃料切れか trap）。したがって `lcost` はそのプログラム・入力に必要な燃料ちょうど。
 - `lcost` は通った経路と実際の回数で決まる値依存の式（`loopCost`: 1 回の反復ごとに本体のコスト + 3）。
   `tests/Loop.lean` で `lcost` ちょうどなら成功、1 少なければ `outOfFuel` を確認（入れ子ループを含む）。
 
 ### 未実装・未証明
 
 - `lam` / `app` 一般、矢印型の累積値、ステップ関数が変数や式である `repeat`（すべて `none`）
-- 燃料の最小性（`lcost - 1` で必ず `outOfFuel` になること）とスタック予算の最小性: テストで例示のみ、一般には未証明
+- スタック予算 `ldepth` の最小性: 未証明（十分性のみ）
 - 総ステップ予算 `evalSteps` との課金対応表のループへの拡張（`BranchSteps` はループなしの断片のみ）
 - `LInstr` の二進符号化、Kernel / `compile` への組み込み（承認待ちの提案事項）
 
@@ -248,7 +249,7 @@
 - QEMU RISC-V ベアメタル起動: 未実装（M4）
 - 環境に矢印型値を含む場合: 未対応
 - スタック予算 `stackDepth` の最小性: 未証明（十分性のみ証明済み）
-- 値依存の資源上限（`repeat` の動的回数に対する予算式）: `AxiomVM.Loop` の `lcost` で十分性のみ証明済み（最小性と `evalSteps` との対応は未証明）
+- 値依存の資源上限（`repeat` の動的回数に対する予算式）: `AxiomVM.Loop` の `lcost` で十分性と最小性を証明済み（`evalSteps` との対応は未証明）
 
 ## インターフェース固定と未確定事項
 

@@ -724,4 +724,98 @@ theorem lcompile_correct {Γ : List Ty} {τ : Ty} (e : Expr Γ τ)
   obtain ⟨C, R⟩ := lcompile_spec e _ env vals hcomp hval
   exact lexec_seq C (R maxStack fuel s (LocOK.top henv s) hs)
 
+/-! ### Fuel minimality -/
+
+/-- Extra fuel is passed through unchanged: a continuation at fuel `f`
+is the same continuation at `f + d` with `d` more left. -/
+theorem lexec_shift (maxStack : Nat) (env : List Value) :
+    ∀ (fuel : Nat) (code : List LInstr) (s s' : List Value) (fuel' d : Nat),
+      lexec maxStack env fuel code s = .cont s' fuel' →
+      lexec maxStack env (fuel + d) code s = .cont s' (fuel' + d) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+      intro code s s' fuel' d h
+      cases code with
+      | nil =>
+          simp only [lexec, BOutcome.cont.injEq] at h ⊢
+          obtain ⟨rfl, rfl⟩ := h
+          exact ⟨rfl, by omega⟩
+      | cons i code => cases i <;> simp [lexec] at h
+  | succ f ih =>
+      intro code s s' fuel' d h
+      rw [show f + 1 + d = (f + d) + 1 by omega]
+      cases code with
+      | nil =>
+          simp only [lexec, BOutcome.cont.injEq] at h ⊢
+          obtain ⟨rfl, rfl⟩ := h
+          exact ⟨rfl, by omega⟩
+      | cons i code =>
+          cases i with
+          | op i =>
+              simp only [lexec] at h ⊢
+              cases hs : step maxStack env i s with
+              | error t => simp [hs] at h
+              | ok s'' => simp only [hs] at h ⊢; exact ih _ _ _ _ _ h
+          | jmp k =>
+              simp only [lexec] at h ⊢
+              split at h
+              · rename_i hk; simp only [hk, ↓reduceIte]; exact ih _ _ _ _ _ h
+              · simp at h
+          | jmpIfFalse k =>
+              simp only [lexec] at h ⊢
+              split at h
+              · rename_i hk; simp only [hk, ↓reduceIte]
+                match s, h with
+                | .bool true :: _, h => exact ih _ _ _ _ _ h
+                | .bool false :: _, h => exact ih _ _ _ _ _ h
+                | .nat _ :: _, h => simp at h
+                | .int _ :: _, h => simp at h
+                | [], h => simp at h
+              · simp at h
+          | pick k =>
+              simp only [lexec] at h ⊢
+              cases hk : s[k]? with
+              | none => simp [hk] at h
+              | some v =>
+                  simp only [hk] at h ⊢
+                  split at h
+                  · rename_i hk; simp only [hk, ↓reduceIte]; exact ih _ _ _ _ _ h
+                  · simp at h
+          | nip =>
+              match s, h with
+              | a :: _ :: _, h => simp only [lexec] at h ⊢; exact ih _ _ _ _ _ h
+              | [_], h => simp [lexec] at h
+              | [], h => simp [lexec] at h
+          | loop body =>
+              match s, h with
+              | .nat 0 :: _, h => simp only [lexec] at h ⊢; exact ih _ _ _ _ _ h
+              | .nat (_ + 1) :: _, h => simp only [lexec] at h ⊢; exact ih _ _ _ _ _ h
+              | .int _ :: _, h => simp [lexec] at h
+              | .bool _ :: _, h => simp [lexec] at h
+              | [], h => simp [lexec] at h
+
+/-- Fuel minimality: with less than `lcost e env` fuel the compiled
+program never finishes (it runs out of fuel or traps), so `lcost` is
+the exact fuel the jump VM needs for this program and input. -/
+theorem lrun_fuel_minimal {Γ : List Ty} {τ : Ty} (e : Expr Γ τ)
+    (env : Env Γ) {vals : List Value} {code : List LInstr} {val : Value}
+    (henv : envValues env = some vals)
+    (hcomp : lcompile e (topSlots Γ.length) = some code)
+    (hval : valueOf τ (e.eval env) = some val)
+    (maxStack fuel : Nat) (hs : ldepth e ≤ maxStack)
+    (hf : fuel < lcost e env) (s' : List Value) (fuel' : Nat) :
+    lrun maxStack fuel vals code ≠ .cont s' fuel' := by
+  intro h
+  have h₁ : lexec maxStack vals fuel code [] = .cont s' fuel' := by
+    simp only [lrun] at h
+    split at h <;> simp_all
+  have h₂ := lexec_shift maxStack vals fuel code [] s' fuel' (lcost e env) h₁
+  obtain ⟨-, R⟩ := lcompile_spec e _ env vals hcomp hval
+  have h₃ := R maxStack fuel [] (LocOK.top henv []) (by simpa using hs)
+  rw [Nat.add_comm fuel] at h₂
+  rw [h₂] at h₃
+  simp only [BOutcome.cont.injEq] at h₃
+  omega
+
 end AxiomVM
