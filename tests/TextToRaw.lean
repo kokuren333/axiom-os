@@ -244,3 +244,32 @@ example : (parseText "(1+2)+(3+4)").bind
     (fun r => runClosedWeighted 1000 .int r) = some 10 := by decide
 example : (parseText "(1+(2+3))+4").bind
     (fun r => runClosedWeighted 1000 .int r) = some 10 := by decide
+
+/-! ## Ones chains A (7 ones) and C (8 ones) — astra seq491
+
+    The two inputs of the cap-20 contrast (`tests/Cap20Contrast.lean`):
+    both parse under the decided format, left-associated. A weighs 20
+    and fits the receiver cap; C weighs 23 and does not. The
+    cross-parser agreement pins keep the text → Raw link machine
+    checked against lane 1's product parser. -/
+
+/-- A: seven ones, left-associated. -/
+def textOnes7 : Raw :=
+  .add (.add (.add (.add (.add (.add (.litInt 1) (.litInt 1))
+    (.litInt 1)) (.litInt 1)) (.litInt 1)) (.litInt 1)) (.litInt 1)
+
+/-- C: eight ones, left-associated (astra seq491). -/
+def textOnes8 : Raw :=
+  .add (.add (.add (.add (.add (.add (.add (.litInt 1) (.litInt 1))
+    (.litInt 1)) (.litInt 1)) (.litInt 1)) (.litInt 1)) (.litInt 1)) (.litInt 1)
+
+example : parseText "1+1+1+1+1+1+1" = some textOnes7 := by decide
+example : parseText "1+1+1+1+1+1+1+1" = some textOnes8 := by decide
+example : parseText "1+1+1+1+1+1+1" = parse "1+1+1+1+1+1+1" := by decide
+example : parseText "1+1+1+1+1+1+1+1" = parse "1+1+1+1+1+1+1+1" := by decide
+example : Raw.weight textOnes7 = 20 := by decide
+example : Raw.weight textOnes8 = 23 := by decide
+example : (parseText "1+1+1+1+1+1+1").bind
+    (fun r => runClosedWeighted 1000 .int r) = some 7 := by decide
+example : (parseText "1+1+1+1+1+1+1+1").bind
+    (fun r => runClosedWeighted 1000 .int r) = some 8 := by decide
