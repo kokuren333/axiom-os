@@ -45,7 +45,11 @@
   finished + trapped、履歴込み）がカーネル固定の `maxProcesses`
   以内であり、子の code 長・env 長・申告 `maxStack` がカーネル
   固定の `maxCode` / `maxEnv` / `maxStackLimit` 以内である場合
-  のみ成功する（21、レーン3第5回 §J への応答）。
+  のみ成功する（21、レーン3第5回 §J への応答）。さらに委譲の
+  二重化規則として、子の `delegate c` には親が
+  `delegate (delegate c)` を持つことが必要であり（Ren seq370
+  #9、#91）、第二段の権利が1つでも欠ければ要求全体が拒否され
+  子は作られない（子のリストを黙って削ることはしない）。
 - `attenuate`: 既存プロセスの Capability を部分集合へ落とす操作。
   無から Capability を作る操作はモデル内に存在しない（grant は
   保持者のコピーのみ、23）。
@@ -97,6 +101,12 @@
 7. **spawn の非増幅**（`spawn_caps_subset` / `spawn_no_amplify`）:
    成功した spawn の子の Capability は親の部分集合であり、追加される
    のはその子だけ。親が `spawn` を持つことも必要条件として証明。
+   さらに委譲の二重化（Ren seq370 #9、#91）: 子の `delegate c`
+   は親の `delegate (delegate c)` によって裏付けられなければならず
+   （`spawn_requires_delegate`）、第二段の権利が欠ければ要求全体が
+   拒否される（`spawn_none_of_delegate_missing`）。二重あり／なし／
+   複数委譲の欠落／委譲なしの四方向はビルド時 example として
+   `decide` で固定する。
 8. **attenuation の部分集合性**（`attenuate_subset`）。
 
 ビルド時 example: quantum 1 で先頭がサスペンドして末尾へ回り

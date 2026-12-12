@@ -737,6 +737,11 @@ theorem lengthWithin_iff : ∀ (fuel n : Nat) (xs : List α),
     (Lane 3 round 5, §J: previously
     every resource bound was capability-shaped or self-declared
     by the child value, and code/env length was unchecked).
+    In addition, per the Ren-approved #91 rule (thread 11 seq370,
+    astra seq365 #9), a `delegate c` in the child's list requires
+    the parent to also hold `delegate (delegate c)`; a missing
+    second-level right rejects the whole request (the child's list
+    is never silently trimmed).
     The child is appended to the ready queue; nothing else
     changes.  What remains unbounded here: a single `Value`'s
     size inside env/stack, and the bounds' literal defaults
@@ -754,7 +759,10 @@ def spawn (parent child : Process) (st : KernelState) :
       && lengthWithin (st.maxCode / 128 + 1) st.maxCode child.code
       && lengthWithin (st.maxEnv / 128 + 1) st.maxEnv child.env
       && child.maxStack ≤ st.maxStackLimit
-      && lengthWithin (st.maxCaps / 128 + 1) st.maxCaps child.caps then
+      && lengthWithin (st.maxCaps / 128 + 1) st.maxCaps child.caps
+      && child.caps.all (fun d => match d with
+        | .delegate c => parent.caps.contains (.delegate (.delegate c))
+        | _ => true) then
     some { st with ready := st.ready ++ [child] }
   else
     none
@@ -781,8 +789,8 @@ theorem spawn_requires {parent child : Process} {st st' : KernelState}
   · rename_i hcond
     simp only [Bool.and_eq_true, List.contains_iff_mem,
       decide_eq_true_eq] at hcond
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hres, hsub⟩, hspawn⟩, hready⟩, hfin⟩, htrap⟩,
-      hstack⟩, htotal⟩, hcode⟩, henv⟩, hmaxstack⟩, hcaps⟩ := hcond
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hres, hsub⟩, hspawn⟩, hready⟩, hfin⟩, htrap⟩,
+      hstack⟩, htotal⟩, hcode⟩, henv⟩, hmaxstack⟩, hcaps⟩, -⟩ := hcond
     exact ⟨hres, capsSubset_iff.mp hsub, hspawn,
       fun hm => by simp [hm] at hready,
       fun hm => by simp [hm] at hfin,
@@ -791,6 +799,83 @@ theorem spawn_requires {parent child : Process} {st st' : KernelState}
       (lengthWithin_iff _ _ _).mp henv, hmaxstack,
       (lengthWithin_iff _ _ _).mp hcaps⟩
   · simp at h
+
+/-- The #91 delegation condition of a successful spawn, kept as a
+    separate statement so the `spawn_requires` interface other
+    lanes build on does not change shape: every `delegate c` in
+    the child is backed by the parent's `delegate (delegate c)`. -/
+theorem spawn_requires_delegate {parent child : Process}
+    {st st' : KernelState}
+    (h : spawn parent child st = some st') :
+    ∀ d ∈ child.caps, ∀ c : Cap, d = .delegate c →
+      .delegate (.delegate c) ∈ parent.caps := by
+  unfold spawn at h
+  split at h
+  · rename_i hcond
+    simp only [Bool.and_eq_true] at hcond
+    intro d hd c hdc
+    have hmem := List.all_eq_true.mp hcond.2 d hd
+    subst hdc
+    exact List.contains_iff_mem.mp hmem
+  · simp at h
+
+/-- A missing second-level delegation right rejects the whole
+    spawn request (#91, Ren seq370): the parent holding
+    `delegate c` but not `delegate (delegate c)` cannot pass
+    `delegate c` to a child, and the child is not created. -/
+theorem spawn_none_of_delegate_missing {parent child : Process}
+    {st : KernelState} {c : Cap}
+    (hd : Cap.delegate c ∈ child.caps)
+    (hnot : Cap.delegate (Cap.delegate c) ∉ parent.caps) :
+    spawn parent child st = none := by
+  unfold spawn
+  split
+  · rename_i hcond
+    simp only [Bool.and_eq_true] at hcond
+    have hmem := List.all_eq_true.mp hcond.2 (.delegate c) hd
+    simp only [List.contains_iff_mem] at hmem
+    exact absurd hmem hnot
+  · rfl
+
+/-- #91 four-way comparison (Ren seq370: double-delegate present /
+    absent, one of several delegation rights missing, ordinary
+    capabilities only): the request is accepted exactly when every
+    `delegate c` in the child is backed by the parent's
+    `delegate (delegate c)`; a single missing second-level right
+    rejects the whole request with no side effect. -/
+example :
+    let pDouble : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.spawn, .delegate (.send 0),
+          .delegate (.delegate (.send 0))], maxStack := 4 }
+    let pSingle : Process :=
+      { pid := 2, code := [], env := [], stack := [],
+        caps := [.spawn, .delegate (.send 0)], maxStack := 4 }
+    let pMulti : Process :=
+      { pid := 3, code := [], env := [], stack := [],
+        caps := [.spawn, .send 0, .delegate (.send 0),
+          .delegate (.recv 0)], maxStack := 4 }
+    let pPlain : Process :=
+      { pid := 4, code := [], env := [], stack := [],
+        caps := [.spawn, .send 0], maxStack := 4 }
+    let childDel : Process :=
+      { pid := 5, code := [], env := [], stack := [],
+        caps := [.delegate (.send 0)], maxStack := 4 }
+    let childMulti : Process :=
+      { pid := 6, code := [], env := [], stack := [],
+        caps := [.send 0, .delegate (.recv 0)], maxStack := 4 }
+    let childPlain : Process :=
+      { pid := 7, code := [], env := [], stack := [],
+        caps := [.send 0], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [pDouble, pSingle, pMulti, pPlain], finished := [],
+        trapped := [], boxes := [], maxProcesses := 8, maxCode := 16,
+        maxEnv := 16, maxStackLimit := 4 }
+    (spawn pDouble childDel st).isSome = true
+      ∧ (spawn pSingle childDel st).isNone = true
+      ∧ (spawn pMulti childMulti st).isNone = true
+      ∧ (spawn pPlain childPlain st).isSome = true := by
+  decide
 
 /-- A successful spawn implies the child's capabilities are a subset
     of the parent's and the parent held `spawn`. -/
