@@ -2,6 +2,7 @@
 -- Add the module file, run the generator, commit both.
 import AxiomVM.Branch
 import AxiomVM.Diagnose
+import AxiomVM.DiagnoseSlots
 import AxiomVM.Encoding
 import AxiomVM.Kernel
 import AxiomVM.Loop

@@ -363,6 +363,7 @@ Kernel の定義、`checkBoot` / `admitBoot`、検証器は変えていない。
 - `fuelReport`: コンパイル済みプログラムに与えた燃料が足りないとき、与えた量と必要量 `lcost` を返す。`fuelReport_some`: 与えた量では完了せず、必要量では完了し、必要量未満ではどれも完了しない。`fuelReport_none`: 報告なしなら与えた量で完了し、余りは `与えた量 - lcost`。
 - 理由コードと名前は単射で、`ofCode` は `code` の逆。JSON 表現（`CompileError.toJson` / `FuelReport.toJson`）。
 - 位置の健全性（調査(29)の第2段）: `atPath e p` は経路 `p` にある節点の構成子と一階型かどうかを返す。`lcompileE_error_explained`: どの拒否でも、経路の節点は理由が名指す形をしている。`higher_order_var` / `unbound_var` は高階／一階の変数、`lam_value` は `lam`、`app_call` は関数適用、`higher_order_loop` は高階型の `repeat` でその子1が `lam`、`loop_step_not_lam` は `repeat` の子1で `lam` でないもの。`lcompileE_error_path_le`: 経路の長さは構文木の高さ以下（47番の論点7、診断の大きさの上限）。
+- どの変数か（`src/AxiomVM/DiagnoseSlots.lean`、反証U-1）: `unbound_var` の報告は理由と経路だけを持つが、入力式と最初のスロット表を併せれば変数は決まる。`varSlotsAt e ρ path` は `lcompileE` と同じ規則でスロット表を更新しながら経路をたどり、変数の de Bruijn 番号とその場のスロット表を返す。`lcompileE_unbound_slot`: `unbound_var` で拒否したとき、`varSlotsAt` は `some (i, ρ')` を返し `ρ'.length ≤ i`（その場のスロット表が実際に短い）。U-1 の2例（同じ報告 `⟨unbound_var, []⟩`）は番号 0 と 1 で区別される（テスト）。報告形式は変えていない。未主張: そこにスロットを足せばプログラム全体が通ること（報告されるのは検査順で最初の拒否だけ）。
 
 対象外: 型検査器（レーン1）の拒否理由、スタックの必要量（`ldepth` は十分性のみで最小性が未証明なので「必要量」とは言えない）、反例の最小化、`lcost` の計算コスト（プログラムの評価と同程度）。位置の健全性で言うのは節点の形までで、`unbound_var` でその位置のスロット表が実際に短いこと、報告された節点を直せば通ること（検査順で最初の拒否だけを返すので、後ろの子にも拒否がありうる）は主張しない。
 

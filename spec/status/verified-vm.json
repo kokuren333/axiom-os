@@ -329,5 +329,12 @@
    "Quot.sound (most theorems)",
    "Classical.choice (historyFresh_spawn through spawn_requires; checkRestore and the theorems about checkBoot / checkRestore results, through checkBoot's decision procedure)"
   ]
+ },
+ {
+  "claim": "which variable an unbound_var report refers to (src/AxiomVM/DiagnoseSlots.lean, lane 5; ANTITHESIS U-1; report format, lcompileE and Diagnose.lean unchanged): varSlotsAt e rho path follows path the way lcompileE descends, updating the slot map as lcompileE does, and at a variable returns its de Bruijn index and the slot map there. When lcompileE e rho refuses with unbound_var at path, varSlotsAt e rho path = some (i, rho') with rho'.length <= i, so the lookup there is none (lcompileE_unbound_slot / lcompileE_unbound_lookup); the report plus the input expression and initial slot map determine the variable. Not claimed: that adding that slot makes the whole program compile (only the first refusal is reported)",
+  "theorem": "AxiomVM.varSlotsAt / UnboundSlot / lcompileE_unbound_slot / lcompileE_unbound_lookup",
+  "axioms": [
+   "propext"
+  ]
  }
 ]
