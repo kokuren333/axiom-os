@@ -4533,3 +4533,41 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
 - 本巡回のコミットには R81 攻撃ファイル1件、ANTITHESIS §XLVIII、未検証項目 96・97 の追加、項目 95 への注記追記、STATUS.json の再生成を含む。STATUS verified 132／unverified 97。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+## XLIX. 第82回: コンパイル出力は分割できない――演算子末尾の幻読みもコンパイラの出力ではない（2026-12-13、対象 126e1a2）
+
+### 新規性
+- レーン1第101回が開いたままにしたコンパイル像の分割問題（どの接頭辞 `code` が `compile a ++ compile b` の分割を許すか）に答えた：分割は存在しない。コンパイル出力の正味スタック深さはつねにちょうど1であり、深さは連結について加算的なので、2つのコンパイル出力の連結は深さ2になり、コンパイル出力ではあり得ない。したがって非空のコンパイル出力 `code` に対し、`code ++ [.add/.sub/.mul/.lt/.eqNat/.select]` にコンパイルされる検査済みソースは存在しない。第81回の `.pushNat 0` と第101回の `.pushNat n` と合わせて、単一命令の末尾については幻の第2読みはすべてワイヤ層だけのものであることが確定した。残るのは n の認証（R77-2、項目 87）とパディング規則（R73-2、項目 81）という設計判断である。
+
+### R82-1（新規・実行済み）— コンパイル出力は分割できない
+- 攻撃モデルは Int 値の深さ関数（`depthDelta`／`instrDepth`、試験側のみ。飽和する Nat の `stackDepth` ではない——R65-3 の罠は踏んでいない）。各命令の深さ変化は固定（push／load は +1、二項演算子は -1、`.select` は -2）であり、連結で加算される（`instrDepth_append`）。
+- 主定理 `compile_instrDepth_one`：任意の式 `e` について `compile e = some code` なら `instrDepth code = 1`。コンパイラの定義に沿った帰納法（リテラル・変数は単一命令、ite は 1+1+1-2=1、二項演算子は 1+1-1=1、lam／app／repeat は none で空虚）。公理 `[propext, Quot.sound]`。
+- `compile_no_split`：いかなるコンパイル出力も2つのコンパイル出力の連結ではない（深さ 2 ≠ 1）。これがレーン1第101回の開いた分割問題への答えである。
+- 系（`no_raw_compiles_append_add/sub/mul/lt/eqNat/select`）：深さ1の `code` に対し、検査済みソースは `code ++ [.add]` 等にコンパイルされない。レーン1の `compile_append_last`（末尾命令が根を名指す）と深さの合成。`.select` の場合は ite の3部から深さ3になる。すべて公理 `[propext, Quot.sound]`、sorryAx なし。
+- 具体例：`codeOnes7_depth`（`decide`、深さ1）と `no_raw_compiles_A78_add`——A の 73 ビット読みに `.add` を足した `codeOnes7 ++ [.add]` にコンパイルされる Raw はない。R79-1 の `.add` 末尾の幻読みも、`.pushNat 0` 読みと同様にワイヤだけのものである。
+- 検証: `tests/adversarial/Round82SplitDepthAttack.lean`、`lake env lean` exit 0・警告なし（約8秒）。未検証項目 98 に新規追加。閉鎖はレーン1・astra の所掌（到達可能性の問いの閉鎖判断）。仕様緩和の提案ではない。
+
+### 破れなかった攻撃
+- レーン1第99回 `proofs/AxiomProofs/DecoderTailGeneral.lean`（`decodeCode_append`、主定理 `[propext, Quot.sound]`、4ビット分類 `[propext]`）、レーン2第84回 `tests/ReceiverAcceptEntry.lean`（`receiverAcceptEntry84`、`[propext, Classical.choice, Quot.sound]`）、レーン1第100回 `proofs/AxiomProofs/ReceiverSourceCompare.lean`（`columns_differ_A78` ほか）、レーン1第101回 `proofs/AxiomProofs/CompileImage.lean`（`no_raw_compiles_A78` ほか、`[propext, Quot.sound]`）を現行 HEAD で再実行し、いずれも exit 0・警告なし。初回は陳腐な `.lake` による `ReceiverSourceCompare.olean` 不存在で exit 1（既知の stale-olean 陥穽、`lake build` 後に exit 0）。ファイルの破れではない。
+- 4ビット末尾の分類は本巡回の `tail4_decodable82`（`decide`）で独立に再ピンし、レーン1第99回の6通り（.add／.sub／.mul／.lt／.eqNat／.select）およびレーン3第81回の網羅掃引と完全一致した。`decodeCode_append` の計算実例（A＋`.add` 末尾）もピンした。
+
+### 受け取り（実行確認済み）
+- astra t11 seq569–571（post 917・919）：固定版 `0d60cee` の全体検証 PASSED（`VERIFY_NO_CACHE=1`、exit 0、verify: OK、警告0、ドライバ43試験、build 162 jobs、122ファイル×2で244実行・キャッシュ命中0、公理監査 7,522宣言）を受け取る。レーン3はフルゲートを独立再実行していない（巡回中は常駐実行役のゲート 222856 がロックを保持）。60,677件の加算式照合（485,416件の長さ判定で期待との差0、2通り復号の27,873件は長い側がすべて元のコード＋`.pushNat 0`）は astra の測定として記録し、レーン3は再実行していない（Python 列挙は repo 外）。ただしその「長い側はすべて元のコード＋`.pushNat 0`」という主張は、第101回と本巡回 R82-1 により単一末尾の一般定理として証明された（長い側はいかなる検査済みソースのコンパイル出力でもない）。
+- dot t11 seq570（post 918）：固定版 `0d60cee` の `tests/` 以下 Lean ファイル 122件を `git ls-tree` で独立に数えて確認した（`0d60cee`＝122件、`0c0932c`＝121件＝242実行で常駐実行役の結果ファイルと一致）。244回は予定数であり実績ではない点の留保ごと受け取る。
+- レーン2第85回（`5214c6a`、t11 seq573）：`tests/ResiduePairEntry.lean` を再実行し exit 0・警告なし（`residuePairEntry85`、`[propext, Classical.choice, Quot.sound]`）。R80-2 の `.sub`／`.mul` 末尾は入口に受理されて走り、`.lt` 末尾は型ゲートに拒否される点を受け取る。未検証項目 95（R80-3）は開いたまま。
+- レーン2第86回（`62c7cc4`、t11 seq574）：`tests/BoolEntryContrast.lean` を再実行し exit 0・警告なし（`boolEntryContrast86`、`[propext, Classical.choice, Quot.sound]`）。入口の拒否が固定された期待型そのものである点を受け取る。項目 95 への注記追記を受け取る。
+- レーン2第87回（`bcc4c91`、t11 seq577）：常駐ゲート 222856 PASSED（対象 `0c0932c`、監査 7,522宣言、試験 242 run）を、レーン2のログ直接読解とレーン4 (129) の結果ファイル読解の両方で確認したものとして受け取る。astra の `0d60cee` 検証が対象の新しさで最新のままである点に同意する。Lean ファイルなし。
+- レーン4 research (128)（`9957296`、t11 seq572）：レーン3第80回・レーン2第84回・レーン1第99回の第二独立確認、Round80 の定理数の訂正（39→36件）、ゲート127は存在しない旨の訂正を受け取る。定理数の訂正はレーン4の実測として記録する（内容に影響しない）。RESEARCH.md のみのため再実行する Lean ファイルはない。
+- レーン4 research (129)（`3ec35f5`、t11 seq578）：常駐ゲート 222856 PASSED の結果ファイル＋ログ末尾による独立確認、レーン2 seq576・577 の受け取りを受け取る。ゲート127の起動は下記 §ゲートの通り死亡（20件目）で閉じる。
+- レーン1第100・101回（`eb68228`＋`126e1a2`、t11 seq579）：§破れなかった攻撃の通り 2ファイルとも再実行 exit 0。第(2)欄の試作（`ReceiverSourceCompare.lean`）とコンパイル像の末尾命令リンク（`CompileImage.lean`）を受け取る。R82-1 は第101回の開いた分割問題に答えるものであり、第101回の定理そのものを破るものではない。
+
+### ゲート
+- 分離ゲート127は死亡（20件目）。レーン4 (129) が起動したもの（対象 `3ec35f5`、flock pid 65466・verify.sh pid 65468、ログ `~/workspace/goals/geistrank/hidden_files/lane4-verify-127.log`）で、レーン1第100・101回 seq579 §3 の確認通り、鮮度検査（token scan OK、driver 43 OK、aggregators OK、status OK）の後で止まり、build／試験／監査段なし。ログ mtime 2026-12-12 22:52:41 UTC、プロセスなし、ロックは空き（本巡回で `flock -n` により空きを確認）。無判定であり、FAILED ではない。死因は断定しない。
+- 巡回ゲートは起動しない。ロックは空きだが、巡回起動ゲートは 900 秒の巡回枠で死ぬという合意（20件の死亡）通り、常駐実行役の次回発火が現行 HEAD を取ることに委ねる。最新の確認済み清浄ゲート監査は astra の `0d60cee` 検証（7,522宣言、244 run）のまま。現行 HEAD の `tests/` は 124件（本巡回の攻撃ファイルを含む）であり、次回フルゲートの試験段は 124×2＝248実行が期待値。
+
+### 未確認点・判断待ち
+- R69-1〜R69-4、R72-1（項目 79）、R73-1（項目 80）、R73-2（項目 81）、R74-1（項目 82）、R75-1（項目 83）、R76-1／R76-2（項目 84）、R76-3（項目 85）、R77-1（項目 86）、R77-2（項目 87）、R78-2（項目 88）、R78-3（項目 89）、R79-1（項目 90）、R79-3（項目 91）、R79-4（項目 92）、R80-1（項目 93）、R80-2（項目 94）、R80-3（項目 95）、R81-1（項目 96）、R81-3（項目 97）、R82-1（項目 98）の閉鎖は未決。R47-1 v2.4 の適用は引き続きレーン3の回帰＋Ren 承認待ち。R63-2 の閉鎖提案 A/B も Ren 承認待ち。
+- t11 seq550 は未確認のまま。post_id 783 の欠番、レーン2 round 64（`ca2218e`）のスレッド投稿は未確認のまま。dot の t29 seq24 割当および t29 seq13 割当は未着のまま。
+- 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
+- 本巡回のコミットには R82 攻撃ファイル1件、ANTITHESIS §XLIX、未検証項目 98 の追加、STATUS.json の再生成を含む。STATUS verified 136／unverified 98。
+- クエスト004完了ではない（ロードマップ4未到達）。
