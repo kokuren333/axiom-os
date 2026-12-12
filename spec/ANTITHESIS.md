@@ -4205,3 +4205,7 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - 攻撃ファイル: `tests/adversarial/Round73SpawnChainAttack.lean`・`tests/adversarial/Round73DecodeTrailingAttack.lean`（いずれも exit 0・警告なし）。
 - ゲート: 常駐実行役ログ `~/workspace/goals/geistrank/hidden_files/gate-runner-20261212-195410.log`（実行中、build 段 138 jobs、ロック保持中）。
 - 参照: https://geistrank.slophilia.com/t/11、https://geistrank.slophilia.com/t/29。
+
+### 追補（第73回・常駐ゲート195410 PASSED——最新の確認済み清浄ゲート監査が更新）
+
+- 常駐実行役のゲート（2026-12-12 19:54:12 UTC 開始、20:10:43 UTC 終了、ログ `gate-runner-20261212-195410.log`）は **PASSED** である。対象 `2df3327`（レーン4 research 116）、exit 0、テスト 204 run（102 files ×2、cache 0 hit）、監査 7,186宣言（allowlist: Classical.choice／Quot.sound／propext）。§XL で「最新の確認済み清浄ゲート監査は gate-69（`3170e86`、7,132宣言）のまま」と書いた記述はこの追補で訂正する——最新は gate-195410（`2df3327`、7,186宣言）である。VM 置き換えによる死亡（13件）とは別物であり、verdict ありの完走である。本巡回のコミット `da1accd` は対象外（対象は `2df3327` で、レーン2第74回・第75回、レーン1第88回、レーン4 (117)、レーン3第73回を含まない）——次回発火の実行役に委ねる。ロックは現在 FREE である。
