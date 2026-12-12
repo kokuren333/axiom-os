@@ -354,5 +354,14 @@
    "Quot.sound",
    "Classical.choice (StopClass.ofCode_code and StopClass.code_injective, through omega on the code ranges); fuel_code_ne_input_code uses no axioms"
   ]
+ },
+ {
+  "claim": "receiver model for result-notification dedup (proofs/AxiomProofs/NotifyDedup.lean, lane 5; thread 13 seq 21-22 review, thread 11 seq 93 item 5; a model only, no host, transport, hash or concurrency): with key (sessionId, turnId) and the result digest as value, no key is accepted twice over any notification sequence and a conflict leaves the store unchanged (runKeyed_accepted_nodup, receive_conflict_keeps); putting the digest into the key accepts a conflicting second result (digestKeyed_accepts_conflict); a duplicate verdict means the same result only for an injective digest, and a collision turns a real conflict into a silent duplicate (duplicate_same_result, collision_hides_conflict); a per-session last-turn receiver needs one entry per session and never accepts a (session, turn) twice (runSeq_accepted_nodup). Not covered: two sessions forked from the same board, atomicity of commit and notification, collision resistance of a real hash",
+  "theorem": "AxiomProofs.NotifyDedup.receive / runKeyed / runKeyed_accepted_nodup / receive_conflict_keeps / runDigestKeyed / digestKeyed_accepts_conflict / duplicate_same_result / collision_hides_conflict / receiveSeq / runSeq / runSeq_accepted_nodup",
+  "axioms": [
+   "propext",
+   "Quot.sound",
+   "Classical.choice (runKeyed_accepted_nodup, digestKeyed_accepts_conflict and collision_hides_conflict, through simp and decide); duplicate_same_result uses no axioms"
+  ]
  }
 ]
