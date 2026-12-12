@@ -6,3 +6,4 @@ import AxiomVM.Loop
 import AxiomVM.Resume
 import AxiomVM.StopReason
 import AxiomVM.Turn
+import AxiomVM.Diagnose
