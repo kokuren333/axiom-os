@@ -805,16 +805,18 @@ example : (runClosedStepsBounded 200 50 2 (.arrow .int .int)
     evalBounded, loopBounded, checkMagnitude, Var.lookupV,
     Value.magnitude]
 
--- Attack SUCCEEDED (residue, spawn bounds count elements not
--- bits, caps uncounted): with every kernel bound at its minimum
--- interesting value, a child carrying a 2^64 code immediate,
--- 2^64-magnitude env and stack values, and `n` duplicate caps
--- for arbitrary `n` is admitted.  `maxCode`/`maxEnv`/
--- `maxStackLimit` bound list lengths and the declared stack
--- depth only; no bound covers immediate/value bit-length or the
--- caps list length, so total kernel memory is not bounded by
--- these four numbers alone (the Value-size part is disclosed in
--- the spawn docstring; the caps part is not).
+-- Attack SUCCEEDED in part (residue, spawn bounds count elements
+-- not bits): with every kernel bound at its minimum interesting
+-- value, a child carrying a 2^64 code immediate and
+-- 2^64-magnitude env and stack values is admitted, so no bound
+-- covers immediate/value bit-length and total kernel memory is
+-- not bounded by these numbers alone (disclosed in the spawn
+-- docstring).  The caps part of the original attack is CLOSED by
+-- `maxCaps`: the caps list length is now counted against kernel
+-- configuration, so admission below sets `maxCaps := n`
+-- explicitly, and with the default `maxCaps = 256` a child with
+-- more than 256 caps is rejected (`spawn_caps_over`, second
+-- example).
 example (n : Nat) :
     let parent : Process :=
       { pid := 1, code := [], env := [], stack := [],
@@ -827,14 +829,33 @@ example (n : Nat) :
     let st : KernelState :=
       { ready := [parent], finished := [], trapped := [], boxes := [],
         capacity := 0, maxChannels := 0, maxProcesses := 2,
-        maxCode := 1, maxEnv := 1, maxStackLimit := 1 }
+        maxCode := 1, maxEnv := 1, maxStackLimit := 1,
+        maxCaps := n }
     (spawn parent child st).isSome = true
       ∧ child.caps.length = n := by
   intro parent child st
+  have hcap : lengthWithin (n / 128 + 1) n child.caps = true :=
+    (lengthWithin_iff _ _ _).mpr (by simp [child])
   constructor
   · simp [spawn, capsSubset, parent, child, st, totalProcesses,
-      lengthWithin, lengthLE]
+      lengthWithin, lengthLE, hcap]
   · simp [child]
+
+-- Caps closure pinned: over the default `maxCaps = 256`, spawn
+-- refuses the duplicate-caps child outright.
+example (n : Nat) (hn : 256 < n) :
+    let parent : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.spawn], maxStack := 0 }
+    let child : Process :=
+      { pid := 2, code := [], env := [], stack := [],
+        caps := List.replicate n .spawn, maxStack := 1 }
+    let st : KernelState :=
+      { ready := [parent], finished := [], trapped := [], boxes := [] }
+    spawn parent child st = none := by
+  intro parent child st
+  apply spawn_caps_over
+  simp [child, st, hn]
 
 /-! ## Round 10: grantCap composition (c49768a) and checkedMul
 (c8a73af)

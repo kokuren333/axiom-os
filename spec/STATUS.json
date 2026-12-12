@@ -310,6 +310,16 @@
       "theorem": "AxiomVM.lcompile_spec / lrun_correct / lcompile_correct / lexec_append / lcontained_append / lexec_shift / lrun_fuel_minimal",
       "axioms": [
         "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "claim": "M3 capability-list length bound: KernelState.maxCaps is kernel configuration fixed at state creation and changed by no operation (tick/spawn/send/recv spawnBounds, revokeCap_preserves, grantCap_some); spawn rejects a child whose caps length exceeds maxCaps, grantCap refuses to grow any target record past maxCaps (re-granting an already-held capability at the limit still succeeds and changes nothing), attenuate refuses a keep list longer than the current list (no duplicate padding); CapsBounded (every ready process caps length <= maxCaps, separate from WellFormed) preserved by tick/spawn/send/recv/revoke/grant, total capability entries <= ready.length * maxCaps and <= maxProcesses * maxCaps when total process records are within bound. Entry count only: channel ids inside a Cap remain unbounded Nat in the model; literal default 256 is not a recommended configuration",
+      "theorem": "AxiomVM.Kernel.spawn_caps_over / grantCap_none_of_target_at_limit / attenuate_none_of_length_over / attenuate_subset / tick_capsBounded / spawn_capsBounded / sendMsg_capsBounded / recvMsg_capsBounded / revokeCap_capsBounded / grantCap_capsBounded / CapsBounded.totalCaps_le / CapsBounded.totalCaps_le_maxProcesses",
+      "axioms": [
+        "propext",
+        "Classical.choice",
         "Quot.sound"
       ]
     },

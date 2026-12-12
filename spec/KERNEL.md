@@ -280,6 +280,29 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
     example: 保持者からのコピー成功、未保持 Capability の譲渡
     拒否、不在源泉の拒否。
 
+24. **Capability リスト長上限**（`maxCaps` / `CapsBounded` /
+    `spawn_caps_over` / `grantCap_none_of_target_at_limit` /
+    `attenuate_none_of_length_over` / `tick_capsBounded` /
+    `spawn_capsBounded` / `sendMsg_capsBounded` /
+    `recvMsg_capsBounded` / `revokeCap_capsBounded` /
+    `grantCap_capsBounded` / `CapsBounded.totalCaps_le` /
+    `CapsBounded.totalCaps_le_maxProcesses`）: `maxCaps` は状態
+    生成時に固定されるカーネル設定で、tick / spawn / 送受信 /
+    失効 / 譲渡のいずれも変更しない。spawn は子の Capability
+    リスト長が `maxCaps` を超える場合に拒否し、grantCap は対象
+    （同一 pid の全レコード）が上限到達済みで当該 Capability を
+    未保持なら拒否する（保持済みの再譲渡は伸びないので成功し
+    無変化）。attenuate も現リストより長い `keep`（重複パディング）
+    を拒否する。不変量 `CapsBounded`（全 ready プロセスのリスト長
+    ≤ `maxCaps`、WellFormed とは分離）は全操作で保存され、総
+    Capability エントリ数は ready 数 × `maxCaps` 以下、総プロセス
+    記録数も上限内なら `maxProcesses * maxCaps` 以下。これは
+    エントリ数の上限でありバイト数ではない: `Cap` 内のチャネル
+    id はモデル内では無制限の `Nat` のままである。リテラル既定値
+    256 は推奨設定ではない。ビルド時 example: `maxCaps = 1` で
+    2つ目の異なる Capability の譲渡拒否・保持済み再譲渡成功・
+    2 Capability を持ち込む子の spawn 拒否。
+
 finished / trapped 履歴の増大は、プロセス総数保存
 （`tick_count_preserved`）と spawn 資源上限（21）により
 `maxProcesses` 以下に抑えられるが、履歴の破棄・再利用方針は
@@ -298,6 +321,8 @@ finished / trapped 履歴の増大は、プロセス総数保存
 - Capability 譲渡（23）・失効（22）はカーネルレベル遷移として
   証明済みだが、起動権限の帰属とコピー／移動意味論の選択は
   未決定（信頼境界、人間承認待ち）
+- Capability リスト長上限（24）は証明済みだが、`Cap` 内の
+  チャネル id 自体の大きさ（バイト数）は無制限のまま
 - 公平性（ラウンドロビン順序以上の保証、飢餓回避の定理）: 未証明
   （quantum ≥ 1 の進行・最終的な ready 空化は証明済み。quantum 0 の
   無進捗は保証外として明示）

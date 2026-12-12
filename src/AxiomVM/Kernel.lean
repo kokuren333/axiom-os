@@ -261,6 +261,17 @@ structure KernelState where
   maxCode : Nat := 65536
   maxEnv : Nat := 65536
   maxStackLimit : Nat := 1048576
+  /-- Maximum capability-list length per ready process: kernel
+      configuration fixed when the state is created, changed by
+      no operation (`tick_spawnBounds` / `spawn_spawnBounds` /
+      `sendMsg_spawnBounds` / `recvMsg_spawnBounds` /
+      `revokeCap_preserves` / `grantCap_some`).  `spawn` admits
+      only children within it and `grantCap` refuses to grow a
+      target past it, so capability lists cannot grow without
+      bound by repeated grants of distinct channel capabilities
+      (channel ids are unbounded `Nat`s).  The literal default
+      only keeps existing state literals elaborating. -/
+  maxCaps : Nat := 256
 deriving Repr
 
 /-- Total process records, counting finished/trapped history:
@@ -714,7 +725,9 @@ theorem lengthWithin_iff : ∀ (fuel n : Nat) (xs : List α),
     process-record count stays within the kernel-fixed
     `maxProcesses`, and the child's code length, env length, and
     declared `maxStack` stay within the kernel-fixed `maxCode` /
-    `maxEnv` / `maxStackLimit` (Lane 3 round 5, §J: previously
+    `maxEnv` / `maxStackLimit`, and the child's capability-list
+    length stays within the kernel-fixed `maxCaps`
+    (Lane 3 round 5, §J: previously
     every resource bound was capability-shaped or self-declared
     by the child value, and code/env length was unchecked).
     The child is appended to the ready queue; nothing else
@@ -733,7 +746,8 @@ def spawn (parent child : Process) (st : KernelState) :
       && totalProcesses st + 1 ≤ st.maxProcesses
       && lengthWithin (st.maxCode / 128 + 1) st.maxCode child.code
       && lengthWithin (st.maxEnv / 128 + 1) st.maxEnv child.env
-      && child.maxStack ≤ st.maxStackLimit then
+      && child.maxStack ≤ st.maxStackLimit
+      && lengthWithin (st.maxCaps / 128 + 1) st.maxCaps child.caps then
     some { st with ready := st.ready ++ [child] }
   else
     none
@@ -753,20 +767,22 @@ theorem spawn_requires {parent child : Process} {st st' : KernelState}
       ∧ totalProcesses st + 1 ≤ st.maxProcesses
       ∧ child.code.length ≤ st.maxCode
       ∧ child.env.length ≤ st.maxEnv
-      ∧ child.maxStack ≤ st.maxStackLimit := by
+      ∧ child.maxStack ≤ st.maxStackLimit
+      ∧ child.caps.length ≤ st.maxCaps := by
   unfold spawn at h
   split at h
   · rename_i hcond
     simp only [Bool.and_eq_true, List.contains_iff_mem,
       decide_eq_true_eq] at hcond
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hres, hsub⟩, hspawn⟩, hready⟩, hfin⟩, htrap⟩,
-      hstack⟩, htotal⟩, hcode⟩, henv⟩, hmaxstack⟩ := hcond
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hres, hsub⟩, hspawn⟩, hready⟩, hfin⟩, htrap⟩,
+      hstack⟩, htotal⟩, hcode⟩, henv⟩, hmaxstack⟩, hcaps⟩ := hcond
     exact ⟨hres, capsSubset_iff.mp hsub, hspawn,
       fun hm => by simp [hm] at hready,
       fun hm => by simp [hm] at hfin,
       fun hm => by simp [hm] at htrap, hstack, htotal,
       (lengthWithin_iff _ _ _).mp hcode,
-      (lengthWithin_iff _ _ _).mp henv, hmaxstack⟩
+      (lengthWithin_iff _ _ _).mp henv, hmaxstack,
+      (lengthWithin_iff _ _ _).mp hcaps⟩
   · simp at h
 
 /-- A successful spawn implies the child's capabilities are a subset
@@ -861,6 +877,19 @@ theorem spawn_maxStack_over {parent child : Process}
   unfold spawn
   simp [Nat.not_le.mpr h]
 
+/-- A child whose capability list exceeds the kernel-fixed
+    `maxCaps` is rejected: spawn cannot import an unbounded
+    capability list (duplicates included) into the kernel. -/
+theorem spawn_caps_over {parent child : Process}
+    {st : KernelState} (h : st.maxCaps < child.caps.length) :
+    spawn parent child st = none := by
+  unfold spawn
+  have hnot : lengthWithin (st.maxCaps / 128 + 1) st.maxCaps
+      child.caps ≠ true := by
+    intro hcontra
+    exact Nat.not_le.mpr h ((lengthWithin_iff _ _ _).mp hcontra)
+  simp [hnot]
+
 /-- A successful spawn leaves the total process-record count
     within the kernel-fixed `maxProcesses`: the count grows by
     exactly the one child and the check was on the result. -/
@@ -884,23 +913,25 @@ theorem tick_spawnBounds (quantum : Nat) (st : KernelState) :
     (tick quantum st).maxProcesses = st.maxProcesses
       ∧ (tick quantum st).maxCode = st.maxCode
       ∧ (tick quantum st).maxEnv = st.maxEnv
-      ∧ (tick quantum st).maxStackLimit = st.maxStackLimit := by
+      ∧ (tick quantum st).maxStackLimit = st.maxStackLimit
+      ∧ (tick quantum st).maxCaps = st.maxCaps := by
   unfold tick
   split
-  · exact ⟨rfl, rfl, rfl, rfl⟩
-  · split <;> exact ⟨rfl, rfl, rfl, rfl⟩
+  · exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  · split <;> exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 theorem spawn_spawnBounds {parent child : Process}
     {st st' : KernelState} (h : spawn parent child st = some st') :
     st'.maxProcesses = st.maxProcesses
       ∧ st'.maxCode = st.maxCode
       ∧ st'.maxEnv = st.maxEnv
-      ∧ st'.maxStackLimit = st.maxStackLimit := by
+      ∧ st'.maxStackLimit = st.maxStackLimit
+      ∧ st'.maxCaps = st.maxCaps := by
   unfold spawn at h
   split at h
   · injection h with h
     subst h
-    exact ⟨rfl, rfl, rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
   · simp at h
 
 /-- Tight configured bounds bite: with `maxProcesses = 1` the
@@ -931,21 +962,41 @@ example :
   decide
 
 /-- Attenuation: a process may drop capabilities, never gain them.
-    This is the only capability-changing operation on an existing
-    process in this slice, and it is subset-only by construction. -/
+    Subset-only by construction, and the kept list may not be
+    longer than the current one, so attenuation cannot pad the
+    list with duplicate copies either. -/
 def attenuate (p : Process) (keep : List Cap) : Option Process :=
-  if capsSubset keep p.caps then some { p with caps := keep } else none
+  if capsSubset keep p.caps
+      && lengthWithin (p.caps.length / 128 + 1) p.caps.length keep then
+    some { p with caps := keep }
+  else none
 
 theorem attenuate_subset {p q : Process} {keep : List Cap}
     (h : attenuate p keep = some q) :
-    CapSubset q.caps p.caps ∧ q.pid = p.pid := by
+    CapSubset q.caps p.caps ∧ q.pid = p.pid
+      ∧ q.caps.length ≤ p.caps.length := by
   unfold attenuate at h
   split at h
   · rename_i hcond
+    simp only [Bool.and_eq_true] at hcond
     injection h with h
     subst h
-    exact ⟨capsSubset_iff.mp hcond, rfl⟩
+    exact ⟨capsSubset_iff.mp hcond.1, rfl,
+      (lengthWithin_iff _ _ _).mp hcond.2⟩
   · simp at h
+
+/-- Attenuation cannot pad the capability list with duplicates:
+    a `keep` list longer than the current list is refused even
+    when every entry is already held. -/
+theorem attenuate_none_of_length_over {p : Process}
+    {keep : List Cap} (h : p.caps.length < keep.length) :
+    attenuate p keep = none := by
+  unfold attenuate
+  have hnot : lengthWithin (p.caps.length / 128 + 1)
+      p.caps.length keep ≠ true := by
+    intro hcontra
+    exact Nat.not_le.mpr h ((lengthWithin_iff _ _ _).mp hcontra)
+  simp [hnot]
 
 
 /-! ## IPC mailboxes (M3, second slice; strengthened after round 3)
@@ -1330,7 +1381,8 @@ theorem sendMsg_spawnBounds {st st' : KernelState} {pid chan : Nat}
     st'.maxProcesses = st.maxProcesses
       ∧ st'.maxCode = st.maxCode
       ∧ st'.maxEnv = st.maxEnv
-      ∧ st'.maxStackLimit = st.maxStackLimit := by
+      ∧ st'.maxStackLimit = st.maxStackLimit
+      ∧ st'.maxCaps = st.maxCaps := by
   unfold sendMsg at h
   cases hfind : findProcess st.ready pid with
   | none => simp [hfind] at h
@@ -1339,7 +1391,7 @@ theorem sendMsg_spawnBounds {st st' : KernelState} {pid chan : Nat}
       split at h
       · injection h with h
         subst h
-        exact ⟨rfl, rfl, rfl, rfl⟩
+        exact ⟨rfl, rfl, rfl, rfl, rfl⟩
       · simp at h
 
 theorem recvMsg_spawnBounds {st st' : KernelState} {pid chan : Nat}
@@ -1347,7 +1399,8 @@ theorem recvMsg_spawnBounds {st st' : KernelState} {pid chan : Nat}
     st'.maxProcesses = st.maxProcesses
       ∧ st'.maxCode = st.maxCode
       ∧ st'.maxEnv = st.maxEnv
-      ∧ st'.maxStackLimit = st.maxStackLimit := by
+      ∧ st'.maxStackLimit = st.maxStackLimit
+      ∧ st'.maxCaps = st.maxCaps := by
   unfold recvMsg at h
   cases hfind : findProcess st.ready pid with
   | none => simp [hfind] at h
@@ -1360,7 +1413,7 @@ theorem recvMsg_spawnBounds {st st' : KernelState} {pid chan : Nat}
             simp [hq] at h
             obtain ⟨-, h'⟩ := h
             subst h'
-            exact ⟨rfl, rfl, rfl, rfl⟩
+            exact ⟨rfl, rfl, rfl, rfl, rfl⟩
       · simp at h
 
 theorem recvMsg_empty {st : KernelState} {pid chan : Nat}
@@ -1620,7 +1673,7 @@ theorem spawn_wellFormed {parent child : Process}
     {st st' : KernelState} (hwf : WellFormed st)
     (h : spawn parent child st = some st') : WellFormed st' := by
   obtain ⟨hnodup, hchan, hstack, hqueue⟩ := hwf
-  obtain ⟨-, -, -, hfresh, -, -, hchildstack, -, -, -, -⟩ :=
+  obtain ⟨-, -, -, hfresh, -, -, hchildstack, -, -, -, -, -⟩ :=
     spawn_requires h
   unfold spawn at h
   split at h
@@ -2433,8 +2486,9 @@ theorem revokeCap_preserves {st : KernelState} {pid : Nat}
       ∧ (revokeCap st pid cap).maxCode = st.maxCode
       ∧ (revokeCap st pid cap).maxEnv = st.maxEnv
       ∧ (revokeCap st pid cap).maxStackLimit
-        = st.maxStackLimit := by
-  refine ⟨?_, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+        = st.maxStackLimit
+      ∧ (revokeCap st pid cap).maxCaps = st.maxCaps := by
+  refine ⟨?_, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   · simp [revokeCap]
   · simp [totalProcesses, revokeCap]
 
@@ -2628,13 +2682,18 @@ theorem addCap_idempotent (ready : List Process) (dst : Nat)
 
 /-- Grant `cap` from resident source `src` to resident target
     `dst`.  Succeeds only if the source record found in `ready`
-    actually holds `cap` and the target is resident; the source
+    actually holds `cap`, the target is resident, and no target
+    record would grow past the kernel-fixed `maxCaps` (a target
+    already holding `cap` does not grow, so re-granting at the
+    limit still succeeds and changes nothing).  The source
     keeps its copy.  Only the target's `caps` field changes. -/
 def grantCap (st : KernelState) (src dst : Nat) (cap : Cap) :
     Option KernelState :=
   match findProcess st.ready src, findProcess st.ready dst with
   | some s, some _ =>
-      if cap ∈ s.caps then
+      if cap ∈ s.caps
+          ∧ ∀ p ∈ st.ready, p.pid = dst →
+            cap ∈ p.caps ∨ p.caps.length < st.maxCaps then
         some { st with ready := addCap st.ready dst cap }
       else none
   | _, _ => none
@@ -2670,6 +2729,31 @@ theorem grantCap_none_of_not_held {st : KernelState}
   | none => rfl
   | some t => simp [hnot]
 
+/-- A target already at the kernel-fixed `maxCaps` limit that
+    does not hold `cap` receives nothing: repeated grants of
+    distinct capabilities cannot grow a capability list without
+    bound. -/
+theorem grantCap_none_of_target_at_limit {st : KernelState}
+    {src dst : Nat} {cap : Cap} {t : Process}
+    (ht : findProcess st.ready dst = some t)
+    (hnot : cap ∉ t.caps)
+    (hlimit : st.maxCaps ≤ t.caps.length) :
+    grantCap st src dst cap = none := by
+  unfold grantCap
+  cases hs : findProcess st.ready src with
+  | none => rfl
+  | some s =>
+      simp only [ht]
+      have hcond : ¬ (cap ∈ s.caps
+          ∧ ∀ p ∈ st.ready, p.pid = dst →
+            cap ∈ p.caps ∨ p.caps.length < st.maxCaps) := by
+        rintro ⟨-, hall⟩
+        rcases hall t (findProcess_some_mem ht).1
+            (findProcess_some_mem ht).2 with hmem | hlt
+        · exact hnot hmem
+        · omega
+      simp [hcond]
+
 /-- Unfold a successful grant: source held the capability, target
     was resident, and the successor ready queue is `addCap`. -/
 theorem grantCap_some {st st' : KernelState} {src dst : Nat}
@@ -2682,7 +2766,10 @@ theorem grantCap_some {st st' : KernelState} {src dst : Nat}
       ∧ st'.maxChannels = st.maxChannels
       ∧ st'.maxProcesses = st.maxProcesses
       ∧ st'.maxCode = st.maxCode ∧ st'.maxEnv = st.maxEnv
-      ∧ st'.maxStackLimit = st.maxStackLimit := by
+      ∧ st'.maxStackLimit = st.maxStackLimit
+      ∧ st'.maxCaps = st.maxCaps
+      ∧ ∀ p ∈ st.ready, p.pid = dst →
+        cap ∈ p.caps ∨ p.caps.length < st.maxCaps := by
   unfold grantCap at h
   cases hs : findProcess st.ready src with
   | none => simp [hs] at h
@@ -2691,13 +2778,17 @@ theorem grantCap_some {st st' : KernelState} {src dst : Nat}
       | none => simp [hs, hd] at h
       | some t =>
           simp only [hs, hd] at h
-          by_cases hcap : cap ∈ s.caps
-          · simp only [hcap, ↓reduceIte, Option.some.injEq] at h
+          by_cases hcond : cap ∈ s.caps
+              ∧ ∀ p ∈ st.ready, p.pid = dst →
+                cap ∈ p.caps ∨ p.caps.length < st.maxCaps
+          · rw [ite_eq_left hcond] at h
+            injection h with h
             subst h
             exact ⟨s, (findProcess_some_mem hs).1,
-              (findProcess_some_mem hs).2, hcap,
-              rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-          · simp [hcap] at h
+              (findProcess_some_mem hs).2, hcond.1,
+              rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+              rfl, hcond.2⟩
+          · simp [hcond] at h
 
 /-- After a successful grant, every target process holds `cap`. -/
 theorem grantCap_target_mem {st st' : KernelState} {src dst : Nat}
@@ -2764,6 +2855,174 @@ theorem grantCap_wellFormed {st st' : KernelState} {src dst : Nat}
   · intro chan
     rw [hboxes, hcapacity]
     exact hcap_wf chan
+
+/-! ## Capability-list bound invariant (M3)
+
+`CapsBounded` is kept separate from `WellFormed` (same reason as
+the channel-entry bound: the `WellFormed` interface other lanes
+build on does not change).  Every operation preserves it: `tick`
+keeps capability lists identical, `spawn` admits only children
+within `maxCaps`, `sendMsg`/`recvMsg` do not touch `ready`,
+`revokeCap` only filters, and `grantCap` refuses to grow a
+target past the limit.  Together with a total process-record
+bound this caps the total number of capability entries in the
+kernel by `maxProcesses * maxCaps`.  This bounds entry *count*,
+not bytes: a channel id inside one `Cap` is an unbounded `Nat`
+in the model (the wire frame bounds message values, not
+capability ids). -/
+
+/-- Every ready process's capability list is within the
+    kernel-fixed `maxCaps`. -/
+def CapsBounded (st : KernelState) : Prop :=
+  ∀ p ∈ st.ready, p.caps.length ≤ st.maxCaps
+
+theorem tick_capsBounded {quantum : Nat} {st : KernelState}
+    (h : CapsBounded st) : CapsBounded (tick quantum st) := by
+  intro q hq
+  obtain ⟨p, hp, -, hcap⟩ := tick_caps_preserved quantum st q hq
+  rw [← hcap, (tick_spawnBounds quantum st).2.2.2.2]
+  exact h p hp
+
+theorem spawn_capsBounded {parent child : Process}
+    {st st' : KernelState} (hbound : CapsBounded st)
+    (h : spawn parent child st = some st') : CapsBounded st' := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, hchildcaps⟩ :=
+    spawn_requires h
+  intro q hq
+  rw [(spawn_spawnBounds h).2.2.2.2]
+  rcases spawn_no_amplify h q hq with hq' | ⟨rfl, -⟩
+  · exact hbound q hq'
+  · exact hchildcaps
+
+theorem sendMsg_capsBounded {st st' : KernelState}
+    {pid chan : Nat} {v : Value} (hbound : CapsBounded st)
+    (h : sendMsg st pid chan v = some st') : CapsBounded st' := by
+  unfold sendMsg at h
+  cases hfind : findProcess st.ready pid with
+  | none => simp [hfind] at h
+  | some p =>
+      simp only [hfind] at h
+      split at h
+      · injection h with h
+        subst h
+        exact hbound
+      · simp at h
+
+theorem recvMsg_capsBounded {st st' : KernelState}
+    {pid chan : Nat} {v : Value} (hbound : CapsBounded st)
+    (h : recvMsg st pid chan = some (v, st')) : CapsBounded st' := by
+  unfold recvMsg at h
+  cases hfind : findProcess st.ready pid with
+  | none => simp [hfind] at h
+  | some p =>
+      simp only [hfind] at h
+      split at h
+      · cases hq : queueOf st.boxes chan with
+        | nil => simp [hq] at h
+        | cons w rest =>
+            simp [hq] at h
+            obtain ⟨-, h'⟩ := h
+            subst h'
+            exact hbound
+      · simp at h
+
+theorem revokeCap_capsBounded {st : KernelState} {pid : Nat}
+    {cap : Cap} (hbound : CapsBounded st) :
+    CapsBounded (revokeCap st pid cap) := by
+  intro q hq
+  rw [mem_revokeCap_ready] at hq
+  obtain ⟨p, hp, rfl⟩ := hq
+  by_cases hpid : p.pid = pid
+  · simp only [hpid, ↓reduceIte]
+    exact Nat.le_trans
+      (List.length_filter_le _ _) (hbound p hp)
+  · simp only [hpid, ↓reduceIte]
+    exact hbound p hp
+
+theorem grantCap_capsBounded {st st' : KernelState}
+    {src dst : Nat} {cap : Cap} (hbound : CapsBounded st)
+    (h : grantCap st src dst cap = some st') : CapsBounded st' := by
+  obtain ⟨-, -, -, -, hready, -, -, -, -, -, -, -, -, -,
+    hmaxcaps, hgrow⟩ := grantCap_some h
+  intro q hq
+  rw [hready] at hq
+  rw [hmaxcaps]
+  rw [mem_addCap] at hq
+  obtain ⟨p, hp, rfl⟩ := hq
+  by_cases hcond : p.pid = dst ∧ cap ∉ p.caps
+  · rw [ite_eq_left hcond]
+    simp only [List.length_cons]
+    rcases hgrow p hp hcond.1 with hmem | hlt
+    · exact absurd hmem hcond.2
+    · omega
+  · rw [ite_eq_right hcond]
+    exact hbound p hp
+
+/-- Total capability entries across the ready queue are bounded
+    by ready count times `maxCaps`. -/
+theorem CapsBounded.totalCaps_le {st : KernelState}
+    (h : CapsBounded st) :
+    (st.ready.map (fun p => p.caps.length)).sum
+      ≤ st.ready.length * st.maxCaps := by
+  have key : ∀ l : List Process,
+      (∀ p ∈ l, p.caps.length ≤ st.maxCaps) →
+      (l.map (fun p => p.caps.length)).sum
+        ≤ l.length * st.maxCaps := by
+    intro l
+    induction l with
+    | nil => intro _; simp
+    | cons p rest ih =>
+        intro hl
+        simp only [List.map_cons, List.sum_cons, List.length_cons]
+        have hp := hl p (by simp)
+        have hrest := ih (fun q hq => hl q (by simp [hq]))
+        calc p.caps.length
+              + (rest.map (fun p => p.caps.length)).sum
+            ≤ st.maxCaps + rest.length * st.maxCaps :=
+              Nat.add_le_add hp hrest
+          _ = (rest.length + 1) * st.maxCaps := by
+              rw [Nat.add_mul, Nat.one_mul, Nat.add_comm]
+  exact key st.ready h
+
+/-- With the total process-record count also within its kernel
+    bound, total capability entries are at most
+    `maxProcesses * maxCaps`. -/
+theorem CapsBounded.totalCaps_le_maxProcesses {st : KernelState}
+    (h : CapsBounded st)
+    (htotal : totalProcesses st ≤ st.maxProcesses) :
+    (st.ready.map (fun p => p.caps.length)).sum
+      ≤ st.maxProcesses * st.maxCaps := by
+  refine Nat.le_trans h.totalCaps_le ?_
+  apply Nat.mul_le_mul_right
+  unfold totalProcesses at htotal
+  omega
+
+/-- Tight `maxCaps` bites: with `maxCaps = 1` a holder cannot
+    grant a second distinct capability to a process already
+    holding one, re-granting the held capability still succeeds
+    (no growth), and a child importing two capabilities is
+    refused at spawn. -/
+example :
+    let p₁ : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.send 0, .send 1], maxStack := 4 }
+    let p₂ : Process :=
+      { pid := 2, code := [], env := [], stack := [],
+        caps := [.send 0], maxStack := 4 }
+    let parent : Process :=
+      { pid := 3, code := [], env := [], stack := [],
+        caps := [.spawn, .send 0, .send 1], maxStack := 4 }
+    let child : Process :=
+      { pid := 4, code := [], env := [], stack := [],
+        caps := [.send 0, .send 1], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [p₁, p₂], finished := [], trapped := [],
+        boxes := [], maxCaps := 1 }
+    grantCap st 1 2 (.send 1) = none
+      ∧ (grantCap st 1 2 (.send 0)).isSome = true
+      ∧ spawn parent child
+          { st with ready := [parent] } = none := by
+  decide
 
 /-- Grant example: a holder copies `send 0` to a process without
     it (which can then send), a capability the source does not
