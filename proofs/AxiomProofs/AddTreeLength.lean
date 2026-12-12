@@ -49,6 +49,17 @@ also not proven here (the instances compute `k = 0` by `decide`).
 
 Scope: host-side Lean checks only (Lean 4.36.0).  No `src/`
 change, no verifier or trust-boundary change, no gate replacement.
+
+Round 94 addition (§4, second half): the 51-bit first-mismatch
+pair from lane 3 round 75 (R75-1) is pinned here as instances of
+the general formula — `1+1+1+1+1` (n=5, s=5, w=14, L=51) and
+`3+4+4+4` (n=4, s=15, w=22, L=51).  The admission contrast
+(admitted vs refused at cap 20) stays in lane 3's file
+(`tests/adversarial/Round75FirstMismatchAttack.lean`); this file
+pins only the length/weight side, derived from the proven
+formula, so the two files agree by construction.  Minimality of
+51 bits is lane 3's Python-enumeration result, not a Lean theorem
+here either.
 -/
 
 namespace AxiomProofs.AddTreeLength
@@ -211,5 +222,33 @@ theorem addTree_length_instances :
     (codeOf "0+0").map (fun code => (encodeCode code).length)
       = some 16 := by
   decide
+
+/-- The 51-bit first-mismatch pair (R75-1, round 94): five ones
+    (`L = 51`) and `3+4+4+4` (`L = 51`), both through the product
+    pipeline, both agreeing with the general formula
+    (`51 = 5 + 10*5 - 4 = 15 + 10*4 - 4`).  Same length, weights
+    14 vs 22 — the shortest length at which a length-only gate
+    fails (lane 3's minimality result, Python enumeration). -/
+theorem addTree_length_first_mismatch :
+    (codeOf "1+1+1+1+1").map (fun code => (encodeCode code).length)
+      = some 51 ∧
+    (parse "1+1+1+1+1").map (fun r =>
+      litSum r + 10 * leafCount r - natLeafCount r - 4) = some 51 ∧
+    (codeOf "3+4+4+4").map (fun code => (encodeCode code).length)
+      = some 51 ∧
+    (parse "3+4+4+4").map (fun r =>
+      litSum r + 10 * leafCount r - natLeafCount r - 4) = some 51 ∧
+    (codeOf "1+1+1+1+1").map (fun code => (encodeCode code).length)
+      = (codeOf "3+4+4+4").map (fun code => (encodeCode code).length) ∧
+    (parse "1+1+1+1+1").map Raw.weight
+      ≠ (parse "3+4+4+4").map Raw.weight := by
+  decide
+
+#print axioms addTreeExpr_infer
+#print axioms addTreeExpr_compile
+#print axioms addTree_length
+#print axioms addTree_length'
+#print axioms addTree_length_instances
+#print axioms addTree_length_first_mismatch
 
 end AxiomProofs.AddTreeLength
