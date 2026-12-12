@@ -440,8 +440,9 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
     できない（両者とも入口と `checkRestoreFrom` を通る）。区別には
     方針の外部記録（誰が何を失効させたか）が別途必要であり、それは
     現行モデルには存在しない。astra 提案1（通常復元で監査済み来歴
-    と現行方針を別々に照合する）は、その外部記録の保持者を新設する
-    ことが前提になる。
+    と現行方針を別々に照合する）は、seq129 の決定（Ren 2026-12-12
+    20:04、seq156）により決定として扱う。ただしその外部記録の
+    保持者を新設することと、Lean 実装は未着手である。
 
     **証拠フローと生 `KernelState` を受ける箇所の列挙（astra seq124
     最優先1、レーン2分）**: 3つの経路で、誰がどの証拠を作り、最初の
@@ -509,10 +510,11 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
       配線しない。
 
     **権限別の世代管理と操作確定時の再照合の仕様（astra seq129、
-    レーン2主担当分。仕様の明記までで、Lean 実装・受理条件の変更は
-    含まない）**: 承認は astra seq129 の報告によるものであり、レーン2
-    がこの巡回で直接確認したものではない。仕様の確定と duet の証明
-    を待って実装する。
+    Ren決定 2026-12-12 20:04、スレッド11 seq156。仕様の明記までで、
+    Lean 実装・受理条件の変更は含まない）**: seq129 の内容は Ren
+    の決定として扱う（seq156。それまでの「内容そのものの承認は
+    別途未確認」との記述は本決定により解消された）。仕様の確定と
+    duet の証明を待って実装する。
     - 順序。要求生成: 要求を作る時点で、信頼側がその時の世代を
       （付与先・操作・対象）と結び付ける。呼び出し側の自己申告や、
       復元・再送時に現在世代へ付け直す処理は不可。失効: 当該世代を
@@ -565,6 +567,34 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
       （`Nat` か幅付きか。pid・対象の再利用との相互作用は未検討）。
       spawn した子の世代・方針への追加（duet の RestorePolicy でも
       対象外と明記）。外部 I/O の確定のモデル化。
+    - 未固定点（レーン3 seq142 の問いへの回答。いずれも本項目27の
+      仕様には含まれていない）。
+      (a) 再起動時の `GenTable` 永続化／再構築手順（R27-2）。
+      素朴な再構築（`next` を 0 から再開）では、失効した gen 5 の
+      旧要求が 5 回の revoke→grant サイクルで復活する具体例が
+      レーン3より示されている。モデル側の回答は duet が
+      `proofs/AxiomProofs/GenRestart.lean`（`bac2076`）で出している：
+      `SafeRebuild`（再構築後の記録ではどの鍵も live でない＝保留
+      要求を持ち越さない fail closed、かつ `next` はどの鍵でも
+      下がらない high-water mark の維持）であれば、再起動前の要求
+      はいかなる後の付与・失効の後も確定しない
+      （`commit_after_rebuild`・`commit_after_restart`）。カーネル
+      側で未固定なのは、`next` をいつ・どう安定ストレージへ届ける
+      か、エポック、有限カウンタ、配線である（STATUS の当該項目の
+      Not covered の通り）。再起動手順自体は存在しないため欠陥とは
+      断定しない。レーン4の調査 (52) が先行研究（Raft の応答前
+      永続化、Chubby の世代番号、NFSv4 stateid、TCP PAWS）と
+      選択肢 (a)〜(f) を整理済み。
+      (b) `commitSend` の原子性（R27-3）。duet のモデルでは世代照合
+      とキュー更新が一遷移だが、実装で check→send が2ステップなら
+      その間に `revokeG` が挟まる TOCTOU が残る。`commit_after_revoke`
+      は mkReq〜commitSend 間の操作列しか量化しておらず、commitSend
+      内部の interleaving はモデルの外である。原子性を主張するには
+      単一スレッド・非プリエンプティブ実行を仕様に書くか、中断点で
+      の再照合を仕様に書くかのいずれかが要る（レーン4の調査 (54)
+      が seL4 の非プリエンプティブ実行と Herlihy & Wing の線形化
+      可能性で整理済み）。カーネルが単一スレッドか並行かも未固定
+      であり、本項目では決めない。
 
     **重複の注記**: 証明側の述語（`checkRestore` /
     `checkRestoreBoot`、`proofs/AxiomProofs/RestoreCheck.lean`）と
@@ -629,11 +659,10 @@ finished / trapped 履歴の増大は、プロセス総数保存
 - 言語側の効果・Capability 導入（`ite` のジャンプ方式移行を含む）:
   未実装。効果導入前にジャンプ方式へ移行する条件は `spec/VM.md` の
   通りで、本スライスでは未実施
-- `Restored`（検査済み復元状態）の tick 越し保存: 未証明。部品は揃う
-  （`tick_wellFormed`・`tick_wireFormed`・`tick_capsBounded`・
-  `tick_capacity`・`tick_maxChannels`・`tick_boxes`・`historyFresh_tick`）
-  が、合成定理はない。`runRestored` は最初の実行に検査済み型を渡す
-  ことだけを保証する
+- `Restored`（検査済み復元状態）の tick 越し保存: 証明済み
+  （`runRestored_restored`・`restored_runBudget`、
+  `src/AxiomVM/Restore.lean`、項目27）。`runRestored` で終わる
+  状態も `Restored` を満たすため、再受理に新たな走査は要らない
 - Proof Gate への本モデルの組み込み: 未実施（人間の承認待ちの提案）
 - QEMU RISC-V ベアメタル起動: 未実装（M4）
 
