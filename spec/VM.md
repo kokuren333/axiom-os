@@ -262,6 +262,16 @@
 - フレームあたりの実時間（燃料はステップ数モデル）
 - 選択式VM（`exec`）・ジャンプVM（`bexec`）の分割実行（ループVMは両者の命令を含む）
 
+### カーネルの `execPartial` の量子加法性（`proofs/AxiomProofs/KernelSlices.lean`）
+
+Kernel（レーン2）の `execPartial` は選択式VMの1量子実行で、中断時に残りコードを返す。定義は変更せず、次を追加で証明した。
+
+- `execPartial_add`: 量子 $a+b$ の実行は、量子 $a$ の後（中断していれば）残りコードを量子 $b$ で再開した実行と等しく、実行命令数は足し算になる。
+- `execQuanta_eq`: 任意の量子列 $q_1,\dots,q_n$ で中断ごとに再開した結果（`execQuanta`）は、$\sum q_i$ の1量子と同じ `Partial`（最終スタック・trap 理由・残りコード・総実行数）。
+- `execQuanta_done_exec`: 分割実行が完了すれば、合計燃料での `exec` と同じスタック。
+
+1プロセス単体についての主張で、`tick`・待ち行列の順序・IPC・他プロセスは対象外。
+
 ### 機械可読な停止理由（`src/AxiomVM/StopReason.lean`）
 
 | 停止理由 | コード | 名前 |

@@ -335,6 +335,14 @@
         "propext",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "quantum additivity of the kernel partial execution (proofs/AxiomProofs/KernelSlices.lean, lane 5; no Kernel definition changed): execPartial with a quantum of a+b equals a quantum of a followed, if suspended, by a quantum of b on the remaining code, with executed counts added (execPartial_add); for any list of quanta, resuming after every suspension (execQuanta) gives the same Partial as one quantum of their sum: final stack, trap reason, remaining code and total executed count do not depend on the split (execQuanta_eq); a done split run agrees with exec at the summed fuel (execQuanta_done_exec). Covers one process in isolation: tick, the ready-queue order, IPC and other processes are not covered",
+      "theorem": "AxiomVM.Kernel.execPartial_add / execQuanta_eq / execQuanta_done_exec",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [
