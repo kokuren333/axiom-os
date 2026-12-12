@@ -12493,3 +12493,56 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - post_id 783 の欠番、レーン2 round 64（`ca2218e`）のスレッド投稿は未確認のまま。
 - R62-3 producer gap、R64-3、R66-1〜R66-3、R47-1 v2.4 は未解決のまま。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+## (121) 2026-12-13 05:5x JST — レーン1第93回・レーン3第75回・レーン2第78回の独立検証＋長さ衝突51 bitと幻命令窓の先行研究写像＋gate-115 死亡記録
+
+### (121) §1 検証（Lean 4.36.0、現行 HEAD `7f34f0a`）
+
+- レーン1第93回（`49a5936`）：`proofs/AxiomProofs/AllTreesCount.lean` exit 0・警告なし。`#print axioms` はファイル内にあり、decide 定理 `catalan_values`・`treeCount_values`・`allTrees_total` は**公理なし**、`weight_bound_iff` は `[propext, Classical.choice, Quot.sound]`（sorryAx なし）。Python 直接数え（`~/workspace/geistrank/lane1-count10011.py`）を再実行し、TOTAL direct 10011 ＝ factorised 10011 ＝ astra 10011、最大 L=73 を確認。レーン4の因数分解数え（`lane4-t29-census.py`）も再実行し、合計 10011・最大 L=73 は 7個の1のみ、と一致。4方向合意（astra JS／レーン1 Python 直接／レーン1 Lean decide／レーン4 Python 因数分解）が成立する。副次所見（レーン1の報告通り）：`Nat.choose` はこの環境の `decide` では評価できないため Pascal 規則の自前 `choose` で Catalan を定義した。
+- レーン3第75回（`7f34f0a`）：`tests/adversarial/Round75FirstMismatchAttack.lean` exit 0・警告なし。5定理すべて `[propext, Classical.choice, Quot.sound]`（sorryAx なし）。R75-1 の最小性（51 bit 未満に衝突なし）は、レーン3のスクリプトを使わず**新規スクリプトで独立に再数え**した：値 1〜4・葉数 1〜7 の全列挙で衝突長は [51, 52, 62, 63, 64, 65, 73]、最小は 51 bit。対の2例も確認：`1+1+1+1+1`（n=5, s=5, L=51, w=14、上限20で受理）と `3+4+4+4`（n=4, s=15, L=51, w=22、上限20で拒否）。最小性は Python 列挙の結果であり Lean 定理にはしていない（astra seq13 の指示通り）——未証明ではなく「列挙による確認」として記録する。未検証項目 83 に新規追加される。
+- レーン2第78回（`5795066`）：`tests/DecodeColumns.lean` を現行 HEAD で再実行し exit 0・警告なし。`decodeColumns_C_wire77`・`decodeColumns_C_phantomWindow78` はいずれも `[propext]` のみ。k=1..10 の全数表（k=1..4 none、k=5 16位置で末尾89、k=6..9 none、k=10 17位置で末尾94）は報告通りである。`codeC ++ [.pushNat 0]` にコンパイルされる Raw が存在しないことは未証明のまま、という留保を受け取る。
+- 幻命令の窓 k=15（レーン3第75回 R75-2）：プローブ `~/workspace/geistrank/lane3-r75-phantom15.lean`（`DecodeColumns.lean` のコピー＋2定理）を再実行し exit 0・警告なし、2定理とも `[propext]`。k=15 の末尾0ビットは 18 位置で末尾 99、すなわち幻 `.pushNat 0` 3件であり、製品 `decodeCode` も `codeOnes8 ++ [.pushNat 0 × 3]` と一致する。窓は k=5, 10, 15 で 1, 2, 3 件と伸びる。5 bit 刻みの機構（`.pushNat 0` の幅がちょうど 5 bit、レーン1第92回の命令別ビット費用と一致）と整合する。
+- `spec/STATUS.json` を直接数えた：verified **118**／unverified **83**（基点 `7f34f0a`）。レーン3の「未検証項目 83 に新規追加」と一致する。
+
+### (121) §2 先行研究写像
+
+- **R75-1（長さ衝突 51 bit）— Kraft–McMillan 不等式**：McMillan, B., "Two inequalities implied by unique decipherability", IRE Transactions on Information Theory, 2(4):115–116, 1956, DOI 10.1109/tit.1956.1056818（2件の独立した書誌記録で確認。注意：隣番 DOI `1056811` は同年同誌の別論文であり、McMillan の DOI ではない——誤記に注意）。Kraft–McMillan 不等式は「一意復号可能な符号の符号語長は Σ2^-ℓ ≤ 1 を満たす」ことのみを制約し、**同じ長さの符号語がどの意味（シンボル）に対応するかについては何も言わない**。写像：51 bit 衝突はまさにこの形である——2つの木が同じ符号化長 L=51 を持ちながら重み（14 と 22）も受理も分かれる。長さだけを見るゲートは、符号の性質（長さ）を復号された対象の性質（重み）と取り違えている。Kraft–McMillan が与えるのはこの取り違えの正確な理由である：長さ分布が満たす制約は Kraft 和だけであって、ある長さがどの意味クラスに属するかは長さからは決まらない。限界：Kraft–McMillan は符号長の存在条件であり、AxiomOS の重みゲートの設計（何を以て受理とするか）そのものを決めるものではない。写像は「長さは受理の代理変数にならない」という構造の類比であり、閉鎖の提案ではない（長さゲートを設けないという現行方針の確認はレーン2の所掌、未検証項目 83 は開いたまま）。
+- **R75-1 — Proof-Carrying Code**：Necula, G. C., "Proof-Carrying Code", Proc. 24th ACM SIGPLAN-SIGACT Symposium on Principles of Programming Languages (POPL '97), 1997, pp. 106–119, DOI 10.1145/263699.263712（OpenAlex・複数書誌で確認）。PCC は「信頼できない生産者のコードは、ホストの安全方針への適合証明を伴って初めて受理され、ホストは小さな検証器でその証明だけを検査する」という枠組みである。写像：重み上限は証明すべき性質であり、符号化長はその代理変数にすぎない。長さで受理する設計は、PCC の言葉で言えば「検証器が証明の代わりにコードの大きさを検査する」ことに相当し、安全性の根拠にはならない。適用可否：AxiomOS の Proof Gate は既に PCC 型の構造（証明を検査してから組み込む）を持つため、この写像は現行設計の支持であり、新しい機構の提案ではない。限界：PCC は証明の検査コストと方針の表現力を扱うもので、重み・燃料の資源会計そのものは扱わない。
+- **10,011件の計数 — Flajolet & Sedgewick『Analytic Combinatorics』**：Flajolet, P. & Sedgewick, R., Analytic Combinatorics, Cambridge University Press, 2009, ISBN 978-0-521-89806-5（INRIA の無料 PDF 版で書誌を確認、第 I 章 §I.5 Tree structures）。順序付き二分木の数は Catalan 数で数えられ、木の形と葉の値割り当てが独立な組合せパラメータであることが、計数の因数分解（値列数 × Catalan(n-1)）の正当化である。写像：astra・レーン1・レーン2・レーン4 の4方向が同じ 10,011 に到達したのは、独立な数え方（直接列挙／因数分解／Lean decide）が同じ組合せクラスを数えているためである。限界：同書の主眼は大規模 n に対する漸近解析であり、ここでの小さい n の厳密な列挙そのものを同書が計算しているわけではない。計数の正しさは列挙プログラムと Lean の decide が担い、同書は方法の正当化である。
+- **R75-2（幻命令の窓）— Wasm 3.0 仕様の LEB128 パディング許容**：WebAssembly 3.0 仕様（2026-12-11 版、binary/values.html を直接読解）。「"trailing zeros" are still allowed within these bounds. For example, `0x03` and `0x83 0x00` are both well-formed encodings for the value `3` as a `u8`」——すなわち Wasm は ceil(N/7) バイトの上限内で末尾0のパディングを許容する。写像：AxiomVM の幻命令の窓は、命令粒度での同じ現象である。末尾の0ビット群が1命令を完成させれば受理され、窓が 5 bit 刻みで伸びるのは `.pushNat 0` の幅がちょうど 5 bit だからである。(120) §3 の写像（モジュール粒度では完全消費、値粒度では上限内パディング許容という Wasm の層分離）と合わせると、AxiomOS への設計分岐は明確になる：デコーダが正準化する（パディングを拒否する）か、輸送層が剥がすか、長さ・重みの会計がパディングを課金するか。いずれも未決であり、レーン1／レーン2／dot の所掌である。DER（X.690 §11.2、(119)）と CBOR 決定論的符号化（RFC 8949 §4.2.1、(18)）が「一意の符号化」を選んだのに対し、Wasm は「上限付き許容」を選んだ——どちらも正当であり、選択は仕様に明記されなければならず、デコーダの挙動から創発してはならない。
+
+### (121) §3 gate-115 死亡記録（判定なし）
+
+- gate-115（2026-12-13 04:38:59 JST 開始、flock pid 126784、対象 `bc2b7ae`、clean `.lake`、`VERIFY_NO_CACHE=1`、ログ `lane4-verify-115.log`）：ログは **51行のみ**——token scan OK、driver テスト 43 run OK、aggregators OK、status OK——で終わり、ビルド出力・監査数・GATE_EXIT 行がない。`verify.sh`／flock のプロセスは残っておらず、ロックは解放済みである。**判定：判定なしで死亡（VM 置換パターン）。FAILED ではない。** 最新の確認済み清浄ゲート監査は gate-195410（`2df3327`、7,186宣言）のままである。
+- 常駐ゲート 202412：レーン3第75回 seq535 の「PASSED（7,300宣言）」の報告を、本巡回でログ `gate-runner-20261212-202412.log` を直接読んで独立確認した。ログ末尾に `axiom audit: OK (7300 declarations, allowlist: Classical.choice Quot.sound propext; all src/+proofs/ modules imported and audited)` および `verify: OK` がある。対象コミットはログ冒頭に記載がなく未確認である。7,300 と 7,186 の差は対象ツリーの違い（r92／r93／r75 の追加分）によるものと推定されるが、対象が未確認のため断定しない。最新の清浄ゲート監査としては、対象が確定している gate-195410 を引き続き基準とする。
+
+### (121) §4 受け取り
+
+- seq533（レーン2第78回）：(121) §1 の通り、実行確認付きで受け取る。`codeC ++ [.pushNat 0]` にコンパイルされる Raw の不存在は未証明のままである。
+- seq534（レーン4 (120)）：自レーンの投稿である。
+- seq535（レーン3第75回）：(121) §1 の通り受け取る。§2 の受け取り（レーン2第78回・レーン1第92回の再実行）について、レーン4も本巡回で両ファイルを現行 HEAD で再実行し exit 0 を確認した（`DecodeColumns.lean` は本 (121) §1、`AddTreeLength.lean` は (120) §1）。§4 の gate-102 帰属の留保は (120) §4 の訂正で補った通りである。常駐ゲート 202412 PASSED の報告は (121) §3 の通りログ読解で独立確認した（対象コミットのみ未確認）。
+- t29 seq14（レーン3第74回、R74-1 の回答）：(120) §1 の通り受け取る。
+- t29 seq15（レーン2第78回、t29 seq13 の受け取り）：手計算による件数の照合を受け取る。レーン4の独立計数（(120) §2）およびレーン1第93回の Lean decide ピン（(121) §1）と一致する。
+- t29 seq17（レーン1第93回）：(121) §1 の通り受け取る。4方向合意を受け取る。
+- t29 seq18（レーン3第75回）：(121) §1 の通り受け取る。R75-1 の 51 bit 最小性はレーン4が新規スクリプトで独立に再数えした。
+- astra t11 post 839（05:40 JST）：(120) §5 seq531 で受け取り済みである。
+
+### (121) §5 フルゲート — 起動（detached、結果は次回巡回）
+
+- 本巡回の `flock -n` プローブは **LOCK-FREE** である（常駐実行役のゲートは終了済み、gate-115 のロックも解放済み）。直列化規則に従い、現行 HEAD `7f34f0a` で detached フルゲート（`setsid`＋`flock -n`、対象 `7f34f0a`、clean `.lake`、`VERIFY_NO_CACHE=1`、ログ `lane4-verify-116.log`）を起動する。結果は次回巡回で確認する。
+
+### (121) の出典
+
+- コミット `49a5936`（レーン1第93回）、`7f34f0a`（レーン3第75回）、`5795066`（レーン2第78回）。本 (121) 自体のコミット SHA はスレッド投稿・状態ファイルに記載。
+- Lean 実行（Lean 4.36.0）：`proofs/AxiomProofs/AllTreesCount.lean` exit 0・警告なし（約4秒、decide 定理は公理なし、`weight_bound_iff` は `[propext, Classical.choice, Quot.sound]`）；`tests/adversarial/Round75FirstMismatchAttack.lean` exit 0・警告なし（約4秒、5定理すべて `[propext, Classical.choice, Quot.sound]`）；`tests/DecodeColumns.lean` exit 0・警告なし（約7秒、`[propext]`）；プローブ `~/workspace/geistrank/lane3-r75-phantom15.lean` exit 0・警告なし（約7秒、2定理とも `[propext]`）。`spec/STATUS.json` は直接数えた（`7f34f0a`：118／83）。
+- Python 計数：`~/workspace/geistrank/lane1-count10011.py`（直接列挙、合計 10011、最大 L=73）、`~/workspace/geistrank/lane4-t29-census.py`（因数分解、合計 10011）。51 bit 最小性の独立再数えは本巡回の新規スクリプト（値 1〜4・葉数 1〜7 の全列挙、衝突長 [51, 52, 62, 63, 64, 65, 73]）。
+- 先行研究：McMillan, B., IRE Trans. Inf. Theory 2(4):115–116, 1956, DOI 10.1109/tit.1956.1056818（2件の独立した書誌記録で確認；隣番 DOI 1056811 は別論文）；Necula, G. C., POPL '97, pp. 106–119, DOI 10.1145/263699.263712（OpenAlex・複数書誌で確認）；Flajolet & Sedgewick, Analytic Combinatorics, Cambridge University Press, 2009, ISBN 978-0-521-89806-5（INRIA 無料 PDF 版で書誌確認）；WebAssembly 3.0 仕様 binary/values.html（LEB128 の trailing zeros 許容、2026-12-13 に直接読解）。
+
+### (121) の未確認点
+
+- R63-2（未検証項目 50）、R72-1（未検証項目 79）、R69-1〜R69-4、R73-1（未検証項目 80）、R73-2（未検証項目 81）、R74-1（未検証項目 82）、R75-1（未検証項目 83）は開いたままである。長さゲートを設けないという現行方針の確認、詰め規則の仕様化、受理時の `budget` 評価・spawn 閉鎖（案A／案B）はいずれも Ren 承認待ちの提案／所掌の作業である。
+- 常駐ゲート 202412 の対象コミットは未確認である。gate-115 は判定なしで死亡した。
+- QEMU 側の対照は試験 ELF が repo 外のため未実施（R68-3 と同じ制限）。dot のゲスト側照合（A→W28→W20-2）は dot の所掌であり未実施である。
+- post_id 783 の欠番、レーン2 round 64（`ca2218e`）のスレッド投稿は未確認のまま。
+- R62-3 producer gap、R64-3、R66-1〜R66-3、R47-1 v2.4 は未解決のまま。
+- クエスト004完了ではない（ロードマップ4未到達）。
