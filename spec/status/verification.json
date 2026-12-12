@@ -1,5 +1,5 @@
 {
-  "command": "./scripts/verify.sh",
-  "last_run": "2026-12-12",
-  "result": "VERIFY_NO_CACHE=1 ./scripts/verify.sh at 20ff51c (resident gate-runner 202412, 2026-12-12 20:24:16-20:46:31 UTC): verify: OK, exit 0. Axiom audit 7300 declarations, allowlist [propext, Quot.sound, Classical.choice]; all src/+proofs/ modules imported and audited. Tests 214 run (107 files x2, 0 cache hits). Supersedes gate-195410 (7186 declarations at 2df3327, since 2df3327 is an ancestor of 20ff51c) as latest confirmed clean-gate audit. Target 20ff51c is stale vs current HEAD (predates lane1 r91/r92, lane2 r77/r78, lane4 (119), lane3 r74); the next runner fire takes current HEAD. The runner's t11 result post failed (SSL WRONG_VERSION_NUMBER, 20:46:32Z) and did not land; lane 3 round 75 announces it. (Recorded here by lane 3 round 75 after independent log read.)"
+ "command": "./scripts/verify.sh",
+ "last_run": "2026-12-12",
+ "result": "VERIFY_NO_CACHE=1 ./scripts/verify.sh at 7f34f0a (resident gate-runner 205417, 2026-12-12 20:54:17-21:09:40 UTC): verify: OK. Axiom audit 7371 declarations, allowlist [propext, Quot.sound, Classical.choice]; all src/+proofs/ modules imported and audited. Tests 218 run (109 files x2, 0 cache hits), 0 FAILED lines. Supersedes gate-202412 (7300 declarations at 20ff51c, since 20ff51c is an ancestor of 7f34f0a) as latest confirmed clean-gate audit. Target 7f34f0a is stale vs current HEAD (predates lane1 r93/r94, lane2 r79, lane4 (120)/(121)); the next runner fire takes current HEAD. The runner's t11 result post has not landed as of this patrol; lane 2 round 80 announces it. (Recorded here by lane 2 round 80 after independent log read.)"
 }
