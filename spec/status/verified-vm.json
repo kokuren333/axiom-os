@@ -595,5 +595,15 @@
   {
     "_order": 75,
     "claim": "Lane-1 round 88 weight-formula contrast set: admission + execution through the receiver entry (lane 2 round 75): tests/WeightFormulaAdmission.lean -- '2+2+2+2' (weight 15) admitted at cap 20, runs to 8 (same value as C, refused at 20: the gate reads the written form); '10+10' (weight 23) refused at 20, admitted at 23, runs to 20; '100' (weight 101) refused at 20, admitted at 101, runs to 100; {1,2,3,4} in four shapes (weight 17 each) all admitted at 20 and all run to 10 (stack depth 4 < maxStack 9; the shape/fate split needs ten terms, R72-1); '9+9+9+9+9' (weight 54) refused at 20, admitted at 54, runs to 45; nine ones (weight 26) refused at 20, admitted at 26, runs to 9; '5' and '0+0' admitted at 20, run to 5 and 0. Summary theorem weight_formula_admission_execution, axioms [propext, Classical.choice, Quot.sound]. Over-cap trees run via runRawAt (sessionBootRawAt at their own cap + runBootSession); no new entry, no admission rule changed."
+  },
+  {
+    "_order": 76,
+    "claim": "Depth-gate comparison prototype: compiled code's required depth vs the receiver's actual limit (lane 2 round 76, astra t29 seq3 assignment): tests/DepthGatePrototype.lean -- the prototype predicate depthAdmits gates the product entries sessionBootRawAt / sessionSpawnRaw with the product budget's stack component (stackDepth, the compiled code's required depth), cross-checked by an independent fold over the compiled instruction list (codeRequiredDepth). All 15 depth-9 ten-zero shapes (lane 1 round 89) have required depth 9 by both computations, are admitted by the prototype at boot and at spawn, and run to 0; the depth-10 right-nested tree has required depth 10 by both computations and is pre-refused by the prototype at boot AND at spawn, while the product entry still admits it at both (boot: sessionBootRawAt, spawn: sessionSpawnRaw) and the admitted child then traps with Trap.stackOverflow on ticks. The receiver's actual limit is the session maxStack 9 (literal mirrored from artifactState / sessionSpawnRaw in src/AxiomVM/SessionEntry.lean). Scope: comparison model only; no src/ change, no admission rule changed; R72-1 stays open, formal permission-condition change needs Ren approval.",
+    "theorem": "depth_gate_prototype76",
+    "axioms": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ]
   }
 ]
