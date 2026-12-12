@@ -4,45 +4,37 @@ import AxiomVM.Kernel
 import AxiomVM.VM
 import AxiomLang.Entry
 
-/-! Lane 3 round 63 adversarial: sessionSpawn never re-checks
-    the weight cap -- the over-cap artifact refused at boot is
-    admitted at spawn (executed with Lean 4.36.0; base 40816dc).
+/-! Lane 3 round 63 adversarial, CLOSED in round 64 (R64-4):
+    sessionSpawn never re-checked the weight cap -- the over-cap
+    artifact refused at boot was admitted at spawn (executed with
+    Lean 4.36.0; base 40816dc).
 
-    Lane 2 round 62 builds the weight-binding session entry
-    (astra t11 seq409 priority 1, R60-3 session path):
-    `CheckedArtifact` bundles a `Raw`, the bound its inspection
-    used, and the proofs tying them, and `sessionBoot` refuses
-    any artifact whose `weightBound` exceeds the session cap
-    (`sessionCap = 20`). The boot path is NOT broken (§0:
-    `sessionBoot art23 = none`, re-executed; the bound check
-    is sound because `hweight` forces `raw.weight ≤
-    weightBound`, so a bound ≤ 20 really means weight ≤ 20).
+    CLOSURE (round 64, lane 2 round 63 addendum `b73e1e6`): lane 2
+    added the same cap comparison to `sessionSpawn` that
+    `sessionBoot` makes, so the over-cap artifacts `art23` /
+    `art1000` are now refused at spawn exactly as at boot. The
+    four pins below that asserted the bypass ((B1), (B2), (C))
+    therefore fail at `b73e1e6` -- confirmed here (`lake env
+    lean` exit 1 before the rewrite, same failure lane 2 round
+    64 `ca2218e` reports) -- and are rewritten to assert the
+    closure. The original bypass is preserved as history in git
+    (`8d3287f`) and in ANTITHESIS §XXX; this file now pins that
+    the spawn door is shut. This is a closure record, not a
+    weakening of the specification: the fix is lane 2's
+    (Ren-approved direction, astra seq426 §2), and lane 3
+    verifies it rather than repairing it.
 
-    The finding is that the session has TWO entries and the cap
-    is enforced at exactly one of them. `sessionSpawn`
-    (SessionEntry.lean) takes a `CheckedArtifact` and hands its
-    code straight to `spawn` -- it never compares
-    `a.weightBound` against `sessionCap`:
-
-    (A) Boot refuses the over-cap artifact `art23`
-        (weightBound 23 > sessionCap 20).
-    (B) Spawn admits the SAME artifact: `sessionSpawn` with
-        `art23` succeeds (`isSome = true`), and with `art1000`
-        (weightBound 1000) it succeeds too. The spawn entry
-        does not look at the bound at all.
-    (C) The spawned child runs to completion: two round-robin
-        ticks finish the parent and then the child, both at
-        value 8 -- the weight-23 program executes inside a
-        cap-20 session.
-
-    Lane 2's own test file (`tests/SessionEntryPrototype.lean`)
-    only ever spawns `art20` (within cap); no over-cap spawn is
-    pinned there, so this path was never exercised. The fix is
-    lane 2's to build (re-check the bound in `sessionSpawn`,
-    the same comparison `sessionBoot` already makes) -- not
-    lane 3's to fix. Until then the session entry closes the
-    boot door and leaves the spawn door open, and the R62-2
-    bypass survives in session clothing.
+    The finding as originally executed (base 40816dc): the
+    session had TWO entries and the cap was enforced at exactly
+    one of them. `sessionSpawn` took a `CheckedArtifact` and
+    handed its code straight to `spawn`, never comparing
+    `a.weightBound` against `sessionCap`: boot refused `art23`
+    (weightBound 23 > sessionCap 20), spawn admitted the SAME
+    artifact (`isSome = true`, also for `art1000`), and the
+    spawned child ran to completion (two round-robin ticks,
+    both at value 8). Lane 2's own test file
+    (`tests/SessionEntryPrototype.lean`) only ever spawned
+    `art20` (within cap); no over-cap spawn was pinned there.
 
     `ones21` / `weight_ones21` / `codeSmallCompiled` /
     `parentSpawn` / `stSpawnBase` are copied from lane 2's
@@ -115,29 +107,52 @@ def stSpawnBase63x : KernelState :=
 example : sessionBoot art23x = none := by decide
 example : sessionBoot art1000x = none := by decide
 
-/-- (B1) The spawn path admits the SAME over-cap artifact:
-    `sessionSpawn` with `art23` succeeds. The cap comparison
-    `sessionBoot` makes is absent here. -/
+/-- The within-cap control artifact for `ones21x 6` (copied
+    shape from lane 2's test file): bound 20, 13 instructions. -/
+def codeOnes6Compiled63x : List AxiomVM.Instr :=
+  [AxiomVM.Instr.pushInt 1, AxiomVM.Instr.pushInt 1, AxiomVM.Instr.add,
+   AxiomVM.Instr.pushInt 1, AxiomVM.Instr.add,
+   AxiomVM.Instr.pushInt 1, AxiomVM.Instr.add,
+   AxiomVM.Instr.pushInt 1, AxiomVM.Instr.add,
+   AxiomVM.Instr.pushInt 1, AxiomVM.Instr.add,
+   AxiomVM.Instr.pushInt 1, AxiomVM.Instr.add]
+
+set_option maxRecDepth 10000 in
+/-- The legitimate cap-20 artifact for `ones21x 6`. -/
+def art20x : CheckedArtifact where
+  raw := ones21x 6
+  weightBound := 20
+  hweight := by decide
+  code := codeOnes6Compiled63x
+  hcode := by decide
+
+/-- (B1-closed, R64-4) The spawn path now refuses the SAME
+    over-cap artifact `sessionBoot` refuses: `sessionSpawn`
+    with `art23` fails (`isSome = false`). The cap comparison
+    `sessionBoot` makes is now present in `sessionSpawn`
+    (lane 2 round 63 addendum `b73e1e6`). -/
 example : ((bootSession stSpawnBase63x).map
     (fun s => (sessionSpawn s parentSpawn63x art23x 2 []).isSome))
-    = some true := by decide
+    = some false := by decide
 
-/-- (B2) Even the bound-1000 artifact spawns: the spawn entry
-    never looks at the bound, however far over cap it is. -/
+/-- (B2-closed, R64-4) Even the bound-1000 artifact is refused
+    at spawn now. -/
 example : ((bootSession stSpawnBase63x).map
     (fun s => (sessionSpawn s parentSpawn63x art1000x 2 []).isSome))
+    = some false := by decide
+
+/-- (C-closed, R64-4) No child is spawned from the over-cap
+    artifact, so there is no child to run: `sessionSpawn`
+    returns `none` (flattened with `bind`; the outer `map`
+    would give `some none`, whose `KernelState` equality is
+    undecidable). -/
+example : ((bootSession stSpawnBase63x).bind
+    (fun s => sessionSpawn s parentSpawn63x art23x 2 [])).isSome
+    = false := by decide
+
+/-- Control: the within-cap artifact still spawns (the fix
+    refuses only over-cap artifacts; it does not close the
+    spawn entry itself). -/
+example : ((bootSession stSpawnBase63x).map
+    (fun s => (sessionSpawn s parentSpawn63x art20x 2 []).isSome))
     = some true := by decide
-
-/-- (C) The spawned over-cap child runs to completion inside
-    the cap-20 session: two round-robin ticks finish the parent
-    (pid 1, its own 15 instructions) and then the child (pid 2),
-    both at value 8. -/
-example : ((bootSession stSpawnBase63x).map
-    (fun s => (sessionSpawn s parentSpawn63x art23x 2 []).map
-      (fun st => (runTicks 16 2 st).finished)))
-    = some (some [(2, [.int 8]), (1, [.int 8])]) := by decide
-
-example : ((bootSession stSpawnBase63x).map
-    (fun s => (sessionSpawn s parentSpawn63x art23x 2 []).map
-      (fun st => (runTicks 16 2 st).trapped)))
-    = some (some []) := by decide
