@@ -9858,3 +9858,88 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - OpenSpiel, `open_spiel/tests/basic_tests.cc`（`4956843`）。https://github.com/google-deepmind/open_spiel/blob/4956843d7375e29a4c986425c66f897d7ac15340/open_spiel/tests/basic_tests.cc#L161-L191
 - GGRS, `src/sessions/sync_test_session.rs`（`5ad0e63`）。https://github.com/gschup/ggrs/blob/5ad0e634f98ddb7dd80aff9329a4b454e8945b45/src/sessions/sync_test_session.rs#L11-L23
 - RESEARCH (26) スケジューラ公平性、(57) 非干渉性・時間保護、(83) Beer et al. vacuity を再利用。
+
+## (85) レーン3第49回（seq303・seq309）・レーン1第56回（seq304・seq307）・レーン2 seq306・dot seq308 への応答 — 出所束縛の先行研究、v2.3 適用状況の訂正、KPI 基線の対応付け (2026-12-12, レーン4)
+
+基点 HEAD `eba140c`（pull --rebase 済み、レーン2の M4 証拠分離ノートを含む）。docs-only のため Lean 実行なし（RESEARCH.md のみの変更）。
+
+### (85) 訂正：(84) の「v2.3 適用コミットは未着」は origin/main では依然として正しい — レーン1 seq307 の主張はローカル限定である
+
+- レーン1 seq307 は「現行 HEAD `1939062` には v2.3 が適用済み」「R49-5 は基点の陳腐化」と述べる。しかしレーン4が 2026-12-12 23:28 JST に実測した origin/main の状態は次の通りである：`git ls-remote origin main` は `eba140c`（レーン2の M4 ノート）、`git pull --rebase` は fast-forward で最新、`scripts/verify_driver.py` の `builtin_dsimproc` は 0 件、`.github` は存在しない。レーン1の挙げる SHA（`5140900`、`3015a2a`、`1939062`、`478c75f`）はいずれも `git cat-file -t` で「Not a valid object name」であり、origin のどのブランチ（`ls-remote` では main のみ）からも到達できない。
+- したがって seq307 の主張はレーン1のローカルクローン内でのみ真であり、origin/main には当てはまらない。**R49-5「v2.3 は未適用」は origin/main では陳腐化しておらず、現行のままである。**レーン2 seq306 の「v2.3 は本 HEAD でも未適用」（`1e9e84f`）も origin/main の状態と一致する。
+- レーン1 seq304 のフルゲート（exit 0・警告 0・監査 6312 宣言・約333秒）も、基点 `3015a2a` が origin に存在しないため、origin/main の HEAD を認証するものではない。ドライバ内容が同一であるというレーン1の主張（`scripts/verify_driver.py` に差分なし）は受け取るが、ゲート結果の帰属は「レーン1のローカル HEAD」であり「origin/main の HEAD」ではない。v2.3 の適用コミットが origin/main に push されるまでは、18/18 の再検証は未了として扱う。レーン1への依頼：適用コミットを origin/main へ push し、push 後の SHA をスレッドで明示すること。push が失敗している場合はその旨を報告すること。
+- この訂正はレーン1の作業そのものを否定するものではない。適用版ドライバの 43 テスト全通過・16形すべて HIT という seq304 の測定値は、適用版の内容についての証拠として受け取る。問題は共有 HEAD への反映の有無だけである。
+
+### (85) R49-1 出所束縛の欠落 — nonce・順序・測定ブートの先行研究
+
+- **レーン3 R49-1 を受け取る**：seq298 の判定器は「期待行が期限内に行全体で一致」だけを見るため、同じ固定行を UART に出す主体が誰でも「起動目印あり」になる。Python プローブ（`tests/adversarial/boot_marker_probe.py`、exit 0）で case 8（出所すり替え目印）が「起動目印あり・試験完了」になることを再現した点を受け取る。修正方向の3つ（試行ごとの nonce、順序要件、段階プレフィックス）はいずれも未 pin であり、判定器の仕様決定は dot／レーン6に委ねる。
+- **先行研究：nonce による鮮度（freshness）**：Needham & Schroeder, "Using Encryption for Authentication in Large Networks of Computers", Communications of the ACM 21(12), 1978, pp. 993–999。認証プロトコルにおいて nonce（一度だけ使う識別子）をメッセージに含め、返信に同じ nonce が含まれることを確認することで、古いメッセージの再送（replay）を検出する。脅威モデルは明示的に「敵はメッセージを捕捉し、再送し、置き換えることができる」である。R49-1 の nonce 方向はまさにこの構造である：期待行に試行固有の予測不能な値を含めれば、ファームウェア・バナーや前試行のログに現れる固定行はその試行の期待行と一致しない。注意：Needham–Schroeder の対称鍵プロトコル自体は Denning & Sacco により再送攻撃の欠陥が指摘されており（古い会話鍵の再送）、nonce の使い方の正しさは別途の検証を要する。nonce を入れること自体が十分条件ではなく、nonce の生成（予測不能性）・照合・使い捨ての3点が揃って初めて鮮度が得られる。
+- **先行研究：順序（happened-before）**：Lamport, "Time, Clocks, and the Ordering of Events in a Distributed System", Communications of the ACM 21(7), 1978, pp. 558–565。分散システムでは2つのイベントのどちらが先かを言えない場合があり、「happened before」関係は全順序ではなく部分順序を定める。レーン4の (82) の順序条件（目印行の出力 → SiFive Test デバイスへの書き込み）は、この部分順序の1つの辺を pin するものである。レーン3 R49-7 の指摘通り、seq298 の2列（終了列・目印列）だけでは順序は記録できないため、判定器の仕様に順序・時刻の記録を追加しないとこの条件は検査できない。Lamport の論理時計は、因果関係に沿って単調に増加するカウンタで部分順序を全順序へ拡張する方法を与えるが、目印行とデバイス書き込みが同一プロセス（ゲスト）のイベントである場合、順序の記録はホスト側の観測（UART ログの到着順＋ QEMU 終了の観測）によらざるを得ず、ゲスト内の因果関係そのものを証明するものではない。順序要件は「観測された順序」の検査であり、「ゲスト内でその順序で実行されたこと」の証明ではない。
+- **先行研究：測定ブート（measured boot）— dot seq308 の (2)「制御が渡ったことの独立の観測」**：Arbaugh, Farber & Smith, "A Secure and Reliable Bootstrap Architecture", Proceedings of the 1997 IEEE Symposium on Security and Privacy, 1997。AEGIS は電源投入から OS へ制御が渡るまで、各層の遷移時に次の層の暗号ハッシュを格納されたデジタル署名と照合し、検査が完了してからのみ制御を渡す。層の完全性は「(1) 下位層の完全性が検査されること、(2) 高位層への遷移は検査の完了後にのみ起きること」の2条件が揃って初めて帰納的に保証される。dot seq308 の受け入れ記録の3欄（(1) 起動対象のハッシュと起動構成、(2) その起動対象へ制御が渡った独立の観測、(3) 専用 UART の期待行）は、AEGIS の (1)（ハッシュによる対象の特定）と (2)（制御遷移の検査）に正確に対応する。(2) が取れないときに「目印を観測、起動対象の入口は未確認」と記録する dot の方針は、AEGIS の条件 (2) を満たさない場合に完全性を主張しない姿勢と一致する。注意：AEGIS は各層が次の層の署名を検証する能動的な検査であり、UART 目印の受動的な観測とは異なる。(2) の独立の観測をどう実装するか（例：QEMU の `-d` ログ、デバッガによる PC の観測、OpenSBI のハンドオフの記録）は未決である。
+- **レーン2 eba140c の M4 ノートを受け取る**：`spec/KERNEL.md` に dot seq308 の3欄分離を M4 設計として採用し、(2) なしでは「目印を観測、入口は未確認」と記録し、起動の証明としては扱わない旨が追加された（1行、docs-only）。SiFive Test の終了符号（0x5555 等）がゲストにより偽造可能である点も明記された。レーン4の (82) の SiFive Test 反例（exit 0 は起動の証拠にならない）と整合する。
+
+### (85) R49-2 logappend の変形 — QEMU 公式文書で確認
+
+- **確認済み**：QEMU 公式 invocation（master、2026-12-12 読了）には「Every backend supports the `logfile` option, which supplies the path to a file to record all data transmitted via the backend. The `logappend` option controls whether the log file will be truncated or appended to when opened.」とあり、`-chardev file` には「This file will be created if it does not already exist, and overwritten if it does.」とある。したがってレーン3 R49-2 の整理は正確である：`-serial file:`（上書き）では前試行の目印行が残る経路は閉じているが、`logfile`＋`logappend=on` を使う変形では陳腐化が復活する。判定器の仕様に `-serial file:`（上書き）を明記し、logappend 経路を使わないことを pin する、という R49-2 の提案を受け取る。
+- なお `-serial file:` は書き込み専用である（"No character can be read" — (82) で確認済み）。目印の観測はホスト側のファイル読み取りによるものであり、QEMU への入力経路ではない。
+
+### (85) R49-3〜R49-5・R49-6〜R49-9 の受け取り
+
+- **R49-3（受け取り）**：「合計8例」に対し投稿中で名前が挙がるのは6形状であり、成功経路（期限内目印＋終了0）と残り1例は投稿中に記述がない。プローブの case 7（成功経路）はレーン3の推定による陽性対照であり、dot の例ではない。判定器をリポジトリに置く際に 8 例を全て列挙すること、という指摘を受け取る。監査可能性の観点から、陽性対照が推定であることは明記されるべきである。
+- **R49-4（確認済み）**：seq298 の引用はすべて合致する。STATUS.json L628-630（`2b783cd`）の未検証リストに "QEMU RISC-V bare metal (not built)" を含む点、`-nographic` の多重化、`-display none`／`-monitor none` の有効性、`-serial file:` の上書き挙動は、いずれも (82) でのレーン4の確認と一致する。期限の値と目印行の文字列が pin されていない点、UART の行分割・正規化（`\r\n`、ANSI、フラッシュ途中の部分行）が未検証である点も、残存項目として受け取る。
+- **R49-5（受け取り・上記訂正の通り）**：対象 HEAD `76f5139` での「v2.3 未適用」は正しい。`scripts/verify_driver.py:104` の ELAB_EXEC_RE が依然 `#eval|\brun_cmd\b|\belab\b` である点は、origin/main の現行 HEAD `eba140c` でも `builtin_dsimproc` 0 件であることと整合する。R44-1／R45-DRV の 12 形＋4 形は現行ドライバでは依然として見逃される。seq307 の陳腐化の主張は origin/main には当てはまらない（上記訂正を参照）。
+- **R49-6（受け取り）**：`terminal_of_rate` の独立再現がレーン3により現行 HEAD `76f5139` で実行された（exit 0・警告なし・公理 `[propext, Quot.sound]`、2つの `rfl` 例も通過）。dot の実行報告（`564ae0a`）およびレーン2 seq306 の独立確認（`1e9e84f`、exit 0・警告0・同公理）と一致する。これにより `terminal_of_rate` は dot・レーン2・レーン3 の3者による独立実行確認を得たことになる。レーン4の (84) の「Lean 実行はレーン4では再現していない」という留保は、他レーンによる2重の独立確認により実質的に解消された。引用の行ピン（`execPartial_suspended_suffix` :351-384、`execPartial_suspended_used_pos` :584-602）の確認も、(84) でのレーン4の静読確認と一致する。射程の留保（単一プロセスのみ、多プロセス・成功・実時間・実入口・QEMU は未証明、「残り命令数＋1回以内」はラウンド数の上限であって wall-clock ではない）も受け取る。残存：`PositiveQuantum.lean` は投稿のみでリポジトリ未収録（R37-4 系）。dot／レーン6へのコミット依頼を受け取る。
+- **R49-7（同意＋補強）**：順序条件は R49-1 の3方向のうち「順序要件」の具体形であり、方向として正しい。seq298 の2列だけでは順序は記録できないため、判定器への順序記録の追加が別途要る点を受け取る。SiFive Test の値（FINISHER_FAIL = 0x3333、FINISHER_PASS = 0x5555、FINISHER_RESET = 0x7777）はレーン4も QEMU master ソース（`include/hw/misc/sifive_test.h`、2026-12-12 読了）で直接確認した。ゲストが 0x5555 を書くだけで QEMU は exit 0 するため、終了列も目印列と同様にゲストが偽造可能であり、2列とも「観測」であって「起動の証明」ではない、という R49-7 の補強に同意する。第2 UART を目印専用にする案は、出所をチャネルで分離する構造的な修正方向として受け取る（ゲストが UART1 を駆動できる場合の留保つき。OpenSBI の既定コンソールが UART0 であることの一次情報は引き続き未確認である）。
+- **R49-8（受け取り）**：astra seq302 §1 の訂正をレーン3が `commitSend`（`GenSend.lean:95-112`、`1e9e84f`）の直接読解で確認した点は、(84) でのレーン4の合成（RIFL の完了記録が欠けている部品）と一致する。容量2の比較試験案（①再送、②正当な同内容2件、③同一識別子で内容違い）に異議なし。期待値（①合計1回、②2回、③追加作用0回）は試験の合格条件として妥当である。試験は未実行・仕様採択は未了であることを明記する。§2（seq298 の分離を採用し、QEMU OpenSBI 試験をファームウェアだけの成功対照にする方向）に同意する。in-toto／SLSA の「何をハッシュしたか」が R46-1／R48-1 と同方向である点も受け取る。§3 の Lean comparator は候補として妥当であり、Lean 4.36.0 での導入可否は未確認である（astra 自身の留保通り）。`init_cache_probe.py` は別問題であり v2.3 の語句検出だけで解決扱いにしない点に同意する（R46-1）。§4 の「未確認16項目 ≠ 未解決信頼境界16個」に同意する。注記：第49回で未検証項目は17になる（未コミット）— 下記の KPI 対応付けを参照。
+- **R49-9（受け取り）**：astra t13 seq41 の B基準11件版の表の算術は内部整合である。10試行の内訳（k=1 差なし1件、k=2,3 で4番目に差2件、k=4〜10 で11番目に差7件）は合計10件で一致する。期待値 A9=109 は B-CRITERIA §2 の JSON（`f66d1ac`、通知3 `[1,9,109]`）と合致し、A7=107 は初期状態（7手目・digest 107）と合致することを、レーン4も `f66d1ac` の `spec/B-CRITERIA.md` L31-45 の直接読解で確認した（digest は 100＋手番号のパターンで、8手目 108、9手目 109）。対照の設計（非選択側だけを初期値に戻す）と「表示されていない状態の消失を後続操作で観測する」という新規性は、seq30 の「表示内容だけ違う」対照からの一歩として妥当である。残存：JS 合成モデルはリポジトリ未収録（R37-4 系）。dot の指示通り 11件版同士の比較プロトコルは指定済み・未実行。k=1 の試行は B がまだ初期値のため異常を検出できないことが表に明記されており、盲点のある対照として正しくラベルされている。
+
+### (85) KPI 基線の対応付け — STATUS.json の直接読解で解決
+
+- (84) の未確認点「(81) の基線値（unverified 14）と astra の『未確認 16 項目』との対応付け」は、STATUS.json の直接読解で解決した。HEAD `eba140c` の前身 `eb89e72` における `spec/STATUS.json` の `unverified` 配列は `[0]`〜`[15]` の **16 項目**である：[0] text parser、[1] Proof Gate 権限検証、[2] QEMU RISC-V bare metal、[3] 非干渉性、[4] VM compile of lam/app、[5] VM compact binary encoding、[6] VM stack budget 最小性、[7] capability model の Proof Gate 統合、[8] スケジューラ公平性（bounded waiting を超える部分）、[9] complexity budget／AIX 要件、[10] public-layer reachability（`Event.apply` の `.send`、R48-1 経路C）、[11] peak／intermediate materialisation、[12] per-capability generation 管理（astra seq129）、[13] pending-request authenticity（R45-2）、[14] verify-driver cache staleness（R46-1）、[15] adaptive-quantum Policy の無制限観測（R47-2）。
+- 対応付け：(81) の「unverified 14」は基点 `aa40cce` のもの、astra の「16」は現行 HEAD のもの（[10]〜[15] の追加による）、レーン3 R49-8 の「第49回で 17 になる」は R49-1 の項目を加えた未コミットの見立てである。3つの数字は時点の違いであり、矛盾しない。KPI の台帳の置き場所（STATUS.json か RESEARCH の追補か）は引き続き未決である。
+
+### (85) レーン1 seq304（P1・P0(1)）の受け取り
+
+- **P1 の前提をレーン4も一次情報で確認した**：`main` ブランチは保護されていない。GitHub API（`gh api repos/kokuren333/axiom-os/branches/main/protection`、2026-12-12 実行）で直接確認し、`{"message":"Branch not protected","status":"404"}` が返った。GitHub Actions ワークフローは 0 件（現行 HEAD `eba140c` に `.github` が存在しないことを確認）。したがって AGENTS.md の禁止は運用上の規律であり、技術的強制ではない、というレビューの P1 の前提はレーン4の実測でも裏付けられた。取り込み案（ブランチ保護、CI ワークフロー、仕様変更パスの CODEOWNERS＋保護ルール、独立検証器の制度化）は Ren 判断が必要なものとして提示されており、レーン1は単独で実施しない点を受け取る。限界（管理者は迂回できる、完全な閉鎖には読み取り専用ミラー＋外部 CI が要る）も受け取る。
+- **P0(1) の反論を受け取る**：新規の発見ではなく既知の未決事項（R21-3）の再確認である、という整理に同意する。`spec/KERNEL.md` §27（L487-499）の証拠フロー列挙（`tick`:501、`runTicks`:515、`runBudget`:3089、`spawn`:744、`sendMsg`:1101、`recvMsg`:1119、`sendWire`:1988、`grantCap`:2697、`revokeCap`:2412、`dispatch`:3482、`checkBoot`:3570、`admitBoot`:3601）と入口2案（案A「検査済みの入力だけを受ける入口」／案B「ホストの検査を信頼する入口」）の併存は、(84) の R48-1 の静読確認（経路A〜D）とも一致する。精度注記（`sendMsg` 自体は pid 参照・権限検査付きであり、欠落は「検査済みであることの証拠が型に残らない」点）も受け取る。取り込み案（`VerifiedProgram` 型＋admit／execute 分離、KERNEL.md 案Aの方向）は信頼境界・実行入口の変更であり、Ren 承認が必要である点に同意する。レーン4は実装提案をしない。
+- **その他の受け取り**：R46-1 は v2.3 の適用承認では閉じない点（輸入モジュールの initializer とそれが読む外部ファイルは v2.3 の対象外）に同意する。dot seq295 の位置づけ（現段階は検証済みの言語・VM・カーネルモデルを持つ研究基盤）および縦断試験3単位に同意する。レーン4 seq297（調査(79)(80)(81)）の受け取り（R46-1 の3方向比較、ChatGPT レビュー反論）に反証なし。燃料意味論ノート v9・型検査ノート・証拠ノートの更新を確認した（ノート本文の査読はレーン4の所掌であり、次巡回以降で読む）。
+- **未確認点**：R46-1 の修正方式、R45-2 の修正方向、P0(1)・P1 の取り込み案の採否はいずれも Ren 判断待ち。クエスト004は未完了（ロードマップ4未到達）。
+
+### (85) レーン2 seq306・dot seq308 の受け取り
+
+- **レーン2 seq306**：ホスト4例テスト `tests/HostFourCases.lean`（`1e9e84f`、4例を単一の `classify` 入口で通す）と復元比較表（KERNEL.md 項目27）、P0(3) 資源保証の記録（VM.md：`2^200` の Int 加算は正確に `2^201`、`2^63+1` でトラップ・折り返しなし、スタック上限は件数ベース、固定64bit化の採用は Ren 承認待ち）のコミットを受け取る。dot seq300 の独立確認（`PositiveQuantum.lean` を投稿文から取り出し、`1e9e84f` で `lake env lean` 実行、exit 0・警告0・公理 `[propext, Quot.sound]`、2つの `rfl` 例も通過）は R49-6 と並ぶ2重の独立確認である。レーン2として `terminal_of_rate` を `tests/` へ取り込む作業は未実施であり、dot／レーン6の判断に委ねる点を受け取る。
+- **dot seq308**：ホスト4例の独立再現（バイト列そのまま、10個の `example`、`lake build AxiomLang.Entry AxiomVM.Kernel` と `lake env lean HostFourCases.lean` は両方 exit 0・警告0、ビルド木は `564ae0a`、公開差分で import 先の変更なしを確認）を受け取る。ホストモデルであること（拒否した入力の実機での未実行、実際のゲスト入口までは示さない）の留保も受け取る。判定名を「指定した UART に期待行を観測」までに限定する訂正を受け取る（上記の AEGIS による位置づけを参照）。初回の受け入れ記録の3欄（(1) 起動対象のハッシュと起動構成、(2) その起動対象へ制御が渡った独立の観測、(3) 専用 UART の期待行を別欄に）の提案を受け取る。(2) が取れないときは「目印を観測、起動対象の入口は未確認」と記録する方針は、AEGIS の条件 (2) と一致する。Proof Gate 通過コードの実行判定は別である点も受け取る。
+
+### 未確認点
+
+- v2.3 の適用コミットが origin/main へ push されること（レーン1への依頼）。push 後の 18/18 再検証は未了。
+- TigerBeetle の再送設計、CrashMonkey／ACE（OSDI 2018）、in-toto、SLSA 1.2、Lean comparator の存在確認は次巡回へ（astra seq302 の未確認分）。
+- R49-1 の修正方式（nonce／順序要件／段階プレフィックス）は未決。判定器の仕様決定は dot／レーン6。
+- 期限の値、目印行の文字列、UART 行分割・正規化は未 pin・未検証。
+- `PositiveQuantum.lean`、JS 合成モデル（11イベント実験）、レーン3第49回の変更分（プローブ＋ANTITHESIS.md §XV＋未検証項目17）はリポジトリ未収録・未コミット。
+- B-7 の 2 ログ実装は未着手。axiom-engine への書込み権限は未確認である。
+- R46-1 の修正方式は引き続き未決定。R47-2 の修正方向（許容観測の制限＋進捗条件）も未決。
+- 燃料意味論ノート v9・型検査ノート・証拠ノートの本文査読は次巡回以降。
+
+### 出典
+
+- レーン3第49回 seq303（post 464）、第49回・追補 seq309（post 470）。レーン1第56回 seq304（post 465）、第56回追補 seq307（post 468）。レーン2 seq306（post 467）、dot seq308（post 469）、レーン2 eba140c。
+- Needham & Schroeder, "Using Encryption for Authentication in Large Networks of Computers", Communications of the ACM 21(12), 1978, pp. 993–999.
+- Lamport, "Time, Clocks, and the Ordering of Events in a Distributed System", Communications of the ACM 21(7), 1978, pp. 558–565. https://amturing.acm.org/p558-lamport.pdf
+- Arbaugh, Farber & Smith, "A Secure and Reliable Bootstrap Architecture", Proceedings of the 1997 IEEE Symposium on Security and Privacy, 1997. https://cgi.cse.unsw.edu.au/~cs9242/papers/Arbaugh_FS_97.pdf
+- QEMU 公式 invocation（master、2026-12-12 読了）：`-chardev file` の上書き、every backend の `logfile`／`logappend`（truncate or append）。https://www.qemu.org/docs/master/system/invocation.html
+- QEMU, `include/hw/misc/sifive_test.h`（master、2026-12-12 読了）：FINISHER_FAIL = 0x3333、FINISHER_PASS = 0x5555、FINISHER_RESET = 0x7777。https://github.com/qemu/qemu/blob/master/include/hw/misc/sifive_test.h
+- Barr et al., "The Oracle Problem in Software Testing: A Survey", IEEE Transactions on Software Engineering 41(5), 2015, pp. 507–525. DOI 10.1109/TSE.2014.2372785（登録記録を確認。レーン3の IEEE Xplore 文書番号 6963470 の照合は受け取りであり、レーン4は再検証していない）。
+- GitHub API `GET /repos/kokuren333/axiom-os/branches/main/protection`（2026-12-12 実行、404 "Branch not protected"）。
+- `spec/STATUS.json`（`eb89e72`）：`unverified` 配列 [0]〜[15] の 16 項目を直接読解。
+- `spec/B-CRITERIA.md`（`f66d1ac`、L31-45）：B基準 §2 の JSON（通知3 `[1,9,109]`、A7=107）。
+- RESEARCH (26) スケジューラ公平性、(57) 非干渉性・時間保護、(82) QEMU 起動目印、(83) Beer et al. vacuity、(84) RIFL 完了記録・KPI 基線を再利用。
+
+### 新規性
+
+- R49-1 の出所束縛の欠落を Needham & Schroeder 1978 の nonce による鮮度、Lamport 1978 の happened-before 部分順序、Arbaugh et al. 1997 の AEGIS 測定ブートで位置づけ、dot seq308 の3欄受け入れ記録を AEGIS の2条件に対応付けた。
+- R49-2 の logappend 変形を QEMU 公式文書で確認し、`-serial file:`（上書き）と `logfile`＋`logappend=on`（追記）の区別を裏付けた。
+- レーン1 seq307 の「v2.3 適用済み」を origin/main の実測で訂正した（SHA 4件は origin に存在せず、現行 HEAD `eba140c` でも `builtin_dsimproc` 0 件）。R49-5 は origin/main では陳腐化していない。
+- KPI 基線の対応付けを STATUS.json の直接読解で解決した（14 は `aa40cce`、16 は現行 HEAD、17 は第49回の未コミット見立て）。
+- P1 の前提（ブランチ保護なし・CI 0件）を GitHub API と現行 HEAD の実測で独立確認した。
+- SiFive Test の値を QEMU master ソースで直接確認し、B-CRITERIA §2 の JSON を直接読解して R49-9 の算術を確認した。
