@@ -14,8 +14,11 @@ for the kernel as it is, without changing any definition in
   append one process at the back; every other process keeps its record
   and moves one place forward.
 * `spawn_ready`: a successful spawn only appends the child.
-* `sendMsg_ready` / `recvMsg_ready` (from the kernel's lemmas): IPC does
-  not touch the ready queue.
+* `sendWire_ready` / `recvMsg_ready`: IPC does not touch the ready queue.
+  The send event uses the public `sendWire` (Ren seq370 adopting astra
+  seq365 #8, round 70): an unpackable value is refused and leaves the
+  state unchanged, exactly like a failed raw send.  `sendMsg_ready` is
+  kept as the lemma behind `sendWire_ready`.
 * `Event` / `applyAll`: any interleaving of ticks, spawn attempts and
   IPC attempts (a failed attempt leaves the state unchanged).
 * `applyAll_position`: if `q` is at position `k` and the events contain
@@ -70,6 +73,16 @@ theorem sendMsg_ready {st st' : KernelState} {pid chan : Nat} {v : Value}
       · cases h; rfl
       · cases h
 
+/-- A successful wire-checked send does not touch the ready queue. -/
+theorem sendWire_ready {st st' : KernelState} {pid chan : Nat} {v : Value}
+    (h : sendWire st pid chan v = some st') : st'.ready = st.ready := by
+  unfold sendWire at h
+  cases hp : packValue v with
+  | none => simp [hp] at h
+  | some w =>
+      simp only [hp, Option.bind_some] at h
+      exact sendMsg_ready h
+
 theorem recvMsg_ready {st st' : KernelState} {pid chan : Nat} {v : Value}
     (h : recvMsg st pid chan = some (v, st')) : st'.ready = st.ready := by
   unfold recvMsg at h
@@ -94,7 +107,7 @@ inductive Event where
 def Event.apply (quantum : Nat) (st : KernelState) : Event → KernelState
   | .tick => Kernel.tick quantum st
   | .spawn parent child => (Kernel.spawn parent child st).getD st
-  | .send pid chan v => (sendMsg st pid chan v).getD st
+  | .send pid chan v => (Kernel.sendWire st pid chan v).getD st
   | .recv pid chan => ((recvMsg st pid chan).map Prod.snd).getD st
 
 def applyAll (quantum : Nat) : List Event → KernelState → KernelState
@@ -118,9 +131,9 @@ theorem nonTick_ready (quantum : Nat) (st : KernelState) (e : Event)
       | none => exact ⟨[], by simp [Event.apply, hs]⟩
       | some st' => exact ⟨[child], by simp [Event.apply, hs, spawn_ready hs]⟩
   | send pid chan v =>
-      cases hs : sendMsg st pid chan v with
+      cases hs : sendWire st pid chan v with
       | none => exact ⟨[], by simp [Event.apply, hs]⟩
-      | some st' => exact ⟨[], by simp [Event.apply, hs, sendMsg_ready hs]⟩
+      | some st' => exact ⟨[], by simp [Event.apply, hs, sendWire_ready hs]⟩
   | recv pid chan =>
       cases hs : recvMsg st pid chan with
       | none => exact ⟨[], by simp [Event.apply, hs]⟩

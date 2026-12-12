@@ -3,19 +3,20 @@ import AxiomProofs.SchedulerWait
 /-!
 # Bounded waiting with both send paths (lane 5, thread 11 seq 93 item 2)
 
-The migration under discussion (seq 91, seq 93) would move the send
-event of `SchedulerWait.lean` from raw `sendMsg` to the public `sendWire`.
-The question raised in seq 93 is whether that narrows what the existing
-bounded-waiting theorem covers.
-
-This file answers it without touching `Event`, `applyAll` or any Kernel
-definition.  `EventW` has *both* send paths next to tick, spawn and
-receive.  `applyAllW_position` / `bounded_waitW` hold for any interleaving
-of them, and `Event.toW` embeds the old event type with the same result
-and the same tick count (`applyAllW_toW`, `ticksW_toW`), so the old
-theorem is the special case with no `sendWire` events.  Whichever way
-the migration goes (replace, or keep raw send beside `sendWire`), the
-bounded-waiting statement keeps its full scope.
+The migration under discussion (seq 91, seq 93) is DONE since round 70:
+the send event of `SchedulerWait.lean` now uses the public `sendWire`
+(Ren seq370 adopting astra seq365 #8).  `EventW` still carries *both*
+send paths next to tick, spawn and receive, so the raw-send case of
+`EventW.apply` remains available as the contrast.  `applyAllW_position` /
+`bounded_waitW` hold for any interleaving of them, and `Event.toW`
+embeds the old event type with the same result and the same tick count
+(`applyAllW_toW`, `ticksW_toW`) -- it now maps `.send` to `.sendWire`,
+since `Event.send` is itself wire-checked; `Event.toWire` is the same
+map, kept as the named replacement.  The old theorem is therefore the
+special case with no raw `sendWire` events only in the `EventW` sense
+(`bounded_wait_via_W`).  Whichever way the migration had gone (replace,
+or keep raw send beside `sendWire`), the bounded-waiting statement
+keeps its full scope; the replace branch is the one taken.
 
 Still not covered, as before: `grantCap` / `revokeCap` and the public
 `grantDelegated` / `revokeHeldCap`, which rewrite capability lists of
@@ -25,15 +26,6 @@ ready records (positions do not change, records do).
 namespace AxiomVM.Kernel
 
 open AxiomVM
-
-theorem sendWire_ready {st st' : KernelState} {pid chan : Nat} {v : Value}
-    (h : sendWire st pid chan v = some st') : st'.ready = st.ready := by
-  unfold sendWire at h
-  cases hp : packValue v with
-  | none => simp [hp] at h
-  | some w =>
-      simp only [hp, Option.bind_some] at h
-      exact sendMsg_ready h
 
 /-- `Event` plus the public wire-checked send. -/
 inductive EventW where
@@ -59,10 +51,12 @@ def ticksW : List EventW → Nat
   | .tick :: es => ticksW es + 1
   | _ :: es => ticksW es
 
+/-- `Event` embedded into `EventW`.  Since round 70 `Event.send` is
+    itself wire-checked, it maps to `.sendWire`, not to the raw `.send`. -/
 def Event.toW : Event → EventW
   | .tick => .tick
   | .spawn parent child => .spawn parent child
-  | .send pid chan v => .send pid chan v
+  | .send pid chan v => .sendWire pid chan v
   | .recv pid chan => .recv pid chan
 
 theorem applyAllW_toW (quantum : Nat) :
@@ -151,12 +145,17 @@ theorem bounded_wait_via_W (quantum : Nat) (es : List Event) (st : KernelState)
 
 /-! ### Replacing raw sends by wire sends (Lane 3 R19-2)
 
-`applyAllW_toW` keeps the raw `.send`.  Replacing it by `.sendWire`
-changes exactly one thing: a value that does not pack is refused, and
-`EventW.apply` keeps the state.  `rejectsW` makes those refusals
-observable with their reason, and `applyAllW_toWire` proves that with
-no refusal the replaced run is the old run, state for state.  A state
-failure (no capability, full queue) is the same on both paths. -/
+Since round 70 `Event.toWire` is the same map as `Event.toW`:
+`Event.send` is itself wire-checked, so the replacement is already
+the event type.  The theorems below are kept as the recorded
+justification of that replacement.  `applyAllW_toW` keeps the raw
+`.send` only inside `EventW`, as the contrast path.  Replacing it by
+`.sendWire` changes exactly one thing: a value that does not pack is
+refused, and `EventW.apply` keeps the state.  `rejectsW` makes those
+refusals observable with their reason, and `applyAllW_toWire` proves
+that with no refusal the replaced run is the old run, state for
+state.  A state failure (no capability, full queue) is the same on
+both paths. -/
 
 /-- The old event list with every raw send replaced by a wire send. -/
 def Event.toWire : Event → EventW
