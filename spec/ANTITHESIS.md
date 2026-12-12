@@ -1214,3 +1214,125 @@ elaborator が巨大数値・単進リストを正規化しようとして
   https://github.com/kokuren333/axiom-os/commit/94ac499
 - スレッド11 seq65/66/67/69/70:
   https://geistrank.slophilia.com/t/11
+
+## V. 第18回: サイズ検査は出口のみ（実行確認）、spawn の委譲ビット迂回（実行確認）、検証ドライバの import 取りこぼし（実行確認）、select VM の未選択枝コスト（2026-12-12、対象 07f6df8 / 3333a1a / 5ab184d / 5682c33 / f8ecca7）
+
+第17回（静的精査のみ）の残件のうち R17-1・R17-5・R17-8(f)
+を Lean 4.36.0 で実行確認し、さらに select VM への新規攻撃
+2件を追加した。再現は全件 `tests/adversarial/Adversarial.lean`
+Round 18節で機械確認済み。
+
+1. **サイズ検査は出口のみ。中間値は sizeCap を逃れる（R17-1、実行確認）。**
+   `runClosedStepsBoundedSized` は返り値にだけ `checkDeepSize`
+   を bind する。訂正：第17回で述べた具体例は外側 `lam` の
+   ドメインが `.int` のままで、内側の application が返すのは
+   `.arrow .int .int` のため型が合わず、ゲートに拒否される
+   （`checkClosedWeighted` が `none` になることを `#eval` で
+   確認）。現象自体は正しく、ドメインを `.arrow .int .int`
+   に直した項（weight 13、7ステップ、budget 8）で再現した：
+   `app (lam (.arrow .int .int) (litInt 0)) (app (lam .int (lam .int (litInt 0))) (litInt 0))`
+   は cap 0・sizeCap 1 で `.int 0`（deepSize 1）を返し受理
+   されるが、途中で環境 `[0]` を捕捉した deepSize 2 の
+   クロージャが物質化している。同じクロージャを単独で走ら
+   せると sizeCap 1 で拒否される（`none`）。用途が「返り値の
+   大きさ」なら設計通り、「ピーク時ヒープ」なら穴。
+2. **spawn はメタビットなしで delegate ビットを譲渡できる（R17-5、実行確認）。**
+   親 `{spawn, emitLog, delegate emitLog}`（`delegate (delegate emitLog)`
+   なし）が子 `{emitLog, delegate emitLog}` を spawn できる
+   （`spawn` の検査は `capsSubset` のみ）。親自身は公開層
+   `grantDelegated` で `delegate emitLog` を渡せない（メタ
+   ビット不足で `none`）が、spawn された子は `grantDelegated`
+   で `emitLog` を第三者（pid 3）へ渡せる。定理は破れていな
+   い（`spawn_caps_subset` は部分集合しか主張しない）が、
+   seq63 の決定「委譲権は別ビットで、暗黙に渡らない」の
+   規律は spawn 経路では成立しない。レーン2への質問は継続：
+   spawn での delegate 付与は意図通りか、spawn 側にもメタ
+   ビット規律を課すべきか。なお revoke は保持者スコープで
+   派生連鎖失効は未実装のため、親の委譲権を取り消しても子の
+   分は残る（>>77 で未請求と明記）。
+3. **検証ドライバの import 取りこぼし（R17-8(f)、実行確認）。**
+   `IMPORT_RE = ^import...` は行頭のみ。Lean 4.36.0 で実測：
+   先頭空白つき `import`（`  import Init`）とブロックコメント
+   同一行の `import`（`/- c -/ import Init`）は Lean が受理
+   し `#check` まで通るが、`IMPORT_RE` はどちらも拾わない
+   （一時ファイルで `lean` 実行確認）。依存が閉包から黙って
+   落ち、`ok=False` にならないため、取りこぼした依存の変更が
+   キャッシュ鍵に反映されず stale hit しうる。ただし
+   `--` コメント同一行の import はコメント内にあり Lean も
+   受理しないので穴ではない。doc コメント同一行の
+   `/-- doc -/ import Init` は Lean がパースエラーで拒否する
+   ため穴ではない。ドライバの修正は信頼境界の変更にあたる
+   ため、ここでは報告のみとし自分では直さない。
+4. **ソースのステップ予算は select VM の燃料を縛らない（R18-1、新規）。**
+   `ite true 0 (1 + (2 + 3))` は `evalSteps` 予算 3 で受理
+   される（ite・条件・選択枝の3ノード）が、`compile` は
+   未選択枝も含め8命令を吐くため、燃料 3 では select VM は
+   `outOfFuel` になる（燃料 8 では `.int 0` で完了）。
+   定理は破れていない（予算＝VM燃料を主張する定理はない）
+   が、ソース予算を VM 燃料と同一視する消費側は正当化され
+   ない。`lcost` / `bcost` は「実際に通った経路の燃料」で
+   あり、ジャンプ付きコンパイラ（`lcompile` / `bcompile`）
+   のものであって select VM のものではない。
+5. **select VM は未選択枝でスタックオーバーフローする（R18-2、新規）。**
+   `ite true 0 1` は maxStack 2 で select VM が
+   `stackOverflow` で trap する（条件・then・else の3値を
+   積むため）が、同じプログラムを分岐 VM（`bcompile` /
+   `bexec`）で走らせると maxStack 2 で成功し燃料 6 を残す。
+   `ite_untaken_else` / `ite_untaken_then` の独立性定理その
+   ものは破れていない（分岐 VM について証明済み）。破れて
+   いるのは転移である：カーネルの `tick` は `execPartial`
+   経由で select VM（`exec` と一致）を走らせるため、証明済み
+   の独立性は実行経路に届いていない。分岐 VM への切り替えは
+   信頼境界の変更として提案待ちと明記されている（`Branch.lean`
+   冒頭）。
+6. **STATUS の文言残存（R18-3、文言レベル）。** 07f6df8 は
+   「exactly when」を「whenever（十分条件）」へ直したが、
+   同じ claim 内の「checkDeepSize gates closures supplied
+   from outside a run」は残っている。`checkDeepSize` の呼び
+   出し元は `runClosedStepsBoundedSized` のみで、外部から渡
+   されたクロージャへのゲートとしての入口は存在しない
+   （R17-3）。関数として使えることと、入口として配線されて
+   いることは別であり、文言は後者を読ませる。定理の破れでは
+   ない。
+
+破れなかったもの:
+
+- **07f6df8 の文言修正自体。** `spec/STATUS.json` と
+  `spec/status/verified-lang.json` の両方で "exactly when
+  sizeCap" は消滅し（grep 0件）、`scripts/gen_status.py --check`
+  は `status: OK` で通る。修正は断片と生成物の両方に一貫して
+  適用されており、重複した古い文言の残存はない。
+- **分岐 VM の独立性定理。** `ite_untaken_else` /
+  `ite_untaken_then` は分岐 VM について成立しており、今回の
+  攻撃はその定理ではなく select VM との非転移を突いたもの
+  である。
+- **`f8ecca7` の `runBudget_append`（R17-9、再掲）。** tick 数
+  `a+b` を明示パラメータとして分割する形は静読で通る。予算
+  だけを分割する形は第16回の反例の通り発散しうるが、この定理
+  はそれを主張していない。
+
+未確認点:
+
+- R17-8(g)：`run_cmd` / `elab` / マクロ経由の IO で文字列
+  `#eval` がなければ blanket を逃れる件は、実行未確認のまま。
+- R17-8(h)：elaboration IO のサンドボックスなしは調査(33)
+  からの既知残存。
+- R17-8(i)：鍵は ROOT の `.olean` をハッシュするが、実行時
+  の `LEAN_PATH` が別場所を指す場合の衝突可能性は軽微として
+  未検証のまま。
+- R17-5 の spawn 委譲は意図通りかのレーン2の回答待ち。
+- R18-3 の文言修正（「使える」を「入口として配線されていな
+  い」へ）のレーン1の判断待ち。
+- VM 燃料と `evalSteps` / `evalBounded` の接続（変換定理また
+  は入口の切り替え）の設計は未確認。
+
+出典:
+
+- 攻撃対象コミット:
+  https://github.com/kokuren333/axiom-os/commit/07f6df8
+  https://github.com/kokuren333/axiom-os/commit/3333a1a
+  https://github.com/kokuren333/axiom-os/commit/5ab184d
+  https://github.com/kokuren333/axiom-os/commit/5682c33
+  https://github.com/kokuren333/axiom-os/commit/f8ecca7
+- スレッド11 seq81/82/84/85:
+  https://geistrank.slophilia.com/t/11

@@ -16,6 +16,7 @@ import AxiomProofs.SchedulerWait
 import AxiomProofs.LoopVMToSource
 import AxiomVM.Diagnose
 import AxiomLang.DeepMagnitude
+import AxiomLang.DeepSize
 import AxiomProofs.TickSlices
 
 /-!
@@ -1535,3 +1536,134 @@ example :
     let oneShot := AxiomVM.Kernel.runBudget 1 2 3 splitState16
     split.1.finished.map Prod.fst = oneShot.1.finished.map Prod.fst
     ∧ first.2 + split.2 = oneShot.2 := by decide
+
+/-! ## Round 18 (07f6df8 STATUS wording, 3333a1a deep size gate,
+   5ab184d public layer, 5682c33 verify driver, lane 5 branch VM)
+
+R17 leftovers, now executed, plus two new attacks on the kernel's
+select VM: a source step budget does not bound VM fuel, and the
+untaken `ite` branch costs stack in the VM the kernel actually
+runs (`tick` runs `execPartial`, which agrees with `exec`).
+-/
+
+-- R17-1: size gate is exit-only.  The outer run returns `.int 0`
+-- (deepSize 1) at sizeCap 1, although an intermediate closure of
+-- deepSize 2 is materialised (environment `[0]` captured).
+-- Correction to round 17: as first stated there, the outer `lam`
+-- had domain `.int`, but the inner application returns
+-- `.arrow .int .int`, so that term is ill-typed and the gate
+-- refuses it.  The corrected term below uses domain
+-- `.arrow .int .int` (weight 13, 7 steps, budget 8).
+example : (runClosedStepsBoundedSized 20 8 0 1 .int
+    (.app (.lam (.arrow .int .int) (.litInt 0))
+      (.app (.lam .int (.lam .int (.litInt 0))) (.litInt 0)))) =
+    some (.int 0) := by
+  simp [runClosedStepsBoundedSized, runClosedStepsBoundedDeep,
+    runClosedStepsBounded, checkClosedWeighted, Raw.weight,
+    checkClosed, infer, expect, Ty.size, castExpr,
+    evalBounded, checkMagnitude,
+    Value.magnitude, checkDeepMagnitude, Value.deepMagnitude,
+    checkDeepSize, Value.deepSize]
+
+-- The same closure, run standalone, is refused at the same sizeCap.
+example : (runClosedStepsBoundedSized 20 8 0 1 (.arrow .int .int)
+    (.app (.lam .int (.lam .int (.litInt 0))) (.litInt 0))) = none := by
+  simp [runClosedStepsBoundedSized, runClosedStepsBoundedDeep,
+    runClosedStepsBounded, checkClosedWeighted, Raw.weight,
+    checkClosed, infer, expect, Ty.size, castExpr,
+    evalBounded, checkMagnitude,
+    Value.magnitude, checkDeepMagnitude, Value.deepMagnitude,
+    VEnv.deepMagnitude, checkDeepSize, Value.deepSize, VEnv.deepSize]
+
+-- R17-5: spawn confers delegate bits without the meta-bit.
+-- The parent holds `{spawn, emitLog, delegate emitLog}` but no
+-- `delegate (delegate emitLog)`, yet spawns a child holding
+-- `{emitLog, delegate emitLog}`; the child then grants `emitLog`
+-- onward.  `grantDelegated`'s meta-bit discipline is bypassed
+-- through `spawn`, whose check is `capsSubset` only.
+def parent18 : AxiomVM.Kernel.Process :=
+  { pid := 1, code := [], env := [], stack := [],
+    caps := [.spawn, .emitLog, .delegate .emitLog], maxStack := 16 }
+
+def child18 : AxiomVM.Kernel.Process :=
+  { pid := 2, code := [], env := [], stack := [],
+    caps := [.emitLog, .delegate .emitLog], maxStack := 16 }
+
+def dst18 : AxiomVM.Kernel.Process :=
+  { pid := 3, code := [], env := [], stack := [], caps := [], maxStack := 16 }
+
+def st18 : AxiomVM.Kernel.KernelState :=
+  { ready := [parent18, dst18], finished := [], trapped := [],
+    boxes := [], maxCaps := 256 }
+
+example : (AxiomVM.Kernel.spawn parent18 child18 st18).isSome = true := by
+  decide
+
+example : (AxiomVM.Kernel.spawn parent18 child18 st18).map
+    (fun s => s.ready.map AxiomVM.Kernel.Process.pid) =
+    some [1, 3, 2] := by decide
+
+-- The parent cannot grant the delegation bit itself: it holds no
+-- `delegate (delegate .emitLog)`.
+example : (AxiomVM.Kernel.grantDelegated st18 1 2
+    (.delegate .emitLog)).isSome = false := by decide
+
+-- But the spawned child can grant `.emitLog` onward to pid 3.
+example : (AxiomVM.Kernel.grantDelegated
+    { st18 with ready := [parent18, dst18, child18] } 2 3
+    .emitLog).isSome = true := by decide
+
+-- R18-1: source step budget 3 accepts, select-VM fuel 3 does not.
+-- `evalSteps` counts 3 nodes (ite, condition, taken branch); the
+-- compiled select code is 8 instructions because it also compiles
+-- the untaken branch.  No theorem claims budget = VM fuel, but any
+-- consumer that grants VM fuel equal to the source budget runs this
+-- program out of fuel.  `lcost`/`bcost` (taken-path fuel) do not
+-- describe this VM; they describe the jump compilers.
+def e18 : AxiomLang.Expr [] .int :=
+  .ite (.litBool true) (.litInt 0)
+    (.add (.litInt 1) (.add (.litInt 2) (.litInt 3)))
+
+example : (runClosedSteps 100 3 .int
+    (.ite (.litBool true) (.litInt 0)
+      (.add (.litInt 1) (.add (.litInt 2) (.litInt 3))))) =
+    some (.int 0) := by
+  simp [runClosedSteps, checkClosedWeighted, Raw.weight, checkClosed,
+    infer, expect, castExpr, evalSteps]
+
+example : AxiomVM.compile e18 =
+    some [.pushBool true, .pushInt 0, .pushInt 1, .pushInt 2, .pushInt 3,
+      .add, .add, .select] := by decide
+
+example : AxiomVM.exec 100 [] 3
+    [.pushBool true, .pushInt 0, .pushInt 1, .pushInt 2, .pushInt 3,
+      .add, .add, .select] [] = .outOfFuel := by decide
+
+example : AxiomVM.exec 100 [] 8
+    [.pushBool true, .pushInt 0, .pushInt 1, .pushInt 2, .pushInt 3,
+      .add, .add, .select] [] = .cont [.int 0] 0 := by decide
+
+-- R18-2: select-VM stack overflow from the untaken branch; the
+-- jump VM runs the same program at maxStack 2.  The independence
+-- theorems `ite_untaken_else` / `ite_untaken_then` are proved for
+-- the branch VM only, and the kernel runs the select VM, so the
+-- independence does not transfer to the executed path: at
+-- maxStack 2 the select VM traps with `stackOverflow` before
+-- `select` ever runs, while `bexec` succeeds with 6 fuel left.
+def e18s : AxiomLang.Expr [] .nat :=
+  .ite (.litBool true) (.litNat 0) (.litNat 1)
+
+example : AxiomVM.compile e18s =
+    some [.pushBool true, .pushNat 0, .pushNat 1, .select] := by decide
+
+example : AxiomVM.exec 2 [] 10
+    [.pushBool true, .pushNat 0, .pushNat 1, .select] [] =
+    .trap .stackOverflow := by decide
+
+example : AxiomVM.bcompile e18s =
+    some [.op (.pushBool true), .jmpIfFalse 2, .op (.pushNat 0),
+      .jmp 1, .op (.pushNat 1)] := by decide
+
+example : AxiomVM.bexec 2 [] 10
+    [.op (.pushBool true), .jmpIfFalse 2, .op (.pushNat 0),
+      .jmp 1, .op (.pushNat 1)] [] = .cont [.nat 0] 6 := by decide
