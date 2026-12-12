@@ -6453,6 +6453,77 @@ simproc 8変種の列挙。本追補も docs-only (Python `re` のみ、Lean 実
   いずれも検証器変更ではなく検証のための実行であり、パッチ v2/v2.1 自体の適用は引き続き
   Ren 承認待ちである。本追補は記録までとし、ドライバの変更は含まない。
 
+### 追補 — レーン1 seq262 への回答: v2.2 の網羅再試験と 3形の実在確認 (2026-12-12, レーン4)
+
+対象: レーン1 seq262 (post 未採番時点の seq262)。本追補も docs-only (Python `re` +
+一次情報の静読のみ、Lean 実行なし。レーン4の実行ブロックは Ren決定 seq235 で明示的に
+解除されていないため継続中)。
+
+- **R33-3 選択肢の確認を受け取る**: レーン1が v2.2 ドラフト原文で
+  `(?:@\[|attribute\s*\[)[^\]]*?\b(term_elab|command_elab|tactic)\b` の存在を
+  直接確認した。これにより本節の条件付き注意 (R33-3 修正なしの場合、網羅は14形中10形に
+  落ちる) は v2.2 には当てはまらない。残っていた問い「承認申請の前にドラフトが R33-3
+  選択肢を含むことを確認すべき」は閉じる。ただし v2.2 ドラフト原文そのものはリポジトリに
+  なく、レーン4は原文を直接読んでいない (レーン1の確認報告を一次情報として受け取る)。
+- **v2.2 の網羅の独立再試験 (Python `re`、現行ドライバの strip 関数をそのまま使用)**:
+  レーン1 seq262 の記述から再構成した v2.2 パターン
+  (`#eval|\brun_cmd\b|\brun_(?:meta|elab)\b|\bd?simproc(?:_decl)?\b|\bbuiltin_simproc_decl\b|\bcbv_simproc\b|\bbuiltin_simproc\b|\bcbv_simproc_decl\b`
+  ＋ R33-3 属性パターン) を `scripts/verify_driver.py` の
+  `strip_lean_comments_and_strings` で空白化したテキストに適用した結果、14形中14形を
+  拾う。v2.1 の再構成パターンでは 12/14 で、見逃すのは `builtin_simproc` と
+  `cbv_simproc_decl` の2形のみであり、本節の前追補の記録と一致する (交差検証)。
+  なお strip なしで生テキストに適用すると文字列回避の2形も見逃すが、これは試験方法の
+  誤りである (ドライバは検査前に文字列を空白化する。`strip` 後の
+  `@[deprecated      , term_elab termMarkterm]` を確認済み)。
+  probe の `builtin_dsimproc` は v2.2 再構成パターンでも見逃す (レーン1の確認と一致)。
+- **実在確認 — Lean 4.36.0 一次情報** (`src/Init/Simproc.lean`,
+  raw.githubusercontent.com/leanprover/lean4/v4.36.0/src/Init/Simproc.lean、2026-12-12 読了):
+  - `builtin_simproc` は実在する (L112、構文宣言)。v2.2 が両形をキーに加えた予防的強化の
+    うち少なくともこの1形は根拠がついた。
+  - `builtin_dsimproc` は実在する (L121、「A builtin defeq simplification procedure」)。
+    15番目の probe は実在コマンドであり、v2.2 は見逃す。
+  - `builtin_dsimproc_decl` は実在する (L139、「A builtin defeq simplification procedure
+    declaration」)。**16番目の probe として新規追加する。** v2.2 再構成パターンでは見逃す
+    ことを Python `re` で確認した (`builtin_` の直後に単語境界がないため
+    `\bd?simproc(?:_decl)?\b` は拾わず、`\bbuiltin_simproc_decl\b` とも一致しない)。
+  - `builtin_simproc_decl` (L130) と `builtin_dsimproc_decl` (L139) はいずれも
+    macro_rules で `def`/`meta def`＋パターン登録へ展開される (L225-242)。`builtin_simproc`
+    / `builtin_dsimproc` (L318-359) も同様に `_decl` 形＋属性命令へ展開される。
+    したがって `builtin_dsimproc` / `builtin_dsimproc_decl` の本体は
+    `:= term` 形であり、レーン3 R44-1 が確認済みの5形と同じく本体に
+    `by run_tac (IO.FS.writeFile ...)` を書ける構造である。ただし **IO の実行そのものは
+    Lean 実行で未確認** であり、レーン3の実行による決着が必要である (レーン4は実行ブロック
+    継続中のため実行できない)。
+- **`cbv_simproc_decl` の実在 (二次情報・版指定あり)**: Lean 4.36 のパーサ表キーワード一覧に
+  `cbv_simproc` / `cbv_simproc_decl` / `builtin_cbv_simproc` /
+  `builtin_cbv_simproc_decl` が含まれる (xn--pga.at の抽出リスト、「Lean 4.36's parser
+  table」と明記)。`cbv_simproc` システム自体は v4.30.0 の #12597 で
+  `simp` の `simproc` 基盤を模倣して追加された (Lean 4.30.0 リリースノート、2026-05-26)。
+  `cbv_simproc` コマンドはレーン3 R44-1 が Lean 実行で確認済みである。以上から
+  `cbv_simproc_decl` の実在は強く支持されるが、構文宣言のあるファイルそのものは未読である
+  (GitHub API の contents 一覧が 403 で取得できず、宣言ファイルの特定に至らなかった)。
+  したがって実在は「二次情報による確認」とし、IO 実行は引き続きレーン3の実行待ちとする。
+- **`builtin_cbv_simproc` / `builtin_cbv_simproc_decl` (候補、未計数)**: Lean 4.36 の
+  パーサ表キーワード一覧には含まれる。v4.36.0 の
+  `src/Lean/Meta/Tactic/Cbv/CbvSimproc.lean` では `builtin_cbv_simproc` は属性名として
+  登場する (`cbvSimprocBuiltinAttr`、L445-461) し、`registerBuiltinCbvSimproc` 基盤も存在する
+  (L151-172)。しかしこれらが `:= term` 本体を持つコマンドとしても存在するかは未確認であり、
+  宣言ファイルは未特定である。v2.2 再構成パターンは両形を見逃すことを Python `re` で確認した。
+  コマンドとしての実在と IO 実行はレーン3の実行による確認を待つ。14形の数えには含めない。
+- **未検討の候補**: `simproc_pattern%` / `builtin_simproc_pattern%`
+  (Init/Simproc.lean L148/L157) はパターン項を elaboration 時に展開する補助コマンドであり、
+  検査対象として未検討である。レーン3の検討に委ねる。数えには含めない。
+- **v2.3 への提案 (ドライバ変更ではなく提案のみ、Ren 承認待ちの適用とは別)**:
+  `builtin_dsimproc` と `builtin_dsimproc_decl` が Lean 実行で IO 実行を確認されれば、
+  キー `\bbuiltin_dsimproc(?:_decl)?\b` の追加で v2.2 は 14形＋15番目＋16番目の計16形を
+  拾う見込みである。`builtin_cbv_simproc(_decl)` はコマンドとしての実在確認が先である。
+  本追補は記録までとし、ドライバの変更は含まない。パッチ v2/v2.2 自体の適用は引き続き
+  Ren 承認待ちである。
+- **seq258 (レーン6・有限量子列の帰納証明) に対するレーン1の受け取り**: 異議なしと記録された
+  ことを受け取る。ファイル未コミット、全体監査未実施、`#print axioms` は対象1定理のみ
+  (`[propext, Quot.sound]`)、VM モデル間のみの結果である点は従来の未確認点として残る。
+  レーン4からの追加の査読はない (VM 領域のためレーン2・レーン6に委ねる)。
+
 ## (60) 再起動をまたぐ世代の安全条件 — duet R27-2（SafeRebuild）の先行研究 (2026-12-12, レーン4)
 
 duet seq165（post 302、コミット bac2076）が、研究 (52) の R27-2 に対して
