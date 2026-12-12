@@ -67,9 +67,106 @@ def olean_file(module: str):
 # (measured: `  import AxiomLang.Core` elaborates, exit 0), so the
 # old `^import` missed such imports and the changed dependency would
 # not invalidate a cached test/audit result (stale hit).  R17-8(f).
-# Over-matching inside block comments only widens the closure, which
-# is conservative (extra cache misses, never stale hits).
+# A block comment on the same line is honoured by Lean too
+# (measured: `/- c -/ import Init` elaborates, exit 0), so the scan
+# first blanks comments/strings (nested /- -/, --, "...", raw
+# strings, Char literals, «...») and only then applies the regex.
+# Blanked text can only *add* matches for imports Lean rejects
+# (e.g. after a doc comment, which Lean refuses with a parse
+# error); that widens the closure, which is conservative (extra
+# cache misses, never stale hits).  The one direction that must
+# never happen is blanking real code: a '"' Char literal must not
+# open a phantom string, hence Char literals are blanked first
+# (same bug class as ANTITHESIS section K in verify.sh).
 IMPORT_RE = re.compile(r"^\s*import\s+([A-Za-z0-9_.«»-]+)", re.M)
+
+CHAR_LITERAL_RE = re.compile(
+    r"'(?:\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)"
+    r"|[^'\\\n])'")
+RAW_STRING_RE = re.compile(r"r(#+)\"")
+
+
+def strip_lean_comments_and_strings(text):
+    """Blank out Lean comments and literals, preserving newlines.
+
+    Mirrors the scanner in scripts/verify.sh (which also handles
+    string interpolation, not needed here: `import` is a command and
+    cannot occur inside a term, so whole strings are blanked).
+    Used only so IMPORT_RE sees imports Lean honours after a
+    comment on the same line; it never decides what is checked.
+    """
+    out = list(text)
+    n = len(text)
+
+    def blank(i, j):
+        for k in range(i, min(j, n)):
+            if out[k] != "\n":
+                out[k] = " "
+
+    def ident_continue(ch):
+        return ch == "_" or ch == "'" or ch.isalnum()
+
+    i = 0
+    while i < n:
+        if text.startswith("/-", i):
+            start, depth = i, 1
+            i += 2
+            while i < n and depth:
+                if text.startswith("/-", i):
+                    depth += 1
+                    i += 2
+                elif text.startswith("-/", i):
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
+            blank(start, i)
+        elif text.startswith("--", i):
+            start = i
+            while i < n and text[i] != "\n":
+                i += 1
+            blank(start, i)
+        elif text[i] == "\u00ab":
+            start = i
+            i += 1
+            while i < n and text[i] != "\u00bb" and text[i] != "\n":
+                i += 1
+            if i < n and text[i] == "\u00bb":
+                i += 1
+            blank(start, i)
+        elif text[i] == "r" and (i == 0 or not ident_continue(text[i - 1])) \
+                and (text.startswith('r"', i)
+                     or RAW_STRING_RE.match(text, i)):
+            m = RAW_STRING_RE.match(text, i)
+            hashes = m.group(1) if m else ""
+            start = i
+            i += 2 + len(hashes)
+            end = text.find('"' + hashes, i)
+            i = n if end < 0 else end + 1 + len(hashes)
+            blank(start, i)
+        elif text[i] == '"':
+            start = i
+            i += 1
+            while i < n:
+                c = text[i]
+                if c == "\\" and i + 1 < n:
+                    i += 2
+                elif c == '"':
+                    i += 1
+                    break
+                else:
+                    i += 1
+            blank(start, i)
+        elif text[i] == "'" and (i == 0 or not ident_continue(text[i - 1])):
+            m = CHAR_LITERAL_RE.match(text, i)
+            if m:
+                blank(i, m.end())
+                i = m.end()
+            else:
+                i += 1
+        else:
+            i += 1
+    return "".join(out)
 
 
 def import_closure(seed_files):
@@ -83,7 +180,9 @@ def import_closure(seed_files):
         if path in seen_files or not path.exists():
             continue
         seen_files.add(path)
-        for mod in IMPORT_RE.findall(path.read_text(encoding="utf-8")):
+        for mod in IMPORT_RE.findall(
+                strip_lean_comments_and_strings(
+                    path.read_text(encoding="utf-8"))):
             mod = mod.strip("«»")
             if mod.split(".")[0] in MODULE_DIRS:
                 if mod not in modules:

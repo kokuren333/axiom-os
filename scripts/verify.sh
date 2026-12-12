@@ -282,6 +282,11 @@ def axiomOsAuditDecl (env : Lean.Environment) (name : Lean.Name)
 LEANEOF
 )"
 
+# --- 1a. Verify-driver unit tests (import-closure scanning, R17-8(f)) ---
+# The driver decides cache keys from the import closure; a missed
+# import is a stale-hit risk, so its scanner is self-tested here.
+python3 scripts/test_verify_driver.py || fail "verify_driver unit tests"
+
 # --- 1b. Generated-file freshness (aggregators, STATUS.json) ---
 python3 scripts/gen_aggregators.py --check || fail "aggregator freshness check"
 python3 scripts/gen_status.py --check || fail "STATUS.json freshness check"
