@@ -1522,4 +1522,207 @@ example : (loopScan (fun n => ⟨n + 1, by omega⟩)
 #print axioms loopScan_quanta_positive
 #print axioms projectHistoryK_suspOnly_of_allSuspended
 
+/-! ## R63-1 closure: unique ids + observed query (lane 1, round 77)
+
+    Lane 3 round 63 (`tests/adversarial/EntryLogShadowAttack.lean`,
+    commit `8d3287f`) pinned two holes in the R60-4 comparison
+    model above: (A) `lookupVerdict` returns the FIRST entry for
+    an id, so a duplicate-id log shadows later judgments; id
+    uniqueness is assumed nowhere (no invariant, no theorem, no
+    producer). (B) the `observed` field is dead: no query consults
+    it, so a send whose kernel event was lost is indistinguishable
+    from one that was observed.
+
+    This section closes both holes in the model, without changing
+    any kernel definition or trust boundary:
+
+    (A) `UniqueIds` is the stated invariant (the id column is
+        `Nodup`); `appendEntry` is a producer that refuses a
+        duplicate id (`none`) and preserves the invariant
+        (`appendEntry_unique`); on a unique log the verdict query
+        cannot shadow (`lookupVerdict_of_unique`): any entry in
+        the log is what the query returns, so a recorded rejection
+        is visible (`lookupVerdict_rejection_visible`). Lane 3's
+        duplicate-id logs fail the invariant (executed example
+        below) -- the producer would have refused the second
+        entry.
+    (B) `lookupObserved` / `lookupFull` consult `observed`; the
+        two logs that differ only in `observed` are distinguished
+        (`lookupFull_distinguishes_observed`), and `lookupFull`
+        coheres with the verdict query (`lookupFull_verdict`) and
+        with the observation query (`lookupFull_observed`).
+
+    What is NOT closed here: a producer for real kernel events
+    (R62-3, still open: no map from kernel `List Event` to
+    `List EntryRecord` exists); post-restart authenticity and
+    tamper-resistance (astra seq409, separate issues). The
+    generator above is a model of the enforcement, not the
+    kernel-side wiring.
+
+    All results executed with Lean 4.36.0 (`lake env lean`).
+-/
+
+/-- (A) The id-uniqueness invariant: no id appears twice. -/
+def UniqueIds (log : List EntryRecord) : Prop :=
+  (log.map EntryRecord.id).Nodup
+
+/-- (A) A producer that enforces the invariant: appending an entry
+    whose id is already present is refused (`none`). New entries go
+    first (newest-first log order); the invariant is about the id
+    column, not the order. -/
+def appendEntry (log : List EntryRecord) (e : EntryRecord) :
+    Option (List EntryRecord) :=
+  if e.id ∈ log.map EntryRecord.id then none else some (e :: log)
+
+/-- The producer refuses a duplicate id. -/
+example : appendEntry [{ id := 1, verdict := some .accepted, observed := true }]
+    { id := 1, verdict := some .rejected, observed := false } = none := rfl
+
+/-- The producer accepts a fresh id. -/
+example : appendEntry [{ id := 1, verdict := some .accepted, observed := true }]
+    { id := 2, verdict := some .rejected, observed := false } =
+    some [{ id := 2, verdict := some .rejected, observed := false },
+          { id := 1, verdict := some .accepted, observed := true }] := rfl
+
+/-- The producer preserves the invariant. -/
+theorem appendEntry_unique {log : List EntryRecord} (hu : UniqueIds log)
+    {e : EntryRecord} {log' : List EntryRecord}
+    (h : appendEntry log e = some log') : UniqueIds log' := by
+  unfold appendEntry at h
+  split at h
+  · simp at h
+  · injection h with h
+    subst h
+    show ((e :: log).map EntryRecord.id).Nodup
+    rw [List.map_cons]
+    exact List.nodup_cons.mpr ⟨by assumption, hu⟩
+
+/-- (A) On a unique-id log, the verdict query returns the verdict
+    of ANY entry in the log with that id: no later judgment can be
+    shadowed by an earlier one, because there is no earlier one. -/
+theorem lookupVerdict_of_unique {log : List EntryRecord}
+    (hu : UniqueIds log) :
+    ∀ {id : Nat} {e : EntryRecord}, e ∈ log → e.id = id →
+      lookupVerdict log id = some e.verdict := by
+  induction log with
+  | nil => intro id e hm _; simp at hm
+  | cons x xs ih =>
+    intro id e hm heid
+    have hu' : UniqueIds xs := by
+      have h := hu
+      simp only [UniqueIds, List.map_cons, List.nodup_cons] at h
+      exact h.2
+    have hx_notin : x.id ∉ xs.map EntryRecord.id := by
+      have h := hu
+      simp only [UniqueIds, List.map_cons, List.nodup_cons] at h
+      exact h.1
+    by_cases hxx : x.id = id
+    · have hex : e = x := by
+        rcases List.mem_cons.mp hm with rfl | hmem
+        · rfl
+        · exfalso
+          have hmem' : e.id ∈ xs.map EntryRecord.id := by
+            rw [List.mem_map]
+            exact ⟨e, hmem, rfl⟩
+          rw [heid, ← hxx] at hmem'
+          exact hx_notin hmem'
+      subst hex
+      show (if e.id = id then some e.verdict else lookupVerdict xs id)
+          = some e.verdict
+      rw [ite_eq_left heid]
+    · have hstep : lookupVerdict (x :: xs) id = lookupVerdict xs id := by
+        show (if x.id = id then some x.verdict else lookupVerdict xs id)
+            = lookupVerdict xs id
+        rw [ite_eq_right hxx]
+      rw [hstep]
+      apply ih hu'
+      · rcases List.mem_cons.mp hm with rfl | hmem
+        · exact absurd heid hxx
+        · exact hmem
+      · exact heid
+
+/-- (A) Corollary: on a unique log, a recorded rejection is visible
+    to the verdict query -- lane 3's shadowed rejection cannot occur. -/
+theorem lookupVerdict_rejection_visible {log : List EntryRecord}
+    (hu : UniqueIds log) {e : EntryRecord}
+    (hm : e ∈ log) (hr : e.verdict = some SendVerdict.rejected) :
+    lookupVerdict log e.id = some (some SendVerdict.rejected) := by
+  rw [lookupVerdict_of_unique hu hm rfl, hr]
+
+/-- Lane 3's duplicate-id logs fail the invariant: the producer
+    would have refused the second entry. -/
+example : ¬ UniqueIds
+    [{ id := 1, verdict := some .accepted, observed := true },
+     { id := 1, verdict := some .rejected, observed := false }] := by
+  show ¬ List.Nodup ([1, 1] : List Nat)
+  decide
+example : ¬ UniqueIds
+    [{ id := 1, verdict := some .rejected, observed := false },
+     { id := 1, verdict := some .accepted, observed := true }] := by
+  show ¬ List.Nodup ([1, 1] : List Nat)
+  decide
+
+/-- (B) A query that consults `observed`: the observation flag of
+    the entry for an id (`none` = no entry). -/
+def lookupObserved : List EntryRecord → Nat → Option Bool
+  | [], _ => none
+  | e :: es, id => if e.id = id then some e.observed else lookupObserved es id
+
+/-- (B) The full query: verdict AND observation flag together. -/
+def lookupFull : List EntryRecord → Nat → Option (Option SendVerdict × Bool)
+  | [], _ => none
+  | e :: es, id => if e.id = id then some (e.verdict, e.observed) else lookupFull es id
+
+/-- (B) A normal send whose kernel event was lost: same verdict as
+    `logNormal`, `observed := false`. Lane 3's (B1) log, restated
+    in this file (the name differs to avoid clashing with the
+    lane-3 test file's top-level definition). -/
+def logNormalLost : List EntryRecord :=
+  [{ id := 1, verdict := some .accepted, observed := false }]
+
+example : lookupFull logNormal 1 = some (some SendVerdict.accepted, true) := rfl
+example : lookupFull logNormalLost 1 = some (some SendVerdict.accepted, false) := rfl
+example : lookupObserved logNormal 1 = some true := rfl
+example : lookupObserved logNormalLost 1 = some false := rfl
+
+/-- (B) The two logs that differ only in `observed` are distinguished
+    by the full query -- lane 3's (B2) hole is closed. -/
+theorem lookupFull_distinguishes_observed :
+    lookupFull logNormal 1 ≠ lookupFull logNormalLost 1 := by decide
+
+/-- The full query coheres with the verdict query: projecting the
+    verdict out of `lookupFull` is `lookupVerdict`. -/
+theorem lookupFull_verdict (log : List EntryRecord) (id : Nat) :
+    (lookupFull log id).map Prod.fst = lookupVerdict log id := by
+  induction log with
+  | nil => rfl
+  | cons e es ih =>
+    show (if e.id = id then some (e.verdict, e.observed) else lookupFull es id).map Prod.fst
+        = (if e.id = id then some e.verdict else lookupVerdict es id)
+    by_cases h : e.id = id
+    · rw [ite_eq_left h, ite_eq_left h]
+      rfl
+    · rw [ite_eq_right h, ite_eq_right h]; exact ih
+
+/-- The full query coheres with the observation query: projecting
+    the flag out of `lookupFull` is `lookupObserved`. -/
+theorem lookupFull_observed (log : List EntryRecord) (id : Nat) :
+    (lookupFull log id).map Prod.snd = lookupObserved log id := by
+  induction log with
+  | nil => rfl
+  | cons e es ih =>
+    show (if e.id = id then some (e.verdict, e.observed) else lookupFull es id).map Prod.snd
+        = (if e.id = id then some e.observed else lookupObserved es id)
+    by_cases h : e.id = id
+    · rw [ite_eq_left h, ite_eq_left h]
+      rfl
+    · rw [ite_eq_right h, ite_eq_right h]; exact ih
+
+#print axioms appendEntry_unique
+#print axioms lookupVerdict_of_unique
+#print axioms lookupVerdict_rejection_visible
+#print axioms lookupFull_distinguishes_observed
+#print axioms lookupFull_verdict
+#print axioms lookupFull_observed
+
 end AxiomProofs.PolicyInspection

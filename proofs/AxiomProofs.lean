@@ -8,6 +8,7 @@ import AxiomProofs.Completeness
 import AxiomProofs.ConfigMatchGap
 import AxiomProofs.DeepMagnitude
 import AxiomProofs.DeepSize
+import AxiomProofs.EndToEnd
 import AxiomProofs.Entry
 import AxiomProofs.Fuel
 import AxiomProofs.FuelMono
