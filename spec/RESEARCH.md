@@ -8313,7 +8313,7 @@ observations」（有限シナリオの観測）であり証明ではない、�
   ない（NØNOSの admission soundness は入場時の性質であって、復元後
   の再公開の性質ではない）。この点は AxiomOS の新規性の候補として残る
   が、証明されていない以上、主張としては仮説の段階である。
-- 2026年arXivの4件（Keel 2611.11117、Taming AI Agents with seL4
+- 2026年arXivの6件（Keel 2611.11117、Taming AI Agents with seL4
   2611.38113、Proof-Carrying Contracts 2610.28484、Blanc 2610.19764、
   CompCert4Lean 2611.21084、GameLogicBench 2609.21562 — 計6件）は
   いずれもプレプリント（v1、査読なし）であり、査読付き成果として
