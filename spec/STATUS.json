@@ -286,6 +286,14 @@
         "propext",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "lane 5 jump VM (AxiomVM.Branch, next to the unchanged select VM): forward-only relative jumps jmp/jmpIfFalse, ite compiled to execute one branch only. For the compiled first-order fragment: code jumps stay inside it; every continuing execution under any fuel/stack bound pushes the encoding of Expr.eval and consumed exactly bcost (taken-path instruction count; less fuel never continues); with stack room bdepth and fuel bcost+f it continues with exactly f left, also in front of arbitrary following code; untaken-branch independence for every fuel, stack bound and initial stack (outcome incl. traps/out-of-fuel/leftover fuel unchanged when the untaken branch is replaced); remaining fuel <= initial; continuing execution never exceeds maxStack. bcost is VM instruction count, a different unit from AxiomLang evalFuel/evalSteps; no conversion claimed. Kernel/compile still use select",
+      "theorem": "AxiomVM.bcompile_spec / bcompile_correct / brun_correct / bcompile_fuel_minimal / bcompile_contained / ite_untaken_else / ite_untaken_then / bexec_append / bexec_fuel_le / bexec_stack_bound",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [
@@ -293,7 +301,7 @@
     "Proof Gate permission/capability verification (not built); evalSteps/runClosedSteps bounds total source-node steps and evalBounded/runClosedStepsBounded additionally caps every intermediate base magnitude at production (multiplication pre-checked by division so refused products are never materialised; addition/subtraction can still materialise up to 2*cap before refusal; closures carry no magnitude); VM heap/memory/wall-clock unbounded, and neither budget is yet connected to the VM instruction fuel",
     "QEMU RISC-V bare metal (not built)",
     "noninterference (not modelled)",
-    "VM compile of lam/app/repeat (closures/loops not built); jump instructions (ite uses both-branch select, pure fragment only)",
+    "VM compile of lam/app/repeat (closures/loops not built); jump-based ite exists only in AxiomVM.Branch (bexec/bcompile, proved); AxiomVM.compile and the kernel still use both-branch select (pure fragment only) -- switching them over is a trust-boundary change awaiting a proposal and human approval; BInstr has no binary encoding yet",
     "VM compact binary encoding (LEB128 etc.), byte packing and file format (v0 unary bitstream only); heap memory bound (stack bound only)",
     "VM stack budget (stackDepth) minimality (sufficiency only); value-dependent budget for repeat dynamic count (loops not built)",
     "capability model integration into Proof Gate / language effects (model only, human approval pending); IPC blocking/wait queues, channel creation/destruction (non-blocking FIFO only); queue-length, channel-entry and wire-frame byte bounds proved (total queued frames <= 9*maxChannels*capacity bytes in well-formed wire-formed states via sendWire), but raw sendMsg still admits unpackable values and heap/whole-kernel memory bound not closed; frame byte-layout encode/decode proved (tag + 8 little-endian bytes, canonical) but no socket/file/device performs it; kernel-level capability grant (copy semantics) and revocation proved, but invocation authority and copy-vs-move choice undecided (trust boundary, human approval pending)",
