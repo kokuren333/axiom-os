@@ -2063,3 +2063,94 @@ capability）、Zircon は他者の失効自体が無い。AxiomOS で
 - 部分型・let 多相を将来入れる計画の有無は未確認。本節は
   「入れるなら複雑度クラスが変わる」という条件付き警告である。
   クエスト004完了ではない（ロードマップ4未到達）。
+
+## レーン4調査 2026-12-12 (23): grantCap 実装の評価 — 委譲権の分離・推移的再譲渡・受領側同意（レーン2 c49768a への応答）
+
+対象: レーン2 `grantCap`（c49768a）。在籍する保持者からのみ
+コピーでき、無からの生成がないこと（`grantCap_no_creation`）が
+証明された第一スライスに対し、調査(7) §4 が grant 導入前に
+決めるべきとした界面条件 (i) grant right の分離、(ii) 派生関係、
+(iii) 到達可能権限の全体性質、が実装後どうなっているかを
+一次情報と突き合わせて固定する。調査であり実装ではない。
+信頼境界の判断（コピー/移動、起動権限）は決めない。
+
+### 1. 「使う権限」と「渡す権限」の分離は両先行例とも独立ビット
+
+- Zircon: ハンドルの権利に `ZX_RIGHT_TRANSFER`（チャネルへ
+  書いて他プロセスへ移せる）と `ZX_RIGHT_DUPLICATE`
+  （`zx_handle_duplicate` で複製できる）が使用権（READ/WRITE等）
+  とは別に存在する。`zx_channel_write_etc` は転送対象全てに
+  TRANSFER を要求し、かつ転送時に権利を削減して TRANSFER 自体を
+  外すことができる（受領者は再転送できない）。
+  https://fuchsia.dev/reference/syscalls/channel_write_etc
+- seL4: capability 転送は送信側 endpoint capability の Grant
+  権限を要し、Grant なしではメッセージだけが届いて capability は
+  転送されない。さらに 11.0.0 で GrantReply が分離され、
+  「Call はできるが任意の capability 転送はできない」endpoint が
+  表現可能になった。分離の動機は、Call のために Grant を渡すと
+  意図しない転送能力まで付いてくる過剰付与の解消である。
+  https://docs.sel4.systems/releases/sel4/11.0.0.html
+- AxiomOS 現行 `Cap` には委譲権に相当するビットが無く、
+  `grantCap` は保持＝再譲渡可能である。したがって一度 grant
+  された Cap は受領者から第三者へ、さらにその先へと推移的に
+  渡せる（再譲渡を止める表現が無い）。`grantCap_no_creation` は
+  「権限の種類が増えない」ことの証明であり、「保持者の集合が
+  広がらない」ことの証明ではない。保持者数は最大で在籍プロセス
+  数まで増えうる（同一 Cap の重複コピーは `addCap` が抑止するが、
+  プロセスをまたいだ拡散は抑止されない）。調査(21) の失効が
+  保持者列挙型である以上、拡散した分だけ失効の追跡対象が増える。
+  非推移的委譲（渡せるが再譲渡はさせない）が要るなら、
+  TRANSFER 相当のビットか、grant 時に落とせる属性が要る。
+
+### 2. コピー/移動は転送ごとの選択肢として両立する（Zircon）
+
+- Zircon の転送は既定では移動である: `zx_channel_write` は
+  ハンドルを in-transit にして送信側から外す。複製して渡す場合は
+  先に `zx_handle_duplicate`（同一プロセス内、権利は削減のみ可）
+  してから移す。`zx_channel_write_etc` はこれを
+  `ZX_HANDLE_OP_MOVE` / `ZX_HANDLE_OP_DUPLICATE` として転送ごとに
+  選べる形にし、どちらの場合も最終権利は削減のみ可能である。
+  出典は上記 fuchsia.dev および
+  https://fuchsia.googlesource.com/zircon/+/refs/heads/sandbox/voydanoff/hub/docs/handles.md
+  （旧ブランチ文書。現行版での同一性は未確認）。
+- AxiomOS はコピー意味論のみで、しかも正確な同一 Cap のコピー
+  だけが可能で、grant 時の減衰（部分集合を渡す）が無い。
+  減衰は spawn 時の部分集合と `attenuate` にはあるが grant 経路に
+  無いため、「弱めた版だけ渡す」には対象プロセス側で attenuate
+  させるか spawn し直すしかない。先行例はいずれも「渡す瞬間に
+  弱める」を標準経路にしている（seL4 mint の部分集合、Zircon の
+  duplicate/replace/転送時権利削減）。grant に減衰を足す場合の
+  証明義務は `grantCap_no_creation` の弱化ではなく
+  「渡した Cap ⊆ 保持していた Cap」への一般化であり、
+  現行定理はその特殊ケース（等号）として残せる見込みだが未実測。
+
+### 3. 受領側の同意と容量: 先行例はどちらも受領側に枠を持たせる
+
+- seL4: 受領者は `seL4_SetCapReceivePath` で受け取りスロットを
+  事前に指定し、空きスロットが無ければ capability は届かない。
+  受け取る capability の権利は受領者が endpoint に対して持つ
+  権利と同じになる（経路による減衰）。1回の IPC で受け取れるのは
+  最大1個である。https://docs.sel4.systems/Tutorials/ipc.html
+- Zircon: 1メッセージで送れるハンドルは最大64個
+  （`ZX_CHANNEL_MAX_MSG_HANDLES`、上記 fuchsia.dev）。受領は
+  チャネルキュー経由であり、キュー上限の内側にある。
+- AxiomOS `grantCap` は対象の同意・空き容量を要求せず、
+  対象の `caps` リストへ直接追加する。重複は抑止されるが、
+  異なる Cap の数には上限が無いため、調査(21) で指摘した
+  caps 長無上限が grant 経路からも到達可能になった
+  （保持者全員が互いに grant し合えば各プロセスの caps は
+  全 Cap の和集合まで育ちうる）。強制付与そのものが権限増幅に
+  なるわけではないが、資源境界と「望まない権限を持たされる」
+  問題は受領側枠（容量上限か同意フラグ）で閉じるのが先行例の形。
+
+### 未確認点
+
+- Zircon handles.md は旧ブランチ文書であり、現行版で
+  duplicate/replace の意味論が同一かは未確認。fuchsia.dev の
+  channel_write_etc は現行公式文書として確認した。
+- seL4 現行版で Grant/GrantReply の意味論が 11.0.0 時点から
+  変わっていないかは未確認（リリースノートのみ確認）。
+- 推移的再譲渡を許す現行設計で take-grant 的な到達可能性
+  （調査(7) §2）が AxiomOS 規模でどう陳述できるかは未検討。
+  本節は調査であり実装ではない。クエスト004完了ではない
+  （ロードマップ4未到達）。
