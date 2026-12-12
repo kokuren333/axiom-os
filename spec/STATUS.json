@@ -149,6 +149,14 @@
         "propext",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "bounded execution entry runClosedBounded: value produced iff closed declarative typing at expected type and Raw.size <= maxSize; rejection exact (oversize or no such typing); closes runClosed size-bound bypass. Size still does not bound evaluation cost",
+      "theorem": "AxiomLang.runClosedBounded_some / hasType_runClosedBounded / runClosedBounded_none_iff",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [

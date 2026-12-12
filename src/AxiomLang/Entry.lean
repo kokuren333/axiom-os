@@ -72,4 +72,13 @@ def checkClosedBounded (maxSize : Nat) (τ : Ty) (r : Raw) :
     Option (Expr [] τ) :=
   if r.size ≤ maxSize then checkClosed τ r else none
 
+/-- Bounded execution entry point: evaluate iff the size-bounded
+gate accepts.  `runClosed` alone bypasses the size bound, so this
+is the entry point a gate that fixed `maxSize` must actually call;
+exactness is proved in `proofs/AxiomProofs/Entry.lean`.  Still not
+an evaluation-cost budget (see `Raw.size`). -/
+def runClosedBounded (maxSize : Nat) (τ : Ty) (r : Raw) :
+    Option τ.denote :=
+  (checkClosedBounded maxSize τ r).map fun e => e.eval .nil
+
 end AxiomLang

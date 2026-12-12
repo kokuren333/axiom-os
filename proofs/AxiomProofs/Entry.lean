@@ -150,6 +150,55 @@ theorem checkClosedBounded_none_iff {maxSize : Nat} {τ : Ty}
         · exact checkClosed_none_iff.mpr hnot
         · rfl
 
+/-- Bounded execution, soundness: a produced value means the bounded
+gate accepted (typing at `τ`, size within bound, erasure fidelity)
+and the value is that program's evaluation. -/
+theorem runClosedBounded_some {maxSize : Nat} {τ : Ty} {r : Raw}
+    {v : τ.denote} (h : runClosedBounded maxSize τ r = some v) :
+    ∃ e : Expr [] τ, checkClosedBounded maxSize τ r = some e ∧
+      e.eval .nil = v ∧ e.erase = r ∧ HasType [] r τ ∧
+      r.size ≤ maxSize := by
+  unfold runClosedBounded at h
+  cases hc : checkClosedBounded maxSize τ r with
+  | none => simp [hc] at h
+  | some e =>
+      simp [hc] at h
+      obtain ⟨htype, hsize, herase⟩ := checkClosedBounded_some hc
+      exact ⟨e, rfl, h, herase, htype, hsize⟩
+
+/-- Bounded execution, completeness: every closed program of type
+`τ` within the size bound runs to some value. -/
+theorem hasType_runClosedBounded {maxSize : Nat} {τ : Ty} {r : Raw}
+    (htype : HasType [] r τ) (hsize : r.size ≤ maxSize) :
+    ∃ v : τ.denote, runClosedBounded maxSize τ r = some v := by
+  obtain ⟨e, he⟩ := hasType_checkClosedBounded htype hsize
+  exact ⟨e.eval .nil, by simp [runClosedBounded, he]⟩
+
+/-- Bounded execution rejection is exact: refusal iff oversize or no
+closed declarative typing at `τ`. -/
+theorem runClosedBounded_none_iff {maxSize : Nat} {τ : Ty} {r : Raw} :
+    runClosedBounded maxSize τ r = none ↔
+      maxSize < r.size ∨ ¬ HasType [] r τ := by
+  constructor
+  · intro hnone
+    by_cases hsize : r.size ≤ maxSize
+    · right
+      intro htype
+      obtain ⟨v, hv⟩ := hasType_runClosedBounded htype hsize
+      rw [hnone] at hv
+      cases hv
+    · left
+      omega
+  · intro h
+    cases h with
+    | inl hsize =>
+        simp [runClosedBounded, checkClosedBounded, Nat.not_le.mpr hsize]
+    | inr hnot =>
+        unfold runClosedBounded checkClosedBounded
+        split
+        · simp [checkClosed_none_iff.mpr hnot]
+        · rfl
+
 end AxiomLang
 
 #print axioms AxiomLang.checkClosed_hasType
@@ -163,3 +212,6 @@ end AxiomLang
 #print axioms AxiomLang.checkClosedBounded_some
 #print axioms AxiomLang.hasType_checkClosedBounded
 #print axioms AxiomLang.checkClosedBounded_none_iff
+#print axioms AxiomLang.runClosedBounded_some
+#print axioms AxiomLang.hasType_runClosedBounded
+#print axioms AxiomLang.runClosedBounded_none_iff
