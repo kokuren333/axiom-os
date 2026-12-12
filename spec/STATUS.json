@@ -141,18 +141,26 @@
         "propext",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "M3 first slice kernel model: deterministic round-robin scheduler over VM processes (execPartial quantum execution with exact resume suffix, agreement with exec, stack bound preserved), scheduling never changes pid/capabilities, process count preserved over ticks, spawn requires spawn capability and child caps subset of parent (no amplification), attenuation subset-only. Model only: not integrated into Proof Gate/language effects (trust-boundary proposal pending human approval); IPC, grant/revocation, fairness beyond round-robin order, per-process lifetime fuel budget not modelled/proved",
+      "theorem": "AxiomVM.Kernel.execPartial_used_le / execPartial_suspended_suffix / execPartial_done_exec / execPartial_stack_bound / tick_caps_preserved / runTicks_count_preserved / spawn_caps_subset / spawn_no_amplify / attenuate_subset",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [
     "text parser into Raw (not built)",
     "Proof Gate beyond type checking: permission/resource verification (not built)",
-    "capabilities and permission model (not modelled)",
-    "microkernel, IPC, scheduler (not built)",
     "QEMU RISC-V bare metal (not built)",
     "noninterference (not modelled)",
     "VM compile of lam/app/repeat (closures/loops not built); jump instructions (ite uses both-branch select, pure fragment only)",
     "VM compact binary encoding (LEB128 etc.), byte packing and file format (v0 unary bitstream only); heap memory bound (stack bound only)",
-    "VM stack budget (stackDepth) minimality (sufficiency only); value-dependent budget for repeat dynamic count (loops not built)"
+    "VM stack budget (stackDepth) minimality (sufficiency only); value-dependent budget for repeat dynamic count (loops not built)",
+    "capability model integration into Proof Gate / language effects (model only, human approval pending); IPC/mailboxes, capability grant/revocation (not built)",
+    "scheduler fairness beyond round-robin order, priority/deadlines, per-process lifetime fuel budget (not proved/built)"
   ],
   "assumptions": [
     "Lean 4 kernel soundness",
