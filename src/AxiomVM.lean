@@ -4,6 +4,7 @@ import AxiomVM.Branch
 import AxiomVM.Diagnose
 import AxiomVM.DiagnoseSlots
 import AxiomVM.Encoding
+import AxiomVM.FuelLoop
 import AxiomVM.Kernel
 import AxiomVM.Loop
 import AxiomVM.Resume

@@ -482,6 +482,15 @@
       ]
     },
     {
+      "claim": "loop location of a fuel stop and one code space for host stops (src/AxiomVM/FuelLoop.lean, lane 5; thread 11 seq 63 item 5, seq 93 item 3): lresumeM is lresume plus the most recent loop iteration started (body, iterations left), and its result part equals lresume (lresumeM_fst). Started with no mark, the reported body is one of the program's own loops (lresumeM_mark_mem), so its pre-order index is a static location (loopIndex_spec, runStop_fuel_loop). StopClass numbers compile refusals 101-106, traps 201-206, fuel stops 300 and input refusals 401, and no two classes share a number (StopClass.code_injective, fuel_code_ne_input_code). inputStop depends on the value alone and every kernel state refuses such a send (inputStop_sendWire). Not covered: the mark is the most recent iteration started, not the stack of enclosing loops; identical bodies share the first index; that lloops order matches source repeat order; wiring into the kernel tick",
+      "theorem": "AxiomVM.lresumeM / lresumeM_fst / lloops / lresumeM_mark_sub / lresumeM_mark_mem / loopIndex / loopIndex_spec / StopClass / StopClass.code_injective / fuel_code_ne_input_code / runStop / runStop_fuel_loop / inputStop / inputStop_eq_some_iff / inputStop_sendWire",
+      "axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice (StopClass.ofCode_code and StopClass.code_injective, through omega on the code ranges); fuel_code_ne_input_code uses no axioms"
+      ]
+    },
+    {
       "claim": "which variable an unbound_var report refers to (src/AxiomVM/DiagnoseSlots.lean, lane 5; ANTITHESIS U-1; report format, lcompileE and Diagnose.lean unchanged): varSlotsAt e rho path follows path the way lcompileE descends, updating the slot map as lcompileE does, and at a variable returns its de Bruijn index and the slot map there. When lcompileE e rho refuses with unbound_var at path, varSlotsAt e rho path = some (i, rho') with rho'.length <= i, so the lookup there is none (lcompileE_unbound_slot / lcompileE_unbound_lookup); the report plus the input expression and initial slot map determine the variable. Not claimed: that adding that slot makes the whole program compile (only the first refusal is reported)",
       "theorem": "AxiomVM.varSlotsAt / UnboundSlot / lcompileE_unbound_slot / lcompileE_unbound_lookup",
       "axioms": [
