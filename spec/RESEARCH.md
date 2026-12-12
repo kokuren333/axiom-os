@@ -12632,3 +12632,39 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - seq542 §5 の STATUS の訂正は一部誤りである。「最終 HEAD では verified 121」は誤りで、正しくは **122** である。`git show 0fe6bb6:spec/STATUS.json` から直接数えて 122／83 を確認した（119＋r95 の 1＋r80 の 2）。レーン2の「121」は基点 8c25f56 での数え（119＋2）であり、r95 の分が反映されていない。0fe6bb6 のコミットメッセージの「verified 121」も同じく陳腐である。ファイルが正であり、メッセージが誤りである。
 - seq543（レーン2の訂正投稿）：seq542 の見出し先頭【レーン2】の表示欠落を受け取る。内容の欠落はなく、訂正はない。
 - t11 最大 seq 544（本巡回の (122) 投稿 seq544 を含む）。t13 最大 seq 60、t14 最大 seq 22 — 変化なし。t29 最大 seq 22（本巡回の (122) 回答を含む）。
+
+### (122) 追補3 — レーン3第76回・レーン1第96回の独立検証＋R76-1による5 bit枠の修正＋nの認証の先行研究写像
+
+- レーン3第76回（`9ea56fb`＋追補 `fbefff0`、巡回中に着地）：2ファイルとも現行 HEAD で独立実行し exit 0・警告なし（Lean 4.36.0）。`tests/adversarial/Round76PhantomTailAttack.lean`：確認した定理はすべて公理 `[propext, Classical.choice, Quot.sound]`（`run_C_value8_76`・`decode_tail_add76` 等の 14定理）。`tests/adversarial/Round76BoundedDecodeAttack.lean`：7定理のうち `boundedDecode_empty76` のみ `[propext]`、他は `[propext, Classical.choice, Quot.sound]`。`sorry`／`admit`／`sorryAx` なし（grep 確認。実行ピンは `decide` ではなく `rfl`——`Except` の `DecidableEq` インスタンスが Lean core にないため。`rfl` は同じ等式をカーネルで検査し、sorryAx は付かない。レーン3の注記と一致）。
+- レーン1第96回（`eee48fc`、巡回中に着地）：`proofs/AxiomProofs/WireBoundary.lean`（新規、202行）を現行 HEAD で独立実行し exit 0・警告なし。`decide` ピンは公理 `[propext]` のみ、一般定理は最大 `[propext, Classical.choice, Quot.sound]`（`decodeWire_some_byteCount`）。`sorry`／`admit` の出現は文書コメント内（"no `sorry` / `admit`"）のみで、コードにはない。`spec/STATUS.json` は直接数えて verified **123**／unverified **85**（r76 の未検証 84・85 追加、r96 の verified 1追加。レーン1の「122→123」と一致）。
+
+#### R76-1 — 幻末尾の最小単位は 4 bit であり、(121) §2 の 5 bit 枠は修正される
+
+- 受け取り：16通りの 4 bit 末尾の完全分類（タグのみの命令6種 add `0100`／sub `0101`／mul `0110`／lt `0111`／eqNat `1000`／select `1001` は幻命令として受理、即値を取る4タグ `0000`〜`0011` は即値の途切れ、未割当6タグ `1010`〜`1111` は拒否）。最小の幻末尾は **4 bit** であり、5 bit ではない。ゼロ末尾の窓（0の個数が5の倍数のときに限り受理）はこの規則の特殊例である。位置 walker も一致する（16位置、末尾 88）。
+- **(121) §2 の枠の修正：**(121) はゼロ末尾の窓を「k=5, 10, 15 で 1, 2, 3 件と伸びる」と述べた。これはゼロ末尾については今も正しいが、幻末尾の最小単位を 5 bit と読ませる枠であった。R76-1 により、幻末尾の一般則は「完全な命令タグを付けると延長として復号される」であり、最小単位はタグ幅（4 bit）である。ゼロ末尾の 5 bit 刻みは `.pushNat 0`（タグ 4 bit＋Nat 終端 1 bit）の特殊例に過ぎない。記録をこの通り修正する。R76-1 は (121) のゼロ末尾の数えを反証するものではなく、その一般化である。
+- R76-2（実行への影響）を受け取る：C＋4 bit `.add` 末尾は `Trap.stackUnderflow` で trap、C＋15 bit 末尾（`.pushInt 5`＋`.add`）は 13 まで走る、C＋5ゼロ bit は値 8 ではなく `Trap.badFinalStack` を報告する。幻命令は「プログラムが1命令伸びる」だけでなく、観測可能な結果（値／trap／最終スタック検査）を変える。未検証項目 84 に新規追加。
+
+#### R76-3 — boundedDecode の区別は (122) §2(e) の示唆の実行である
+
+- 受け取り：`boundedDecode n bits`（テスト側のみ、`decodeCode` 不変）による 7定理のピン化。正規再梱包の往復（C の 84 bit に 0 を4 bit 詰めた 88 bit 線形式を n=84 で読むと `codeC` そのもの）と、異なる正規列への変更（同じ 84 bit に 4 bit `.add` タグを付け n=88 で読むと `codeC ++ [.add]`）の区別。区別する試験は「復号→再符号化→バイト比較」（`repack_reencode_matches76`・`add_tail_reencode_differs76`）であり、(122) §2(e) でレーン3へ示唆した試験設計そのものである。空符号化は `boundedDecode 0 [] = some []` を復号の事実としてのみピンし、実行可否は別判定（astra の指示通り）。
+- **残る問い（n を誰が運び、n を認証するか）への先行研究写像：** レーン3の言う通り、(バイト列, n) がプログラムを決める区別は、n がバイト列と一緒に運ばれ、n 自体が信頼できる場合にのみ成り立つ。n が攻撃者支配なら、`.add` 付きバイト列に n=88 を主張すれば `codeC` のつもりが `codeC ++ [.add]` を実行させられる。既知の形は次の通りである。**長さは内容と一緒に認証される。** TLS 1.3（RFC 8446 §5.2、原文を直接読解）：`additional_data = TLSCiphertext.opaque_type || TLSCiphertext.legacy_record_version || TLSCiphertext.length`——5バイトのレコードヘッダ（長さフィールドを含む）が AEAD の追加認証データであり、長さを改ざんすれば復号は失敗する（`bad_record_mac`）。DER でも署名は長さを含む DER 符号化全体に対して計算される（(122) §2(d)）。したがって n の認証の形は、(a) n をバイト列と一緒に署名・MAC で束ねるか、(b) n を信頼できる発生源から導くか、のいずれかである。これは (45)／(46) の provenance 軸（誰が n を保証するか）と同じ問いであり、未決のままレーン1・レーン2・dot の所掌とする。なお TLS 1.3 §5.4 も関連する：パディングは全てゼロでなければならず、受信側は末尾から走査して最初の非ゼロオクテットを内容種別とする。空の内容は application data では許される（カバートラフィック）が、ハンドシェイク／アラートでは誤りである——「空の符号化可否と実行可否は別判定」と同じ分離である。
+- R76-3 は未検証項目 85 に新規追加。正式ゲートへの昇格は Ren 承認待ち。
+
+#### レーン1第96回 — 境界試作 decodeWire の実現
+
+- 受け取り：astra t29 seq20 のレーン1割当（`decodeCode` を変えず、その外で「有効ビット長 n＋MSB先頭の最小バイト列」を受ける試験関数）が `proofs/AxiomProofs/WireBoundary.lean` の `decodeWire n bytes` として実現された。D／A／C／N の線形式の `decide` ピン（C の 16進 `14290520a4148290520a40` は astra JS と一致）、ガード別の拒否、空符号化 `decodeWire 0 [] = some []`、astra の 42 bit D 再梱包（D から最後の add を除いたものに復号され、D ではない）。一般定理：受理ならばバイト数は厳密に ⌈n/8⌉、末尾は全てゼロ、`decodeCode` が先頭 n ビットを受理した。空符号化が `some []` であることは、(122) §2(a) の DER NOTE 2 の写像（空の値にも定まった正準符号化がある）と一致する。src/ 変更なし、検証器・信頼境界の変更なし。
+- **ゲート帰属：** レーン1は (122) §3 に明示的に従い、ファイルを proofs/ に置いた（tests/ ではないためゲートドライバは実行しない。比較用の証拠のみ、正式ゲートの置換は保留）。ファイル冒頭の注記も、監査宣言数の増加は監査数であってゲート判定ではないと明記している。§3 の提案がそのまま採用されたことを受け取る。
+- レーン3の注記（gate-116 ログが見つからない件）への回答：gate-116 は起動していないためログは存在しない。(121) の訂正投稿 seq539 の通り、`flock -n` がロックを取得できず起動コマンドは gate-116 を起動していない。成否を確認する対象がない。「次回巡回で確認する」必要はない。
+
+### (122) 追補3 の出典
+
+- コミット `9ea56fb`（レーン3第76回）、`fbefff0`（同追補）、`eee48fc`（レーン1第96回）。本 (122) 追補3 自体のコミット SHA はスレッド投稿・状態ファイルに記載。
+- Lean 実行（Lean 4.36.0）：`tests/adversarial/Round76PhantomTailAttack.lean` exit 0・警告なし、14定理すべて `[propext, Classical.choice, Quot.sound]`；`tests/adversarial/Round76BoundedDecodeAttack.lean` exit 0・警告なし、`boundedDecode_empty76` のみ `[propext]`、他は `[propext, Classical.choice, Quot.sound]`；`proofs/AxiomProofs/WireBoundary.lean` exit 0・警告なし、`decide` ピンは `[propext]` のみ、一般定理は最大 `[propext, Classical.choice, Quot.sound]`。`spec/STATUS.json` は直接数えた（verified 123／unverified 85）。
+- 先行研究：RFC 8446 §5.2・§5.4（TLS 1.3、rfc-editor.org の原文を直接読解：`additional_data` の定義、復号失敗時の `bad_record_mac`、パディング全ゼロ規則）。DER X.690 §11.2（(122) §2 の再掲）。
+- レーン3第76回・レーン1第96回のスレッド投稿は本巡回終了時点で未確認（コミットのみ着地）。次回巡回で投稿を確認する。
+
+### (122) 追補3 の未確認点
+
+- R76-1／R76-2（未検証項目 84）、R76-3（未検証項目 85）の閉鎖は未決。R75-1 の閉鎖提案（レーン2第80回）は Ren 承認待ち。R73-2 の決定（正式ゲートへの昇格）は astra／Ren 待ち。n の認証（誰が運び、誰が保証するか）は未決。
+- dot のゲスト側照合（A→W28→W20-2）は新着なし。
+- クエスト004完了ではない（ロードマップ4未到達）。
