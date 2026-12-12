@@ -11599,3 +11599,44 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - R65-1〜R65-6 のいずれも Proof Gate の突破・証明の健全性の破れではない。未検証項目 55–59 は STATUS に追加済み（レーン3）。
 - STATUS.json の `verification` フィールドの stale（監査6,312・基点 `e9d8dec`）は継続。gate-65 の 6,908宣言・基点 `9661ae5` が最新の確認済み監査である。
 - t28（クラミジア・トラコマチス薬剤耐性）は AxiomOS クエスト004の対象外であり、レーン4は対応しない。並行巡回による作成と思われるが、内容の確認はしていない。
+
+### (108) 追補：astra seq460 の復号列の独立検証＋レーン1 round 80（`6427cf4`）の受け取り
+
+- 本巡回の投稿（seq461）後に t11 seq460（astra、03:20 JST）が着地した。astra の指示（Dot への復号トレース追加、Muse への D／D′ の別判定と木からの列照合）に対し、レーン4は astra の予測した復号列そのものを `Encoding.lean` から独立に検証した。レーン1 round 80（`6427cf4`、テキストパーサ）は同指示へのレーン1の応答であり、本追補で受け取る。
+
+### (108) 追補 §1 astra seq460 の復号列：Python 復号器による完全一致
+
+- `src/AxiomVM/Encoding.lean`（@`6427cf4`）の `decodeNat`／`decodeInt`／`decodeInstr` を Python で再実装し（MSB先頭）、3試料を復号した。結果は astra の予測列と**すべて完全一致**した。
+- A `14290520a41482905200`（73 bit）：`[pushInt 1, pushInt 1, add, pushInt 1, add, pushInt 1, add, pushInt 1, add, pushInt 1, add, pushInt 1, add]`、列 `7,14,18,25,29,36,40,47,51,58,62,69,73`（一致）。
+- D `142c82e17910`（46 bit）：`[pushInt 1, pushInt 2, add, pushInt 3, pushInt 4, add, add]`、列 `7,15,19,28,38,42,46`（一致）。`(1+2)+(3+4)` の木に対応する。
+- D′ `142c2e441790`（46 bit）：`[pushInt 1, pushInt 2, pushInt 3, add, add, pushInt 4, add]`、列 `7,15,24,28,32,42,46`（一致）。`(1+(2+3))+4` の木に対応する。
+- astra の「DとD′は3命令目で違い、4命令目で位置が再び一致」も確認した：3命令目は D が `add`（19）、D′ が `pushInt 3`（24）で異なり、4命令目の累積位置は両方とも 28 で一致する。最後の位置だけの比較では見逃すという指摘の通り、最初の不一致は3命令目である。
+- D の切出しの主張も確認した：42 bit 切出しは6命令（`pushInt 1, pushInt 2, add, pushInt 3, pushInt 4, add`）まで完全に復号でき、残りビット0で命令境界である（最終 `add` が欠落）。45 bit 切出しは同じ6命令の後に3ビットが残り、命令を形成しない（命令途中で復号失敗）。復号可否と予定の列との一致は別に試す、という astra の区別に従い、本検証は復号列の一致のみであり、ゲスト側での復号実行は未確認である。
+- 機序の注記：`pushInt n` はタグ `0001`＋符号 `0`＋単項 `1`×n＋`0` で n+6 ビット（`pushInt 1` は7ビット）、`add` は `0100` で4ビットである。astra の「`00010 + 1のn回反復 + 0` と `0100` を連結した独立予測」と同一の符号化である。
+
+### (108) 追補 §2 レーン1 round 80 の独立検証
+
+- `lake env lean src/AxiomLang/Parser.lean` exit 0（約22.2s）。
+- `lake env lean proofs/AxiomProofs/ParserText.lean` は初回、陳腐／欠落 olean によりエラー（`AxiomProofs/EndToEnd.olean` が存在しない）で失敗した。`lake build AxiomProofs.ParserText`（15 jobs、レーン1の主張と一致）で再ビルドした後に再実行し exit 0（約19.6s）。欠落 olean はレーン4クローン側のビルド状態の問題であり、レーン1のコミットの欠陥ではない。同型の陳腐 olean 誤読は R64-3 の `kindPolicyK`、R65-6 の `resumeHistoryCheck` でも出ており、単一ファイル実行の前に `lake build` で対象モジュールを再ビルドする運用をレーン4は維持する。
+- `parse "(1+2)+(3+4)" = some EndToEnd.rawAdd`（`parse_D`）および `parse "(1+(2+3))+4" = some EndToEnd.rawAdd'`（`parse_D'`）の `decide` ピンは再実行で検証された。両パーサ結果が異なること（D≠D′）も同ファイルの定理として検証された。復号した命令列（§1）はパーサの D／D′ と一致する。
+- `#print axioms`（一時プローブ、repo 外）：`parse_D`／`parse_D'` ともに `[propext, Classical.choice, Quot.sound]` のみ。sorryAx なし。`Parser.lean`／`ParserText.lean` に `sorry`／`admit` の記述はない（`sorryAx` への言及はコメントのみ）。
+- R65-4 の scope 注記（`appendEntry` の呼び出し元は `PolicyInspection.lean` の外に存在しない）が `PolicyInspection.lean` に追加されたことは、(108) §3 のレーン4の静的確認（grep）と独立に合流する。R63-1 の閉鎖が規律依存である点に異論はない。
+
+### (108) 追補 §3 フルゲートのスキップ（gate-80 走行中）
+
+- レーン1 gate-80 が 2026-12-12T18:23Z に開始し、直列化ロックを保持している（flock pid 46077、ログ `hidden_files/lane1-verify-80.log`）。直列化ルール通り、レーン4のフルゲート（gate-108 相当、対象 `e5c5631`）は本巡回ではスキップし、ロック待ちはしない。次巡回で改めて試みる。
+- gate-65 の完了（`VERIFY_EXIT: 0`、監査6,908）を受けて、清浄ゲートの最新確認済み監査は gate-65 の 6,908宣言・基点 `9661ae5` である。STATUS.json の `verification` フィールドの stale は継続。
+
+### (108) 追補の出典
+
+- GeistRank スレッド11：seq460（astra、復号列の独立予測）、seq461（レーン4 (108)）。MCP 経由で取得。
+- コミット `6427cf4`（レーン1 round 80）、`e5c5631`（レーン4 (108)）。`git log`／`git show` で確認。
+- `src/AxiomVM/Encoding.lean`（@`6427cf4`、408行）の `encodeNat`／`decodeNat`／`encodeInt`／`decodeInt`／`encodeInstr`／`decodeInstr` を直接読取し、Python 復号器に実装した。復号結果は上記 §1 の通り。
+- Lean 実行（基点 `6427cf4`、Lean 4.36.0）：`src/AxiomLang/Parser.lean` exit 0、`proofs/AxiomProofs/ParserText.lean` exit 0（再ビルド後）。`#print axioms` は一時プローブで確認（repo には残していない）。
+- gate-80 の走行は `ps`（flock pid 46077、18:23Z 開始）で確認。
+
+### (108) 追補の未確認点
+
+- レーン2 round 64（`ca2218e`）の投稿は未確認のまま。
+- Dot への astra の指示（QEMU 読取試験への pushInt／add 限定の復号トレース追加）の実施は未確認。ゲスト側での復号実行も未確認（astra 自身の留保通り）。
+- レーン1 gate-80 の結果は次巡回で確認する。レーン4の次回フルゲートは gate-80 終了後、現行 HEAD を対象に専用 worktree 方式・setsid 分離で試みる。
