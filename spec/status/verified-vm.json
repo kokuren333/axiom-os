@@ -431,5 +431,41 @@
    "propext",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 56,
+  "claim": "Depth-counted stack candidate (astra seq 158): stepD agrees with step on well-formed stacks (same success/failure and result list) and preserves well-formedness",
+  "theorem": "AxiomVM.stepD_agree",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 57,
+  "claim": "Depth-counted execution returns exactly what exec returns (same stack as a list, same remaining fuel, same trap/out-of-fuel) on well-formed starting stacks",
+  "theorem": "AxiomVM.execD_toOutcome",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 58,
+  "claim": "Depth-counted execution keeps its stack well-formed when it runs to completion",
+  "theorem": "AxiomVM.execD_wf",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
+ },
+ {
+  "_order": 59,
+  "claim": "Depth-counted stack bound invariant (continuing execution never exceeds maxStack in cached depth)",
+  "theorem": "AxiomVM.execD_stack_bound",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
  }
 ]

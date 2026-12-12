@@ -473,6 +473,38 @@
       ]
     },
     {
+      "claim": "Depth-counted stack candidate (astra seq 158): stepD agrees with step on well-formed stacks (same success/failure and result list) and preserves well-formedness",
+      "theorem": "AxiomVM.stepD_agree",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "claim": "Depth-counted execution returns exactly what exec returns (same stack as a list, same remaining fuel, same trap/out-of-fuel) on well-formed starting stacks",
+      "theorem": "AxiomVM.execD_toOutcome",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "claim": "Depth-counted execution keeps its stack well-formed when it runs to completion",
+      "theorem": "AxiomVM.execD_wf",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "claim": "Depth-counted stack bound invariant (continuing execution never exceeds maxStack in cached depth)",
+      "theorem": "AxiomVM.execD_stack_bound",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
       "claim": "applying an event reports whether it was refused (proofs/AxiomProofs/WireVerdict.lean, lane 5; lane 3 round 20 R20-6; EventW.apply and applyAllW unchanged): EventW.applyV returns EventW.apply's state (applyV_fst) and an Outcome, done or refused r, where r is the input reason when the value alone decides it and none for a shared-state refusal; a refused event keeps the state (applyV_refused_keeps); refused (some r) exactly when EventW.reject = some r (applyV_input_iff); over a run applyAllV gives applyAllW's final state (applyAllV_fst) and its input reasons in order are rejectsW (applyAllV_inputs). Not decided: which shared-state condition failed (diagnostics design, thread 11 seq 56 / 59); recording outcomes in the kernel log (lane 2 and Ren)",
       "theorem": "AxiomVM.Kernel.Outcome / EventW.applyV / applyV_fst / applyV_refused_keeps / applyV_input_iff / applyV_input / applyAllV / applyAllV_fst / applyAllV_length / applyAllV_inputs",
       "axioms": [
