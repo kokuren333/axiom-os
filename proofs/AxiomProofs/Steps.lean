@@ -1127,6 +1127,55 @@ theorem runClosedSteps_none_iff {maxWeight budget : Nat} {τ : Ty}
           subst he'
           simp [hs]
 
+/-- Capped total-step execution succeeds iff uncapped total-step
+execution produces the same value and its magnitude, if it has
+one, is within the gate-fixed cap.  Refusal is therefore exactly
+gate rejection, step-budget exhaustion, or output-cap excess. -/
+theorem runClosedStepsCapped_some_iff {maxWeight budget cap : Nat}
+    {τ : Ty} {r : Raw} {v : Value τ} :
+    runClosedStepsCapped maxWeight budget cap τ r = some v ↔
+      runClosedSteps maxWeight budget τ r = some v ∧
+        (∀ mag : Nat, v.magnitude = some mag → mag ≤ cap) := by
+  unfold runClosedStepsCapped
+  cases hrun : runClosedSteps maxWeight budget τ r with
+  | none => simp
+  | some w =>
+      simp only [Option.bind_some]
+      cases hmag : w.magnitude with
+      | none =>
+          simp only [Option.some.injEq]
+          constructor
+          · intro h; subst h; exact ⟨rfl, fun mag hm => by simp [hmag] at hm⟩
+          · intro h; obtain ⟨hwv, -⟩ := h; subst hwv; rfl
+      | some mag =>
+          by_cases hle : mag ≤ cap
+          · simp only [hle, ↓reduceIte, Option.some.injEq]
+            constructor
+            · intro h; subst h; exact ⟨rfl, fun m hm => by
+                rw [hmag] at hm; injection hm with hm; omega⟩
+            · intro h; obtain ⟨hwv, -⟩ := h; subst hwv; rfl
+          · simp only [hle, ↓reduceIte]
+            constructor
+            · intro h; cases h
+            · intro h
+              have hwv : w = v := Option.some.inj h.1; subst hwv
+              have := h.2 mag hmag
+              omega
+
+/-- Capped total-step execution at integer type: the produced
+integer is within cap and is the very integer the unbounded
+weighted entry point produces. -/
+theorem runClosedStepsCapped_int_some {maxWeight budget cap : Nat}
+    {r : Raw} {v : Value .int}
+    (h : runClosedStepsCapped maxWeight budget cap .int r = some v) :
+    ∃ n : Int, v = .int n ∧ n.natAbs ≤ cap ∧
+      runClosedWeighted maxWeight .int r = some n := by
+  obtain ⟨huncapped, hcap⟩ := runClosedStepsCapped_some_iff.mp h
+  obtain ⟨n, hv, hn⟩ := runClosedSteps_int_some huncapped
+  refine ⟨n, hv, ?_, hn⟩
+  apply hcap
+  simp [hv, Value.magnitude]
+
 end AxiomLang
 
 #print axioms AxiomLang.evalSteps_to_evalFuel
@@ -1141,3 +1190,5 @@ end AxiomLang
 #print axioms AxiomLang.runClosedSteps_int_some
 #print axioms AxiomLang.hasType_runClosedSteps_exists
 #print axioms AxiomLang.runClosedSteps_none_iff
+#print axioms AxiomLang.runClosedStepsCapped_some_iff
+#print axioms AxiomLang.runClosedStepsCapped_int_some

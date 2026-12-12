@@ -157,4 +157,17 @@ def runClosedSteps (maxWeight budget : Nat) (τ : Ty) (r : Raw) :
   (checkClosedWeighted maxWeight τ r).bind fun e =>
     (evalSteps budget e .nil).map Prod.fst
 
+/-- Total-step execution with an output magnitude cap: the gate
+fixes weight, total-step budget and cap together, so one entry
+point bounds total source-node work *and* the returned base
+value's magnitude.  Honest limit, unchanged: the cap checks the
+returned value only; intermediate magnitudes (repeated squaring)
+are still unbounded, and closures carry no magnitude here. -/
+def runClosedStepsCapped (maxWeight budget cap : Nat) (τ : Ty)
+    (r : Raw) : Option (Value τ) :=
+  (runClosedSteps maxWeight budget τ r).bind fun v =>
+    match v.magnitude with
+    | some mag => if mag ≤ cap then some v else none
+    | none => some v
+
 end AxiomLang
