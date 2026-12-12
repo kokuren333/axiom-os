@@ -28,11 +28,14 @@ Consequences, proved in `proofs/AxiomProofs/Bounded.lean`:
 - Cap monotonicity: success at `cap` is success at every larger
   cap with the same value and remaining budget.
 
-Honest limits: the check runs *after* the producing arithmetic
-operation, so one multiplication of two within-cap operands can
-materialise a value of magnitude up to `cap * cap` before being
-refused; the bound on materialised intermediates is therefore
-`max cap (cap * cap)`, not `cap`.  Closures carry no magnitude:
+Multiplication is pre-checked by division (`checkedMul`): the
+product is only formed in the branch where its magnitude is
+already known to be within `cap`, so a refused multiplication
+never materialises a `cap * cap` value.  Addition/subtraction
+still check after the operation, so one such step on within-cap
+operands can materialise up to `2 * cap` before refusal; the
+bound on materialised intermediates is therefore `2 * cap`.
+Closures carry no magnitude:
 a captured environment is only checked when its values are
 looked up or produced.  This is a source-level bound, not a
 VM-memory, heap, or wall-clock bound, and it is not yet
@@ -48,6 +51,19 @@ def checkMagnitude (cap : Nat) (v : Value τ) : Option (Value τ) :=
   match v.magnitude with
   | some mag => if mag ≤ cap then some v else none
   | none => some v
+
+/-- Magnitude-capped multiplication, decided *before* forming
+the product: for `y ≠ 0`, `x.natAbs ≤ cap / y.natAbs` holds iff
+`(x * y).natAbs ≤ cap` (proved as
+`checkedMul_eq_checkMagnitude`), so `x * y` is evaluated only in
+the branch where its magnitude is within `cap`.  A refused
+multiplication therefore never materialises an over-cap product
+(the previous post-check could materialise up to `cap * cap`).
+The zero case avoids the degenerate `cap / 0 = 0` division. -/
+def checkedMul (cap : Nat) (x y : Int) : Option (Value .int) :=
+  if y = 0 then some (.int 0)
+  else if x.natAbs ≤ cap / y.natAbs then some (.int (x * y))
+  else none
 
 mutual
 
@@ -107,7 +123,7 @@ def evalBounded (cap : Nat) : (b : Nat) → Expr Γ τ → VEnv Γ →
       (evalBounded cap b₁ b env).bind fun ⟨vb, ⟨b₂, hb₂⟩⟩ =>
       match va, vb with
       | .int x, .int y =>
-          (checkMagnitude cap (.int (x * y))).map fun v =>
+          (checkedMul cap x y).map fun v =>
             (v, ⟨b₂, Nat.le_trans hb₂ (Nat.le_trans hb₁ (Nat.le_succ n))⟩)
   | n + 1, .lt a b, env =>
       (evalBounded cap n a env).bind fun ⟨va, ⟨b₁, hb₁⟩⟩ =>
