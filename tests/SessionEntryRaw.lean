@@ -274,6 +274,25 @@ example : ((bootSession stSpawnBase).bind
     (fun st => (st.ready.find? (fun p => p.pid = 2)).map (fun p => p.code))
     = some (some codeOnes6Compiled) := by decide
 
+/-! ## The comparison version (astra seq426 §2, lane 3 round 63 R63-3)
+
+    The artifact spawn entry now requires the same cap comparison
+    as boot: an over-cap artifact refused at boot is refused at
+    spawn, and a within-cap artifact spawns. -/
+
+/-- The over-cap artifacts are refused at spawn exactly as at boot. -/
+example : ((bootSession stSpawnBase).map
+    (fun s => (sessionSpawn s parentSpawn art23 2 []).isSome))
+    = some false := by decide
+example : ((bootSession stSpawnBase).map
+    (fun s => (sessionSpawn s parentSpawn art1000 2 []).isSome))
+    = some false := by decide
+
+/-- The within-cap artifact still spawns. -/
+example : ((bootSession stSpawnBase).map
+    (fun s => (sessionSpawn s parentSpawn art20 2 []).isSome))
+    = some true := by decide
+
 #print axioms sessionBootRawAt_none_of_tooHeavy
 #print axioms sessionBootRawAt_some_of_accepted
 #print axioms sessionBootRawAt_isSome_iff_accepts
@@ -283,3 +302,119 @@ example : ((bootSession stSpawnBase).bind
 #print axioms sessionBoot_none_of_evidenceTooWide
 #print axioms refusalReason_some_of_boot_none
 #print axioms refuse_then_legitimate_runs_raw
+
+/-! ## The single-receiver acceptance test (astra t11 seq434)
+
+    One receiver, four requests in order, fixed cap 20, fixed
+    quantum 2 (ticks 16, budget 16). The receiver is a single
+    definition: the fixed-cap product entry `sessionBootRaw`
+    (cap `sessionCap`) with the fixed quantum; the cap and the
+    quantum are never request arguments. Each request boots a
+    fresh `BootSession` through that same entry — the VM state is
+    renewed per request, and that boundary is recorded here, not
+    hidden: a single persistent receiver process that survives a
+    refusal and takes the next request is NOT modelled (it needs
+    the M3 receiver loop / IPC; out of scope for this round).
+
+    | ID | input | expected |
+    | A | `ones21 6` (weight 20, 13 instrs) | accept, 7 |
+    | B | `.litBool true` (weight 1, bool where int expected) | type refusal, 0 executions |
+    | C | `ones21 7` (weight 23, 15 instrs) | weight refusal, 0 executions |
+    | D | `(1+2)+(3+4)` (weight 17, 7 instrs) | accept, 10 |
+
+    Refusal reasons are not inferred from `none` alone: the
+    weight refusal is checked independently by `Raw.weight`
+    against the cap, and the type refusal by the independent
+    contrast that the same Raw is accepted at `.bool` while the
+    `.int` gate refuses it. D is also compared against its
+    standalone host-side run (`runClosedWeighted`). A refused
+    request builds no session, so no execution starts: the
+    execution count for B and C is 0 by construction, and the
+    entry returning `none` is pinned for both.
+
+    Reachability (astra seq434): the product receiver is
+    `sessionBootRaw`, definitionally `sessionBootRawAt
+    sessionCap` — the cap-argument entry is reachable only
+    through the fixed cap, and only in tests is it called with
+    another cap (the cap-23 contrast). The old entries
+    (`sessionBoot`, `runClosedWeighted`, the bare `tick` path)
+    still exist in the module; deleting them is pending (Ren
+    seq421: deletion after compatibility tests, separate
+    commit). Direction (a) — the Raw entry as the only public
+    path — is not enforced here. -/
+
+/-- Request D: dot seq424's balanced sum. -/
+def balancedRaw : Raw :=
+  .add (.add (.litInt 1) (.litInt 2)) (.add (.litInt 3) (.litInt 4))
+
+/-- Request B: a bool where the entry expects an int. -/
+def boolRaw : Raw := .litBool true
+
+/-- One request's verdict at the single receiver: a refusal
+    carries its reason, an acceptance carries the finished list
+    and the consumed instruction count (`runBudget`'s second
+    component). -/
+inductive ReceiverVerdict where
+  | refusedWeight : ReceiverVerdict
+  | refusedType : ReceiverVerdict
+  | accepted : List (Nat × List Value) → Nat → ReceiverVerdict
+  deriving DecidableEq, Repr
+
+/-- Serve one request at the single receiver: weight is checked
+    first, independently of the checker, so a weight refusal is
+    not inferred from `none`; otherwise the Raw goes through the
+    fixed-cap entry, and a `none` there is a type refusal. -/
+def receive (raw : Raw) : ReceiverVerdict :=
+  if sessionCap < raw.weight then .refusedWeight
+  else match sessionBootRaw raw with
+    | none => .refusedType
+    | some s => let (st, used) := runBootSession 2 16 16 s
+                .accepted st.finished used
+
+/-- The four requests, in order, each with its id. -/
+def acceptanceRequests : List (Nat × Raw) :=
+  [(0, ones21 6), (1, boolRaw), (2, ones21 7), (3, balancedRaw)]
+
+/-- The whole acceptance run: one receiver, four requests, one
+    ordered list of (id, verdict) pairs. The full-column match
+    (astra seq434: ID-inclusive whole-sequence comparison) is
+    pinned in `acceptanceRun_expected` below. -/
+def acceptanceRun : List (Nat × ReceiverVerdict) :=
+  acceptanceRequests.map fun (id, raw) => (id, receive raw)
+
+-- Weight facts for B and D.
+example : Raw.weight boolRaw = 1 := by decide
+example : Raw.weight balancedRaw = 17 := by decide
+example : runClosedWeighted 1000 .int balancedRaw = some 10 := by decide
+
+-- B is well-formed as a bool: the refusal is type, not weight or syntax.
+example : (checkClosedWeighted 20 .bool boolRaw).isSome = true := by decide
+example : checkClosedWeighted 20 .int boolRaw = none := by decide
+example : sessionBootRaw boolRaw = none := by decide
+
+-- C is well-typed at a wider cap: the refusal is weight, not type.
+example : (checkClosedWeighted 23 .int (ones21 7)).isSome = true := by decide
+example : checkClosedWeighted 20 .int (ones21 7) = none := by decide
+
+-- The product receiver is the fixed-cap entry: no cap argument
+-- reaches it from a request.
+example : ∀ raw, sessionBootRaw raw = sessionBootRawAt sessionCap raw :=
+  fun _ => rfl
+
+-- Per-request verdicts.
+example : receive (ones21 6) = .accepted [(1, [.int 7])] 13 := by decide
+example : receive boolRaw = .refusedType := by decide
+example : receive (ones21 7) = .refusedWeight := by decide
+example : receive balancedRaw = .accepted [(1, [.int 10])] 7 := by decide
+
+/-- The full acceptance run, ID-inclusive whole-sequence match:
+    A accepts to 7, B is refused by type, C is refused by
+    weight, D accepts to 10 — in that order, through the one
+    receiver. -/
+theorem acceptanceRun_expected : acceptanceRun =
+    [(0, .accepted [(1, [.int 7])] 13),
+     (1, .refusedType),
+     (2, .refusedWeight),
+     (3, .accepted [(1, [.int 10])] 7)] := by decide
+
+#print axioms acceptanceRun_expected

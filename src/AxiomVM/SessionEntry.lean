@@ -350,17 +350,48 @@ theorem refusalReason_some_of_boot_none {a : CheckedArtifact}
     checked artifact, and the parent's rights are checked by
     `spawn` itself, including the #91 second-level delegate rule.
     The session contributes the state; no raw `KernelState` is
-    taken. -/
+    taken. Since lane 2 round 63 (lane 3 round 63, R63-3), the
+    artifact's weight bound is re-checked against the session cap
+    here too, exactly as `sessionBoot` does: boot and spawn now
+    require the same acceptance predicate (astra t11 seq426 §2),
+    so an over-cap artifact refused at boot is refused at spawn
+    as well. -/
 def sessionSpawn (s : BootSession) (parent : Process) (a : CheckedArtifact)
     (childPid : Nat) (childCaps : List Cap) : Option KernelState :=
-  spawn parent
-    { pid := childPid, code := a.code, env := [], stack := [],
-      caps := childCaps, maxStack := 9 }
-    s.rs.st
+  if a.weightBound ≤ sessionCap then
+    spawn parent
+      { pid := childPid, code := a.code, env := [], stack := [],
+        caps := childCaps, maxStack := 9 }
+      s.rs.st
+  else none
+
+/-- Over-cap artifacts are refused at spawn, exactly as at boot:
+    the cap comparison is the same one `sessionBoot` makes
+    (lane 3 round 63, R63-3). -/
+theorem sessionSpawn_none_of_over_cap {s : BootSession} {parent : Process}
+    {a : CheckedArtifact} {childPid : Nat} {childCaps : List Cap}
+    (h : sessionCap < a.weightBound) :
+    sessionSpawn s parent a childPid childCaps = none := by
+  unfold sessionSpawn
+  rw [ite_eq_right (Nat.not_le.mpr h)]
+
+/-- A within-cap artifact spawns, provided `spawn` itself admits
+    the parent/child/state combination. -/
+theorem sessionSpawn_some_of_within_cap_and_spawn {s : BootSession}
+    {parent : Process} {a : CheckedArtifact} {childPid : Nat}
+    {childCaps : List Cap} {st' : KernelState}
+    (h1 : a.weightBound ≤ sessionCap)
+    (h2 : spawn parent
+        { pid := childPid, code := a.code, env := [], stack := [],
+          caps := childCaps, maxStack := 9 } s.rs.st = some st') :
+    sessionSpawn s parent a childPid childCaps = some st' := by
+  simp [sessionSpawn, h1, h2]
 
 #print axioms sessionBoot_none_of_over_cap
 #print axioms sessionBoot_some_of_within_cap
 #print axioms artifactState_restoreCheck
+#print axioms sessionSpawn_none_of_over_cap
+#print axioms sessionSpawn_some_of_within_cap_and_spawn
 #print axioms sessionBootRawAt_none_of_tooHeavy
 #print axioms sessionBootRawAt_some_of_accepted
 #print axioms sessionBootRawAt_isSome_iff_accepts
