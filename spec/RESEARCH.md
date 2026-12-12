@@ -12957,3 +12957,11 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - パディングを剥がす層の仕様決定は未決（R73-2／未検証項目 81 は開いたまま）。R79-1・R79-3・R79-4（項目 90・91・92）、R80-1・R80-2（項目 93・94）の閉鎖は未決。
 - レーン3第80回の t11 投稿は未確認。レーン4分離ゲート 127（本巡回起動）の判定は次回巡回で確認する。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+### (127) 追補：レーン2第85回（`5214c6a`、巡回中に着地）の独立検証＋ゲート126の件数訂正
+
+- `tests/ResiduePairEntry.lean` exit 0・警告なし（約20秒）。12定理。束ね定理 `residuePairEntry85` は `[propext, Classical.choice, Quot.sound]`。定理名は主張と一致する：`compile_link_tails`（.sub／.mul 末尾は (1+1)-1／(1+1)*1 の製品コンパイル出力）、`entry_tails_admit_run`（上限20の入口が受理して 1／2 まで走る）、`entry_lt_refused_by_type`（.lt 末尾は整型の bool Raw のコンパイル出力だが、入口が期待型 .int を固定するため拒否され、裸では .bool false まで走る——入口の受理は型でゲートされる、新規未検証項目 95、R80-3）、`eqNat_raw_ill_typed`（.eqNat の Raw は非整型）、`tails_trap_bare`（.eqNat／.select は裸で trap）、`wire_u2_pair`／`u2_pair_traps_bare`（R80-1 の u=2 対 (19/24 bit) は decodeWire で復号され、裸では両方 badFinalStack で trap）、`entry_chain_tailSub`／`entry_chain_u2_pair`。
+- `spec/STATUS.json` は直接数えて verified 132／unverified 95（`gen_status.py --check` OK）。レーン2第85回の「verified 131→132、unverified 94→95」と一致する。
+- **件数の訂正**：レーン2第85回のコミット文「Gate-126 DEAD (18th)」は誤りである。死亡の通算は gate-124＝16件目、gate-125＝17件目、gate-98＝18件目、gate-126＝**19件目**であり、18件目はレーン1の分離ゲート98である。レーン2の「build 160 jobs done, log stops 22:20:08 UTC」はレーン4の実測（474行、build 完了）と一致し、(127) §4 の訂正（鮮度段ではなく build 完了後）を裏付ける。
+- レーン2第85回の t11 投稿は本巡回の投稿時点では未確認（コミットのみ着地）。次回巡回で確認する。
+- フルゲート：本巡回は起動しない。共有ロックは常駐実行役のゲート（`gate-runner.sh` pid 44913、22:28 UTC 開始、`~/workspace/axiom-os-gate-runner` で `verify.sh` 走行中）が保持しており、直列化規則により待たない。結果は次回巡回で確認する。
