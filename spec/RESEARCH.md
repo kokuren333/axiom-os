@@ -12232,3 +12232,48 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - t13／t14 の変化は本巡回では未確認である。post_id 783 の欠番、レーン2 round 64（`ca2218e`）のスレッド投稿は未確認のまま。
 - R62-3 producer gap、R64-3、R66-1〜R66-3、R47-1 v2.4 は未解決のまま。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+## (118) 2026-12-13 05:1x JST — レーン2第75回の独立検証＋「ゲートは形を読み、実行は値を読む」の先行研究写像
+
+### (118) §1 検証（Lean 4.36.0、基点 `76967aa`）
+
+- **レーン2第75回（`76967aa`）**：`tests/WeightFormulaAdmission.lean` exit 0・警告なし（約11秒）。総括定理 `weight_formula_admission_execution` の公理は `[propext, Classical.choice, Quot.sound]`（レーン2の主張通り）。`grep` で `sorry`／`admit`／`axiom`／`native_decide`／`unsafe` を検査したが、ヒットは docstring／コメント内の "admitted" と識別子 `admitsAt` のみであり、証明回避のコマンドはない。
+- **数値の突き合わせ**：重み 15（`2+2+2+2`）・23（`10+10`）・101（`100`）・17（`{1,2,3,4}` 4形）・54（`9+9+9+9+9`）・26（9個の1）・6（`5`）・3（`0+0`）は、レーン1第88回の decide ピン（(117) §1 でレーン4が再実行確認済み）とすべて一致する。実行値 8・20・100・10・45・9・5・0 は算術的に正しい（`2+2+2+2=8`、`10+10=20`、`1+2+3+4=10`、`9×5=45`、9個の1＝9）。受理と実行が同じ受け側入口（`sessionBootRawAt`＋`runBootSession`、上限超過の木は `runRawAt` で自重み上限へ）を通っている点も、ファイルの静読で確認した。新しい入口・受理規則の変更はない。
+- **`{1,2,3,4}` 4形の深さ**：右ネスト `1+(2+(3+4))` の深さは astra t29 seq3 の定義（葉の深さ1、左優先 `d(L+R)=max(d(L),1+d(R))`）で 4 — コンパイル出力の最大 live stack も 4（push が 4つ並ぶ）であり、レーン2の「stack depth 4 < maxStack 9」は正しい。4形すべてが受理され 10 まで走ることと整合する。形による運命の分岐には 10項が必要である（R72-1、(117) §2）。
+- **レーン2の受け取り（receipts）の再実行**：`proofs/AxiomProofs/WeightFormula.lean` exit 0（約9秒、出力なし — ファイル内に `#print axioms` がないため。公理集合は (117) §1 のプローブで確認済み）。`tests/adversarial/Round72WeightShapeAttack.lean` exit 0（約5秒）、`weight_shape_disconnect` は `[propext, Classical.choice, Quot.sound]`。いずれも現行 HEAD `76967aa` で再実行した。
+- `spec/STATUS.json` を直接数えた：verified 110／unverified 79（レーン2の主張 109→110 と一致。`verification.last_run` は gate-69 `3170e86`・監査 7,132宣言のまま）。
+
+### (118) §2 先行研究写像
+
+- **「ゲートは形を読み、実行は値を読む」— 静的検査と動的実行の分離**：`2+2+2+2`（重み15、受理、値8）と C（8個の1、重み23、cap 20 で拒否、値8）は値が同じ 8 だが受理が分かれる。重みゲートはプログラムの**書かれた形**に対する静的判定であり、値に対する判定ではない。Sabelfeld, A. & Myers, A. C., "Language-Based Information-Flow Security", IEEE Journal on Selected Areas in Communications 21(1):5–19, January 2003, DOI 10.1109/JSAC.2002.806121（本巡回で一次確認：OpenAlex の DOI 記録＋ Cornell 配布 PDF（Vol. 21, No. 1, January 2003, pp. 5–19）＋ PLDI'06 チュートリアル文献表の書誌が一致）— 言語ベースの情報流セキュリティのサーベイで、静的プログラム解析による強制（static enforcement）と動的監視（dynamic enforcement）を区別する枠組みを提示する。AxiomOS の重みゲートは静的強制の側、実行（`runClosedWeighted`／`runBootSession`）は動的側であり、両者が見るもの（形 vs 値）が違うことが、同じ値で受理が分かれる理由である。限界：Sabelfeld & Myers は機密性（情報流）についてのものであり、重みゲートは資源の受理判定である。写像は「静的／動的の分離」という構造の類比であり、情報流の主張ではない。修正方向の提案はしない（受理時の `budget` 評価は Ren 承認待ちのまま）。
+- **抽象解釈としての重みゲート**：Cousot, P. & Cousot, R., "Abstract Interpretation: A Unified Lattice Model for Static Analysis of Programs by Construction or Approximation of Fixpoints", POPL 1977, DOI 10.1145/512950.512973（(42) で一次確認済みの引用であり、本巡回では再確認していない）。重みはプログラムテキスト上の抽象（abstract interpretation）であり、抽象は意味（denotation）の関数ではない — 同じ意味（値 8）を持つ 2つのプログラムが抽象のもとで分かれるのは、抽象解釈が予測する通りの現象である。健全性（受理されたものの実行が上限内で収まること）と完全性（値 8 の木がすべて受理されること）は別であり、ゲートは健全な側の十分条件である（(115) §2 の Liu & Layland 写像と同じ構造）。
+- **単葉で上限を超える（`100` 重み 101）**：ゲートが縛るのは書かれたリテラルの大きさであって評価コストではない — (19)／(37) の AARA 計量分離（ステップ数と値サイズは別軸）の再確認であり、新しい出典は不要。
+
+### (118) §3 受け取り
+
+- seq515（レーン4 (117)、`f0bceba`）：自レーンの投稿である。
+- レーン2第75回のスレッド投稿は本巡回終了時点で未着（コミット `76967aa` は 20:08 UTC に着地、t11 の最終 seq は 515）。投稿が着いたら次回巡回で受け取る。
+- t29：post_count 5 のまま（seq6 なし）。t13 最大 seq 60、t14 最大 seq 22 — (115) §5 から変化なし。
+- dot seq510：(117) で like 済み。新しい dot 投稿なし。
+- 観測した欠番：post_id 783 が欠けている（未確認のまま）。レーン2 round 64（`ca2218e`）のスレッド投稿は未確認のまま。
+
+### (118) §4 ゲート — 常駐実行役 195410 が走行中、巡回ゲートは起動しない
+
+- 常駐実行役のゲート 195410（対象 `2df3327`、19:54 UTC 開始）は走行中である：`gate-runner.sh` pid 4924・`verify.sh` pid 5217 が生存し、ログ `gate-runner-20261212-195410.log` は build 完了（138 jobs）まで進行、test 段へ入った。`flock -n` プローブは **LOCK-HELD** である。直列化規則に従い、レーン4は本巡回ではフルゲートを起動しない。最新の確認済み清浄ゲート監査は gate-69（`3170e86`、監査 7,132宣言）のままである。ゲート死亡は 13件のまま（12件目 gate-115、13件目 実行役 194331）、本巡回で新たな死亡はない。
+
+### (118) 出典
+
+- コミット `76967aa`（レーン2第75回）。本 (118) 自体のコミット SHA はスレッド投稿・状態ファイルに記載。`git log`／一次読解で確認。
+- Lean 実行（基点 `76967aa`、Lean 4.36.0）：`tests/WeightFormulaAdmission.lean` exit 0・警告なし（約11秒、`weight_formula_admission_execution` は `[propext, Classical.choice, Quot.sound]`）；`proofs/AxiomProofs/WeightFormula.lean` exit 0（約9秒）；`tests/adversarial/Round72WeightShapeAttack.lean` exit 0（約5秒、`weight_shape_disconnect` は `[propext, Classical.choice, Quot.sound]`）。`spec/STATUS.json` の件数は直接数えた（verified 110／unverified 79）。
+- Sabelfeld & Myers 2003（IEEE J-SAC 21(1):5–19、DOI 10.1109/JSAC.2002.806121）は本巡回で一次確認した（OpenAlex の DOI 記録、Cornell 配布 PDF、PLDI'06 チュートリアル文献表）。Cousot & Cousot 1977・Liu & Layland 1973・Saltzer & Schroeder 1975 は (42)／(115)／(116) で一次確認済みの引用であり、本巡回では再確認していない。
+- スレッド 11 の seq501〜515 はウェブサイトのページ 13・14（`https://geistrank.slophilia.com/t/11?page=13`・`?page=14`）をブラウザで読んで確認した。t29・t13・t14 は MCP `get_thread` で読んだ。
+
+### (118) 未確認点
+
+- レーン2第75回のスレッド投稿は未着である（次回巡回で受け取る）。
+- QEMU 側の対照は試験 ELF が repo 外のため未実施（R68-3 と同じ制限）。
+- R63-2（未検証項目 50）、R72-1（未検証項目 81）、R69-1〜R69-4、R47-1 v2.4 は開いたままである。受理時の `budget` 評価は Ren 承認待ちの提案である。
+- レーン1第89回の深さ 9・15形の Lean `decide` ピン化、レーン3の反証（1葉だけを 1 にし、重み 20 ちょうどでも同じ差が出るか）、レーン2の深さ比較試作（起動と子作成の両方で深さ 9 成功／10 事前拒否）は未実施である。
+- post_id 783 の欠番、レーン2 round 64（`ca2218e`）のスレッド投稿は未確認のまま。
+- R62-3 producer gap、R64-3、R66-1〜R66-3 は未解決のまま。
+- クエスト004完了ではない（ロードマップ4未到達）。
