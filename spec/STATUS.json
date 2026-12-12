@@ -173,11 +173,19 @@
         "propext",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "fuel-bounded evaluation evalFuel/runClosedFuel: every node and every repeat iteration consumes fuel (closures are first-class values, so function application is fuel-accounted); soundness (any successful run at any fuel yields a Value.Rel-related value, at int type exactly the runClosedWeighted result) and completeness (some fuel bound, and every larger bound, runs any accepted program to a related value), so computed repeat counts beyond the gate-fixed fuel are refused (loopFuel_none_of_lt: fuel < count implies refusal) while fuel never changes the answer. Fuel is an evaluator-step bound only: arbitrary-precision Int/Nat value size, memory and wall-clock are not bounded, and connecting fuel to the VM budget is not done",
+      "theorem": "AxiomLang.evalFuel_adequate_sound / evalFuel_sound / evalFuel_exists_fuel / loopFuel_none_of_lt / runClosedFuel_some / runClosedFuel_int_some / hasType_runClosedFuel_exists / runClosedFuel_none_iff",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [
     "text parser into Raw (not built)",
-    "Proof Gate beyond type checking: permission/resource verification (not built)",
+    "Proof Gate permission/capability verification (not built); fuel bounds evaluator steps only, not value size/memory/wall-clock, and is not yet connected to the VM budget",
     "QEMU RISC-V bare metal (not built)",
     "noninterference (not modelled)",
     "VM compile of lam/app/repeat (closures/loops not built); jump instructions (ite uses both-branch select, pure fragment only)",
@@ -193,6 +201,6 @@
   "verification": {
     "command": "./scripts/verify.sh",
     "last_run": "2026-12-12",
-    "result": "exit 0, no warnings. Axiom audit now enumerates the Lean environment via collectAxioms (870 declarations in AxiomLang/AxiomProofs/AxiomVM modules, including private/macro-generated) against allowlist [propext, Quot.sound, Classical.choice], and fails if any src/+proofs/ .lean file is not an imported/audited module. Token scan, warning gate and all-tests execution retained from previous hardening."
+    "result": "exit 0, no warnings. Axiom audit enumerates the Lean environment via collectAxioms (1592 declarations in AxiomLang/AxiomProofs/AxiomVM modules, including private/macro-generated) against allowlist [propext, Quot.sound, Classical.choice], and fails if any src/+proofs/ .lean file is not an imported/audited module. Token scan, warning gate and all-tests execution retained."
   }
 }

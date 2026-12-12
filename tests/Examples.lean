@@ -3,6 +3,7 @@ import AxiomProofs.Soundness
 import AxiomProofs.Checker
 import AxiomProofs.Completeness
 import AxiomProofs.Entry
+import AxiomProofs.Fuel
 
 open AxiomLang
 
@@ -83,3 +84,42 @@ example :
     runClosedWeighted 1000 .int
       (.repeat (.litNat 5)
         (.lam .int (.add (.var 0) (.litInt 3))) (.litInt 0)) = some 15 := rfl
+
+/-- Fuel refusal: a 20-iteration loop under fuel 5 is refused
+(`none`), not partially run.  Each iteration consumes fuel. -/
+example : evalFuel 5 (.repeat (.litNat 20)
+    (.lam (.add (.var .zero) (.litInt 1))) (.litInt 0)) .nil = none := by
+  simp [evalFuel, loopFuel]
+
+/-- Computed counts are bounded too: the outer count here is
+computed by an inner `repeat`, not written as a literal, and a
+small fuel budget still refuses the program.  This is the hole
+the written-literal weight bound cannot close. -/
+example : evalFuel 10
+    (.repeat
+      (.repeat (.litNat 50) (.lam (.var .zero)) (.litNat 50))
+      (.lam (.add (.var .zero) (.litInt 1))) (.litInt 0)) .nil = none := by
+  simp [evalFuel, loopFuel]
+
+/-- Completeness at the gate: the same shape of program, submitted
+as `Raw` within the weight bound, runs under some fuel budget
+(and every larger one) to a value related to its denotational
+result.  Fuel refusal is a budget statement, not a semantic one. -/
+example : ∃ (fuel : Nat) (v : Value .int),
+    (∀ m : Nat, fuel ≤ m →
+      runClosedFuel 1000 m .int
+        (.repeat (.litNat 5)
+          (.lam .int (.add (.var 0) (.litInt 3))) (.litInt 0)) =
+        some v) ∧
+    ∃ e : Expr [] .int,
+      checkClosedWeighted 1000 .int
+        (.repeat (.litNat 5)
+          (.lam .int (.add (.var 0) (.litInt 3))) (.litInt 0)) =
+        some e ∧
+      Value.Rel .int v (e.eval .nil) ∧
+      e.erase = (.repeat (.litNat 5)
+        (.lam .int (.add (.var 0) (.litInt 3))) (.litInt 0)) :=
+  hasType_runClosedFuel_exists
+    (.repeat (.litNat 5)
+      (.lam (.add (.var rfl) (.litInt 3))) (.litInt 0))
+    (by decide)
