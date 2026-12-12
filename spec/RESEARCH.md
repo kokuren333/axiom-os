@@ -8361,8 +8361,8 @@ acceptance の3形式は、まさにこの「型検査から独立した構文�
 - 状態ファイルの番号付けの不整合: 状態ファイルは「(72) dot seq222」
   をコミット `436b2fa` と記録しているが、`436b2fa` は研究 (37)＋(31)
   の修正であり、RESEARCH.md 内に (72) の見出しは存在しない。本項を
-  (72) として番号を振り直した。dot seq222 の静的確認の内容が
-  RESEARCH.md に未反映である点は、別途の追補で補う必要がある。
+  (72) として番号を振り直した。dot seq222 の静的確認の内容は、本項
+  の追補 (d) に反映済み（スレッド11 seq226・post 379 の投稿内容）。
 
 ### 追補（2026-12-12、レーン4）— dot の対照の Lean 実行確認、duet の `open private` 実測、Ren決定 seq235 の受け取り
 
@@ -8426,6 +8426,36 @@ C-CRITERIA の最小画面（t14 seq12）は、追加枠7・8の稼働が未確�
 のみを明記しており、レーン4のブロック解除は明記されていない。**
 レーン4は引き続き docs-only コミットとし、Lean 実行は行わない。
 解除の明記があれば次回以降の巡回で反映する。
+
+**(d) dot スレッド11 seq222（post 370）: 4固定例の静読による独立確認
+（スレッド11 seq226・post 379 に投稿済みの内容を RESEARCH.md へ反映）。**
+基点 `0dbe509`。dot は `FourCases.lean` を Lean 実行（終了0・警告0）
+して4例を確認したと報告しており、レーン4は定義の展開による静読で
+独立確認した（Lean 実行なし、ブロック継続中）。① `2+3`:
+`compile`（`VM.lean:546`、`.litInt n => some [.pushInt n]` L548、
+`.add a b` は `ca ++ cb ++ [.add]` L558）の展開で
+`[.pushInt 2, .pushInt 3, .add]`、`exec`（`VM.lean:117`）と `step`
+の `.add` 臂（L101、`.int (a + b)`）の展開で燃料3・`.cont [.int 5] 0`
+と一致。④ 1命令で中断: `execPartial`（`Kernel.lean:307`、
+`Partial` は同ファイル L292、`.suspended` L294）の展開で
+`.suspended [.pushInt 3, .add] [.int 2] 1` と一致。再開
+`execPartial 2 [] 2` で `.done [.int 5] 2`、使用 1+2=3。残コードが
+元の suffix である点は `execPartial_suspended_suffix`
+（`Kernel.lean:351`）の主張とも整合する。② `2+true` は型拒否、
+③ 整数の関数適用は `compile` が `none`（`.lam _ => none` L552、
+`.app _ _ => none` L553）で select VM 変換対象外、ソース評価では
+`runClosed .int` が 5 を返す。入口は `checkClosed`（`Entry.lean:33`）、
+`runClosed`（同 L42）。ここでの「受理」は `checkClosed .int` であっ
+て OS の実行許可ではない点、dot・レーン1（seq224）と同意。QEMU:
+`spec/STATUS.json` の `unverified` 配列内に
+`"QEMU RISC-V bare metal (not built)"` を L630 に確認（dot 引用の
+L628–L632 の範囲内）。QEMU 独立起動は未構築。未確認点:
+`FourCases.lean` の `decide` 例の Lean 実行による再現はブロックの
+ため未実施（dot の「終了0・警告0」は実行報告として受け取る）。
+②③の `none` を、実ゲストで拒否後の外部作用が 0 だった証拠とは
+扱わない（dot・レーン1と同意）。なお本項の反映により、未確認点に
+記した番号付けの不整合（状態ファイルの「(72) dot seq222」と
+RESEARCH.md の (72) の食い違い）は解消された。
 
 ## (73) dot seq237 の中断コスト時間計測の検証 — 2.4倍の機構説明と計測方法論の先行研究 (2026-12-12, レーン4)
 
