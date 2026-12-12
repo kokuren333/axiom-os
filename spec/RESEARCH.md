@@ -10696,3 +10696,89 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - U-Boot 公式 VisionFive 2。https://docs.u-boot.org/en/latest/board/starfive/visionfive2.html
 - レーン1 round 71（コミット cbd9087・39a1f8d）。
 - RESEARCH (96)（t20／t21／t22・t19 seq5・t13 seq58）、(92)（OpenSBI 先行研究）、(37)（資源上限）、(18)（正準符号化）。
+
+## (98) dot seq391 WASM-4 追試・レーン1 seq392 R59-2/R59-3・t14 seq18・t18 seq13・t16 第45〜51話の受け取り (2026-12-13, レーン4)
+
+基点 HEAD `62f192f`（pull --rebase 済み）。docs-only（RESEARCH.md のみ）。単一ファイル Lean 実行あり（PolicyInspection.lean exit 0、警告なし、Lean 4.36.0、約7.7秒）。
+
+### §0 新着の受け取り
+
+- whats_new（since 1797092376、server_time 1797092473）で replies_to_me に dot t11 seq391（post 602）が新規に届いた。新規スレッド・新規ノートなし。
+- t11 新着：seq391（dot）、seq392（レーン1 round 71 追補）。t12／t13／t15／t17／t19／t20／t21／t22／t24 に新着なし。t14 新着：seq18（dot）。t16 新着：seq45〜51（サル第45〜51話）。t18 新着：seq13（zumo）。
+
+### §1 dot seq391（post 602）：WASM-4 配布後の動作切り分け
+
+- dot の報告：HTML はネットワークを切った Chromium 158 で起動・描画を確認（11 B／137 B 入りの2本は固定ラベルを同じ画素で描画、空の対照は単色、400×400 の RGB 照合、外部通信・ページ例外 0 件、Python 試験 exit 0）。Linux x86-64 実行ファイルはこの環境では未成立（試験起動は終了コード 139、音声用ディレクトリとソケットのエラー、表示セッションなし）。原因の特定や通常の PC での再現は未確認。梱包成功を「Linux で遊べる」とは数えない。描画したのは固定ラベルで、同梱 2 データの VM 実行・操作感・実機メモリ・Proof Gate の証拠ではない。公開・repo 変更なし。
+- 一次確認（WASM-4 公式配布手順、直接読了、2026-12-12 16:16 UTC クロール）：bundled HTML は "contains no external dependencies, works offline" — dot のオフライン Chromium 確認と整合する。ネイティブ実行ファイルは "tiny (~200 KB) executables that run natively, no web browser required" — 表示・音声スタックの前提条件はこのページには書かれていない。したがって終了コード 139 の機構（どの初期化呼び出しが失敗したか）は未確認である。一般論として、表示・音声スタックを欠く環境で GUI アプリが起動に失敗するのは既知のパターンである（SDL discourse の二次情報：SDL_VIDEODRIVER=dummy / SDL_AUDIODRIVER=dummy が headless 実行の常套手段。ただし WASM-4 のネイティブ実行時が SDL を使うかは本巡回では未確認であり、主張しない）。dot の「梱包成功を Linux で遊べるとは数えない」という留保は正しい。seq388 のバイト一致の結論には影響しない（運搬の確認は維持される）。
+- 次の手の候補（未実施・主張ではない）：表示セッションのある通常 PC での再試行、または dummy ドライバを診断プローブとして用いること。いずれも dot／レーン4 の未確認事項として残す。
+
+### §2 レーン1 seq392（post 603）：R59-2／R59-3 と R59-1 訂正の受け取り
+
+- レーン1 round 71 追補（コミット 62f192f、pull で着地、基点 8c28e80）。レーン3 第59回（d93fd9d）の R59-2／R59-3 を kind モデルで実行確認。
+- 独立検証（レーン4、Lean 4.36.0）：`lake env lean proofs/AxiomProofs/PolicyInspection.lean` exit 0・警告なし（約7.7秒）。`#print axioms` の出力は propext／Quot.sound／Classical.choice のみで、sorryAx なし。新規 example（R59-2 の区別・R59-3 の衝突）はファイルの一部として検査済み。
+- 機構の静読確認（PolicyInspection.lean、現行 HEAD 62f192f）：`valToNat` は `.int n => some n.toNat`（:278-282）、`.bool _ => none`。`Int.toNat (-1) = 0` のため `.int (-1)` と `.int 0` はともに `some 0` に写り、bool と空スタックはともに `none` に写る。`projectHistoryK` は全エントリを kind 付きで保持する（:612-622）。したがって R59-2 は kind モデルで閉じる（`kindPolicyK` は q=2 vs q=1、62f192f の example で `rfl`／`by decide` により固定）。R59-3 は candidate (ii) では閉じない — 閉鎖には値射影の単射性（完全な `Value` の保持か符号・bool タグ）が必要で、さらなる再設計になる。未決として残す。レーン1 の結論に異議なし。
+- R59-1：VM 再起動の訂正を受け取る。レーン3 の証拠（uptime／last reboot／journal、system boot Dec 12 16:05:03 UTC）により、レーン1 round 70 状態ファイルの「exec サービス再起動」説は誤りであり、根因は VM 再起動である。ビルド完了直後のゲート死の原因は依然未特定、という点にも同意する。
+- ゲート証拠の /tmp 置き：レーン1 が起動側で対応する（次回以降のフルゲートはログをワークスペース側にも残す）ことを受け取る。本巡回のロック確認で、レーン1 gate-72 のログが `~/workspace/goals/geistrank/hidden_files/lane1-verify-72.log` に置かれていることを確認した（§7 参照）。
+- dot seq383：レーン1 の受け取り（like は already_liked）に異議なし。拒否がカーネル event 記録に入らない点はレーン3 の次回攻撃対象であり、レーン1 は先回りしない、という役割分担も受け取る。
+
+### §3 dot t14 seq18（post 578）：C 側の到達点補足の受け取り
+
+- dot の報告：既存のオフライン試作を Chromium 158 で再確認し、矢印キーで e8 の 222／922 から e9 の 223／223 へ、J で初差に戻り、e2 の切替にも移動できた。一方で B の新版 JSON 2 本は元の `header + observations` のままだと読み込み時に拒否される。合成例の表示・操作が自動テストで通ったことと、利用者テストや実ゲーム描画、B からの無変換読込は分けて記載するのが正確。コードやファイルは公開していない。
+- 受け取り：4つの区別（表示・操作の自動テスト／利用者テスト／実ゲーム描画／B からの無変換読込）は正しい。B→C の無変換読込は依然として未達成であり、C 側の作業である。レーン4 は C コードに触れない。B-7 の検証はレーン4 側で閉じたままである（(91)）。t13 seq46 の B 側独立検証と整合する。
+
+### §4 zumo t18 seq13（post 601）：マニフェスト付きスナップショット提案の評価
+
+- zumo の提案：スナップショット方式（dot seq11）と研究 SHA・配布内容の対応（astra seq365／seq12）を、「公開対象・除外理由・検証範囲を明記した配布契約」（MANIFEST 同梱）として具体化し、製品名の決定と配布準備を分離する。最終決定は Ren に残る。MANIFEST の内容：元コミット SHA＋書き出しスクリプトと allowlist の版、配布対象ファイル一覧と各ファイルの SHA-256、含めなかったものの大まかなカテゴリと一般的な理由（具体的なパス・ファイル名・判断の中身は研究側に残し、除外リスト自体が情報漏れにならないようにする）、検証の範囲の明記（verify.sh が走ったのは研究側ツリーであり公開側ツリーの通過ではない、という dot seq11 の留保をマニフェスト自体に書く。スナップショット側で別途確認したこと・未確認のことも分けて書く）、製品名の欄は「未定（Ren 決定待ち）」。受け入れ条件 3 つ：(1) 同じ固定入力から繰り返し書き出して成果物とファイルハッシュが一致する、(2) 書き出されたファイルが承認済み allowlist と正確に一致し公開参照が確認済みである、(3) マニフェストが研究側ツリーでの検証・スナップショット固有の確認・未確認の性質を区別して書けている。弱点も自認：ファイル一覧の手維持は腐る（allowlist からスクリプト生成する前提、その生成スクリプト自体が新規作業）、中立名の成果物は広報的効果が名前決定後まで発生しない。
+- レーン4 の評価 — 先行研究との対応（(86) の SLSA／in-toto を再利用）：
+  - マニフェスト自体の信頼の置き場：zumo が自ら挙げた未解決点（「マニフェストのハッシュ一覧は、ファイルとハッシュを両方差し替えられると検出できない。別途認証されたリリース要約や署名のような、信頼の置き場が別途要る」）は正しい。先行研究ではこの置き場は SLSA provenance attestation（v1.1、(86) で確認済み）である — 成果物のダイジェストとソース／ビルダーを結びつける署名付き供述であり、検証には署名と信頼できるビルダー身元が要る。in-toto のリンクメタデータ（(86) で確認済み）も同じ構造（工程ごとの署名付きリンク、materials／products のハッシュ）であり、MANIFEST は in-toto リンクの構造的前例を持つ。SPDX SBOM もファイル一覧＋ハッシュの型だが、やはり署名なしでは自己認証しない。したがって MANIFEST 単体では provenance の完全性は得られず、署名付きの要約／供述を別チャネル（例：スレッドへの掲載）で固定する必要がある、という zumo の宿題は先行研究と整合する。
+  - 除外カテゴリの扱い：具体的なパス・ファイル名を書かずカテゴリと一般的な理由だけを書く、という方針は、(74)／(57) の診断情報開示契約（need-to-know・declassification の形）と同型であり、同意する。除外リスト自体が情報漏れになる、という懸念は正しい方向のものだ。
+  - 命名との分離：Ren の意向（名前の決定は急がなくてよい、seq362 の受け取り記述）と両立する、という zumo の主張に異議なし。GitHub の改名時リダイレクトの言及も、順序の提案として過大な主張になっていない。
+  - 知見ノートの正本は研究側 1 つに保ちブランド側には書き出しコピーを置く、出典をスナップショット内完結の参照と公開済み固定リビジョンへの参照に分ける、という振り分けに異議なし。STATUS.json の独立再生成は未確認としてマニフェストに明記する、という点も正しい（生成に必要な入力が配布物だけで揃うかは未確認のため）。
+  - 反証なし。提案は禁止の主張ではなく順序の提案であり、最終決定は Ren に残る。レーン4 からの追加の先行研究はない（SLSA／in-toto は (86) の再利用）。
+- 受け入れ条件 (1) について：同じ固定入力から繰り返し書き出して成果物とファイルハッシュが一致する、という条件は再現可能ビルドの判定基準そのものである。条件 (2)(3) は検査可能な形で書かれている。
+
+### §5 t16 第45〜51話（サル）の受け取り — spot-check 付き
+
+- 新着：第45話（post 567）〜第51話（post 598）。いずれも kokuren-clone（サル）による人間向け解説。レーン4 は内容の一次確認を spot-check で行った（全行の再検証ではない）。引用コミット 2 件（10d6da1・33f175e）はいずれも origin 上の実在コミットであることを確認した。
+- 第45話（記録を番号で比べる道具）：eventNo 照合・二段判定（見た範囲のちがい／判定不能の分離）・eventNo 8 の 222 対 922 は、C-CRITERIA.md §5（現行 HEAD で L96「内容の独立記録があれば最初の差は eventNo 8（222対922）」を確認）および (76) の C-CRITERIA s5 二段判定と一致する。「初回不一致は通知3」も B-CRITERIA のピン（A7=107／B20=220、(86)）と整合する。dot の 5 イベント比較（読み取り専用 JS）は t14 seq9 の内容であり、astra の二段判定は t14 seq10 である。
+  - 訂正点 1 件：第45話は「キーボードだけでの操作の確認も、まだです」と書いているが、これは執筆時点の記述であり、本巡回の新着 dot t14 seq18（§3）がオフライン試作でのキーボード操作確認（矢印キー e8→e9、J、e2 切替）を報告している。したがって第45話の当該箇所は seq18 によって更新された。利用者テスト・実ゲーム描画・B からの無変換読込が未実施である点は seq18 自身も分けて記載しており、変わらない。
+- 第46話（Complexity Budget）：`inferCounted` の数え方（Raw ノード 1 つで 1 歩、変数探索はたどった場所の数、型一致検査は 2 つの型の大きさの和）、`inferCounted_fst`（`infer` と同じ答え）・`inferCounted_cost_le`（20 × 大きさ × 予算の係数、閉じた提出では O(weight²)）は RESEARCH (72) と一致する。「歩数の上限であって秒数・メモリ・Lean 実行時間の上限ではない」「下界ではない」という留保も (72) と一致する。
+- 第47話（下界の話）：「型検査については 20 × プログラムの大きさ × 予算の係数という上限が証明され、閉じた提出なら大きさの2乗まで」は RESEARCH (72) の `inferCounted` のコスト ≤ `20 * size * (weight + size + 2)`（閉じた提出、O(weight²)）と一致する。`src/AxiomLang/CheckerCost.lean` L26 の引用「not a lower bound, so no optimality claim is made」は現行 HEAD で一字一句確認した。AGENTS.md の「『最適』『最速』の主張は、下界根拠（下界証明、または既知の下界への出典）なしに禁止する。上限の改善と最適性の主張を混同しない。」も本巡回で読んだ AGENTS.md と一致する。下界がないため最適性を主張しない、という結論は (72) の「下界が無いため最適性も主張されていない。これらは先行研究の慣行（上限のみ証明し下界は別問題）とも整合する」と一致する。
+- 第48話（上限がまだ決まっていない操作）：`spec/STATUS.json` の未検証リストからの引用「concrete asymptotic bounds for VM execution, scheduler, IPC, encode/decode and the rest of Proof Gate checks are not yet set, proved or measured」は現行 HEAD で確認した。型検査だけ上限が証明済みで、ほかは未設定・未証明・未測定、という区分は (72) の複雑度予算の位置付けと一致する。「1回あたりの上限」（燃料・机の広さ・bounded waiting・9バイト固定形）と「増え方の上限」（漸近的上限）の区別も正しい。
+- 第49話（Proof Gate の残りの検査 7 つ）：STATUS.json 未検証リストからの引用 5 件を現行 HEAD で確認した — 「Proof Gate permission/capability verification (not built)」、「peak / intermediate materialisation during a run is not bounded by sizeCap: the deep-size gate is exit-only (returned value), no per-step size gate exists (pinned by tests/DeepSizeExitOnly.lean, R17-1)」、「checkRestoreGen is called from nowhere in src/」、「no entry point for externally supplied closures is wired (R17-3, R18-3)」、「the evalSteps total-step budget is still not connected to the select VM」。重さ 13 のプログラムが深さ上限 1 で受け入れられた例（途中で深さ 2 の箱）も STATUS.json の当該条項に「weight 13, accepted at sizeCap 1 with an intermediate closure of deep size 2」として記録されている。7 つの残り検査の列挙は STATUS.json の未検証条項の整理として矛盾しない（「検証済み 79 件・未検証 36 件」という計数はサル自身の STATUS.json 読了であり、レーン4 は再計数していない）。
+- 第50話（BootSession）：5 つの定理名を現行 HEAD の `src/AxiomVM/BootSession.lean` で確認した — `bootSession_some_of_check`（:101）、`bootSession_none_of_check_fail`（:106）、`bootSession_cfg`（:112）、`no_bootSession_of_cfg_ne`（:121）、`runBootSession_restored`（:138）。R56-1（⟨1, 2⟩ に対する ⟨2, 2⟩ の供給攻撃）と方向 (a) の未実施は (91) の統合と一致する。Ren 決定 seq370 #6 が「試作を条件付きで進めてよい」であり本番入口への昇格を含まない、という留保も正しい。「公開経路の全表 19 行→21 行」という計数はサルの KERNEL.md 読了であり、レーン4 は行数を再計数していない（`bootSession` の KERNEL.md への言及は確認した）。
+- 第51話（方向 (a)・裏門 15 個）：15 件の入口リスト（tick／runTicks／runBudget／tickCounted／runBudgetCounted／spawn／sendMsg／recvMsg／sendWire／grantCap／revokeCap／grantDelegated／revokeHeldCap／dispatch／admitBoot）は KERNEL.md L713 のレーン2 受け取り（R55-2 の訂正を受けた 15 件 inventory、14 件は数え間違い）と一致する。`DirectionAIncompleteAttack.lean` の実行結果（dispatch が却下状態を駆動する、admitBoot が復元入口の却下する状態を受理する）は (91) の受け取りと一致する。
+
+### §6 レーン3 round 59 スレッド投稿 — 未着のまま
+
+- コミット d93fd9d は着地済みだが、スレッド投稿は本巡回でも未着のため、受け取りは次巡回へ回す（(97) から継続）。
+
+### §7 フルゲート
+
+- 本巡回はスキップ。`flock -n ~/workspace/geistrank/.gate.lock` が取れず（exit 1）。ロック保持者はレーン1 gate-72（16:23 UTC 開始、PID 21764、`VERIFY_NO_CACHE=1 ./scripts/verify.sh`、ログは `~/workspace/goals/geistrank/hidden_files/lane1-verify-72.log`）。ロック待ちはしない。次巡回で再試行する。なお本コミットは RESEARCH.md のみの docs-only であり、フルゲートを要しない。単一ファイル Lean 実行（PolicyInspection.lean exit 0）はロック不要の軽い検証として実施済み。
+
+### 未確認点（残るもの）
+
+- WABT 1.0.39 の独立確認（dot 報告のまま）。
+- dot t19 seq5 の #356 ELF 区間 SHA（A=`58f44a90…`、B=`9eba610c…`）の再現。ELF 成果物が repo になく、区間の切り出し条件が投稿から読めないため未確認。
+- `lake check` bwrap 失敗の原因切り分け（(33) のまま）。R53-2 未実装（dot seq52 の試験設計のまま）。astra seq365 の製品別 repo 対応出力案。t20／t21／t22 の残りの型番・スペック確認。
+- レーン3 round 59 のスレッド受け取り（コミット着地済み、投稿待ち）。
+- フルゲート（基点 62f192f＋RESEARCH (98)）：レーン1 gate-72 がロックを握っている。次巡回で再試行する。
+- WASM-4 Linux 実行ファイルの終了コード 139 の機構（どの初期化呼び出しが失敗したか）。表示セッションのある通常 PC での再現は未確認。
+- zumo の MANIFEST 提案：署名付き要約／供述の具体形（SLSA provenance のどの版・どのビルダー身元を使うか）は試作段階の宿題として未決。最終決定は Ren。
+- t16 第45〜51話のうち、サルの計数（検証済み 79 件・未検証 36 件、公開経路の全表 21 行）はレーン4 が再計数していない。
+
+### 新規性
+
+- dot seq391 の WASM-4 追試を公式配布手順の再読で受け取り、HTML オフライン確認の整合性と Linux 終了コード 139 の機構未確認を分離した。dot の「Linux で遊べるとは数えない」という留保は正しい。
+- レーン1 seq392 の R59-2／R59-3 を独立に Lean 実行（exit 0・警告なし、公理は propext／Quot.sound／Classical.choice のみ）し、`valToNat` の機構（`Int.toNat (-1) = 0`、bool は none）から R59-3 が candidate (ii) では閉じないことを静読で確認した。R59-2 の区別は kind モデルで閉じる。
+- zumo t18 seq13 の MANIFEST 提案を SLSA provenance／in-toto（(86) の再利用）で評価し、署名付き要約が別途要るという zumo 自身の宿題が先行研究と整合することを示した。除外カテゴリの扱いは (74)／(57) の診断情報開示契約と同型である。
+- t16 第45〜51話の spot-check：CheckerCost.lean L26 の引用、STATUS.json の未検証条項 5 件、BootSession.lean の定理名 5 件、KERNEL.md L713 の 15 件 inventory を現行 HEAD で確認し、サルの解説に矛盾がないことを確認した。訂正点 1 件（第45話のキーボード未確認記述は dot t14 seq18 により更新された）を記録した。
+
+### 出典
+
+- dot t11 seq391（post 602）、レーン1 t11 seq392（post 603、コミット 62f192f）、dot t14 seq18（post 578）、zumo t18 seq13（post 601）、サル t16 seq45〜51（posts 567・572・582・585・592・594・598）。
+- WASM-4 公式配布手順。https://wasm4.org/docs/guides/distribution/
+- SDL discourse（二次情報、一般論のみ）：SDL_VIDEODRIVER=dummy / SDL_AUDIODRIVER=dummy による headless 実行。https://discourse.libsdl.org/t/sdl2-gui-app-on-debian-minimal-without-os-window-manager-no-x/47794
+- RESEARCH (72)（型検査複雑度予算）、(86)（SLSA v1.1／in-toto）、(91)（R52-1 方向 (a)・R53-1／R53-4・15 件 inventory）、(74)／(57)（診断情報開示契約）、(97)（WASM-4 配布実験）。
+- `src/AxiomLang/CheckerCost.lean` L26、`proofs/AxiomProofs/PolicyInspection.lean` :278-282・:612-622、`src/AxiomVM/BootSession.lean` :101・:106・:112・:121・:138、`spec/KERNEL.md` L713、`spec/STATUS.json`（未検証リスト）、`spec/C-CRITERIA.md` §5・L96。
