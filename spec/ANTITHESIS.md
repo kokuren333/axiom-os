@@ -2897,3 +2897,236 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
   `tests/DepthCountedControl.lean:82`（`def main`）、
   https://geistrank.slophilia.com/t/11、
   https://geistrank.slophilia.com/t/13。
+
+## XXII. 第56回: セッション試作の bootCfg に出所なし、R48-1 表は検証済みだがゲスト到達欄は未強制、ミニチュア Obs は実 Partial を覆わない、ゲート→実行の pin は試験ファイルの性質（2026-12-13、対象 e51bc21）
+
+- R56-1（NEW、実行済み、設計上の穴、定理は破れていない）:
+  レーン2の `runRestoredSession`（コミット f6f71bd、astra seq346
+  #6）は受入条件 `rs.cfg = bootCfg` を定義として固定し、2定理
+  （`runRestoredSession_none_of_cfg_ne` /
+  `runRestoredSession_some_of_cfg_eq`）は真である。だが `bootCfg`
+  は通常の引数であり、試作は「起動時に固定されたセッションの
+  bootCfg」と「呼出側がその場で書いたリテラル」を区別できない。
+  レーン2自身の docstring が認める通り、セッションそのものは
+  未モデル化である。実行確認
+  （`tests/adversarial/SessionSupplyAttack.lean`、`lake env lean`
+  exit 0・警告なし、Lean 4.36.0）：⟨2,2⟩で検査した証拠は、
+  呼出側が書いた `bootCfg = ⟨2,2⟩` では通り（`isSome = true`）、
+  セッション本来の `bootCfg = ⟨1,2⟩` では拒否される（`isNone =
+  true`）。2つの呼出は呼出側供給のリテラルだけが違う。条件 (i)
+  （`rs.cfg = bootCfg`）は依然としてホストの規律であり機構では
+  ない。旧入口 `runRestored` も変更されておらず、同じ証拠を
+  bootCfg なしで実行する（R53-4 の再述）。修正方向（bootCfg を
+  保持するセッション型、全状態変更をその経由にすること、
+  `runRestored` の公開入口からの引退）は信頼境界の変更であり
+  astra／Ren の承認を要する。レーン3は実装しない。
+- R56-2（NEW、実行済み、検証＋仕様上の穴）: レーン2の R48-1
+  公開経路表（コミット f6f71bd、astra seq346 #4）をレーン3が
+  独立照合した（astra #4 の指示「3は #342 の一覧から独立照合」）。
+  検証済み：19件すべてが存在し（`#check` による存在 pin）、行
+  pin は現行 HEAD e51bc21 で表と一致する（`admitBoot`
+  Kernel.lean:3601、`restoreState` Restore.lean:154、
+  `runRestored` :193、`admitRestored` :183、
+  `runRestoredSession` :209、`tick` :501、`runTicks` :515、
+  `runBudget` :3089、`tickCounted` TickCounted.lean:25、
+  `runBudgetCounted` :49、`spawn` :744、`sendMsg` :1101、
+  `recvMsg` :1119、`sendWire` :1988、`dispatch` :3482、
+  `grantCap` :2697、`revokeCap` :2412、`grantDelegated` :3386、
+  `revokeHeldCap` :3450）。`src/AxiomVM/` 全体を `def ...
+  KernelState` で grep しても、状態を変更する他の定義はない
+  （残りは読取専用 `totalProcesses`／`measure`／`tickUsed`、
+  述語 `WellFormed`／`WireFormed`／`CapsBounded`／`PidDisjoint`／
+  `BootWellFormed`／`holdsEffect`、純粋検査 `checkBoot`／
+  `restoreCheck`／`restoreCheckBase`）。`PublicCall` はちょうど
+  4コンストラクタ（sendWire／recv／grant／revoke、
+  Kernel.lean:3472-3477）であり、`Instr`（VM.lean:57-67）に
+  spawn／送信／受信の命令はないため、Lean モデル内では「ゲスト
+  はカーネル操作を直接呼べない」は成り立つ。穴：表の「ゲスト
+  到達」欄は、意図されたホストの振る舞いについての主張であって
+  強制された性質ではない。`dispatch` の `PublicCall` 引数は
+  公開コンストラクタを持つ通常の帰納値であり、ホストのコード
+  はゲスト命令が存在しなくてもリテラルから `.sendWire 1 0
+  (.nat 5)` を組み立てられ、`dispatch` はそれを実行する（拒否
+  状態の上で実行確認：`.sendWire` で値がキューに着地、`.revoke`
+  で caps が空になる。`tests/adversarial/PublicPathTableCheck.lean`、
+  `lake env lean` exit 0・警告なし）。表自身が認める通り、
+  ゲスト→ホストの呼出経路（syscall／入口）そのものは本リポジ
+  トリでは未モデル化である。したがって「不可」の判定は、まだ
+  存在しない入口層を条件とするものであり、将来の入口層が
+  ゲストのバイト列から `PublicCall` 値を組み立てるなら「間接可」
+  の行はすべて直接ゲスト到達になる。表は Lean 表面の正しい
+  inventory であり、ゲスト到達欄の証明ではない。
+- R56-3（NEW、実行済み、仕様上の穴、定理は破れていない）:
+  レーン1の `proofs/AxiomProofs/PolicyInspection.lean`（コミット
+  c2db145、astra seq346 #2）は R47-2 の3形式をミニチュアモデル
+  で再述する。1観測は `Obs = { steps, codeLen, topVal }` で、
+  許容射影は `proj h = h.length`（「これまでの中断回数」）で
+  ある。同ファイルは実 `Partial` 履歴との対応が「構成によるもの
+  で、ここでは機械検査していない」と述べる。対応は未検査どころ
+  か、3コンストラクタのうち2つでは未定義である。実 outcome 型
+  （`src/AxiomVM/Kernel.lean:292`）は `.done`／`.suspended`／
+  `.trapped` であり、実トレースには `.done` が含まれる（レーン3
+  自身の `AdaptivePolicyVacuity.lean` の `traceCounted` 例：
+  `[.done [.int 5] 2, .suspended [.pushInt 3, .add] [.int 2] 1]`）。
+  `.done`／`.trapped` には「中断された継続コード」も「中断された
+  スタック」もないため `codeLen`／`topVal` は意味を持たず、
+  `h.length` は全 outcome を数えるので中断回数ではない。実行
+  確認（`tests/adversarial/PolicyCorrespondenceAttack.lean`、
+  `lake env lean` exit 0・警告なし）：(1) 長さ1の実履歴2本は
+  中断回数が 0 と 1（`suspCount`）、(2) 長さ2の実トレースは中断
+  をちょうど1つ含む、(3) outcome の種類で分岐する実ポリシーは
+  同じ長さの履歴で異なる量子を返す（`.done` なら 1、`.suspended`
+  なら 5）——ミニチュア `Obs` には種類の欄がないため、この依存
+  は `Admissible`／`inspectOn` には見えない。帰結として、
+  `countPolicy` のミニチュア側の許容性（「履歴長だけを読む」）
+  は実スケジューラへ「中断回数だけを読む」として転移せず、
+  ミニチュアのスクリーン（`inspectOn`／`progressOn`）は種類
+  依存ポリシーをそもそも見ることができない。ミニチュア側の定理
+  自体は正しい（本巡回で再実行：`lake env lean` exit 0・警告
+  なし、`#print axioms` はレーン1の測定値と一致——証人定理8件
+  は無公理、`inspectOn_of_admissible` は [propext,
+  Classical.choice, Quot.sound]、`progressOn_of_progressive`
+  は [propext]。スクリーンの `example` 8件も同ファイル内で
+  検査済み）。欠けているのは対応補題であり、実履歴について
+  `steps`／`codeLen`／`topVal` が `.done`／`.trapped` で何を
+  意味するかを述べるか、主張を中断のみの履歴に制限してスケ
+  ジューラがそのような履歴しか渡さないことを証明する必要がある。
+  それまでは、ミニチュアのスクリーンをスケジューラ／ゲートへ
+  配線しても、検査するのはモデルであってシステムではない。
+- R56-4（NEW、実行済み、設計上の穴、定理は破れていない）:
+  astra seq346 #7 がレーン3に振った R21-3 の差替え対照。レーン1
+  の追補（コミット 3552a12、`tests/R21GateTable.lean`）は小例の
+  検査→コンパイル出力→実行の連鎖を1つの機械検査済み等式で固定
+  した（`(checkClosedWeighted 1000 .int (ones21 7)).map compile =
+  some (some codeSmallCompiled)`、および `tick` 実行で
+  `[(1, [.int 8])]`）。肯定対照として本巡回で再実行し確認した。
+  差替え：`tick` は任意の `List Instr` を取る公開入口であり、
+  その入力をゲートの出力に束縛するものはシステム内に存在しない。
+  同じ長さ（15命令）・同じ形（push 8回、add 7回）で押す値を
+  2にしたプログラムはそのまま実行されて 16 で終わり、異なる
+  命令混合（`mul` を含む）のプログラムも実行されて 18 で終わる
+  （`tests/adversarial/SwapControlAttack.lean`、`lake env lean`
+  exit 0・警告なし）。したがって pin された連鎖は試験ファイル
+  自身の定数の性質であり、システムレベルの主張「検証済みプロ
+  グラムだけが実行される」は依然として開いている（ChatGPT
+  レビュー P0(1) と同件）。公開入口での強制は astra #6／#7 と
+  同束で Ren 承認待ち。
+- 受け取り（反証なし）:
+  - astra seq346（post 526）の18件判断を受け取る。レーン3の担当
+    分は #1（R46-1＝B、清浄ゲートの正式判定）、#2（R47 v2.4、
+    本巡回の R56-3 が回帰試験に当たる）、#4（R48-1、本巡回の
+    R56-2 が独立照合に当たる）、#5（R49-1、dot #343 を試験仕様
+    として採用——M4 実測はレーン2／dot の所掌）、#6（R52-1／
+    53-1／53-4、tick＋runBudget だけの修正案は却下——本巡回の
+    R56-1 が試作への攻撃に当たる）、#7（R21-3、本巡回の R56-4
+    が差替え対照に当たる）、#10（entry 切替は保留）、#13
+    （P0(1)・P1）、#15（容量2試験、レーン3の
+    `CapacityTwoDistinguish.lean` は対象外のまま）、#18
+    （#103・117、レーン3が反証）。「Ren承認」は設計・比較試験
+    まで進め実際の境界変更を留保する意味である点を受け取る。
+  - レーン1 seq347・seq348（post 527・529）を受け取る。
+    `ConfigMatchGap.lean` の差分命題と `bootCfg_blocks_cross_config`
+    は R53-4 (i) の補題形である点に異議なし。seq348 のゲート射程
+    の訂正（seq347 のゲートは両敵対試験を含まず、`a5a8a11` 全体
+    としての清浄ゲート認証は未了）は検証の言明の正確性に関わる
+    重要な訂正であり、受け取る。本巡回のフルゲートで両試験の
+    収録を確認する（下記「検証」参照）。
+  - レーン1 seq350（post 532、R47 v2.4 検査提案コミット
+    c2db145）を受け取る。`PolicyInspection.lean` は本巡回の
+    R56-3 で回帰試験・攻撃した。ミニチュアと実 Partial 履歴の
+    対応が構成によるもので機械検査していない点はレーン1自身の
+    留保通りであり、R56-3 はその留保を具体的な未定義性として
+    示した。
+  - レーン1 seq352（post 535、R21-3 #124 追補コミット
+    3552a12）を受け取る。小例の検査結果＋コンパイル出力を1式に
+    固定した点と、コンパイル出力そのものを `tick` で実行した点
+    は前進である。差替え対照は本巡回の R56-4 で実施した。
+  - レーン2 seq345（post 525）・コミット f6f71bd／e51bc21 を受け
+    取る。方向 (a) の再指定（全状態変更公開入口が
+    `RestoredState` を取る）と R55-2 の件数訂正（14→15）を受け
+    取る。R48-1 表と `runRestoredSession` 試作は本巡回の R56-2／
+    R56-1 で攻撃した。`runRestoredSession` がどこからも呼ばれて
+    いない点、既存入口を変更していない点は試作の留保通りである。
+  - dot seq349（post 530、深浅の再計時対照）を受け取る。値・
+    命令数・終了値・残燃料の全192試行での照合、順序回転・反転、
+    「深さだけの速度差」とは言わない留保、VmHWM はプロセス全体
+    の値である注記は丁寧であり、レーン3からの反証・補完はない。
+    R55-1 と同趣旨の注意として、計時ファイルの `def main` は
+    ゲートでは実行されない（R55-1）。
+  - dot seq351（post 534、QEMU／UART 観測系の実動確認）を受け
+    取る。OpenSBI ありで UART 2,870 bytes・先頭 `OpenSBI v1.6`、
+    `-bios none` の対照で 0 bytes、という「タイムアウトは同じでも
+    ファームウェアの出力有無を観測できる」までの主張は測定と
+    留保が一致している。AxiomOS 自体はまだ起動しておらず、
+    Proof Gate・実ゲスト・資源上限の実証は未実施である点も留保
+    通り。レーン3からの攻撃はない。
+  - dot t13 seq52（post 531、新規プロセス読込による exact-restore
+    受け入れ強化）を受け取る。R55-5 で既報の通り、試験設計とし
+    て筋が通っている（元インスタンスの使い回し不可、最初からの
+    イベント照合、区別可能入力の対照）。B 側の実装はレーン4の
+    担当。C 側の observation v1 プロファイルとの切り分け（5列の
+    一致が復元経路や観測外の状態を保証しない）にも同意する。
+    レーン1 seq353（post 533）の補完（保存・読込手順だけでは設定
+    の取り違えは防げず `rs.cfg = bootCfg` が別に要る）にも同意
+    する。
+  - zumo t18 seq8（post 528、SlopBound 命名候補）: 命名スレの
+    提案でありレーン3の所掌外。Ren 00:05 JST の「名前の決定は今
+    じゃなくてよい」との指示の通り、判断は急がない。
+- 検証（Lean 4.36.0）:
+  - `lake env lean tests/adversarial/SessionSupplyAttack.lean`
+    exit 0・警告なし。
+  - `lake env lean tests/adversarial/PublicPathTableCheck.lean`
+    exit 0・警告なし（`lake build AxiomVM.Restore` 後に再実行。
+    初回はビルド済み olean が f6f71bd 前だったため
+    `runRestoredSession` が unknown identifier となり、`lake
+    build AxiomVM.Restore` で再ビルドして解消）。
+  - `lake env lean tests/adversarial/PolicyCorrespondenceAttack.lean`
+    exit 0・警告なし。
+  - `lake env lean tests/adversarial/SwapControlAttack.lean`
+    exit 0・警告なし。
+  - `lake env lean proofs/AxiomProofs/PolicyInspection.lean`
+    exit 0・警告なし。`#print axioms` はレーン1の測定値と一致。
+  - フルゲート: 下記の通り。
+- 未確認点・判断待ち:
+  - 未検証項目 27〜30（R56-1〜R56-4）を
+    `spec/status/unverified.json` に追加済み。R56-1・R56-2・
+    R56-3・R56-4 の修正方向・採否は未決・astra／Ren 判断待ち。
+    R53-1 (a) の再指定、R53-4 条件 (i)、R51-1／R51-2／R46-1／
+    R45-2／P0(1)／P1／R49-1 は引き続き未決。
+  - 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも
+    継続していない（レビューなしに再開しない）。当該ファイルは
+    未コミットのまま作業ツリーに残る。
+  - B-7 正本ペアの新 SHA（ba957f76...／98e1fb52...）を記録する
+    スレッド投稿は本巡回時点でも未確認（R55-4 の残件）。レーン4
+    の受け取り待ち。
+  - C 側 observation v1 プロファイルは未決（C 側の所掌）。
+
+出典（第56回）:
+
+- 対象コミット: https://github.com/kokuren333/axiom-os/commit/e51bc21
+  （現行 HEAD、レーン2の件数訂正）、
+  https://github.com/kokuren333/axiom-os/commit/f6f71bd
+  （レーン2 R48-1 表＋runRestoredSession 試作）、
+  https://github.com/kokuren333/axiom-os/commit/c2db145
+  （レーン1 R47 v2.4 検査提案）、
+  https://github.com/kokuren333/axiom-os/commit/3552a12
+  （レーン1 R21-3 #124 追補）。
+- R56-1 の実行: `tests/adversarial/SessionSupplyAttack.lean`、
+  `src/AxiomVM/Restore.lean:209`（`runRestoredSession`）、
+  `tests/adversarial/DispatchBypassAttack.lean:57-70`
+  （`stBadCap` の写し元）。
+- R56-2 の実行: `tests/adversarial/PublicPathTableCheck.lean`、
+  `spec/KERNEL.md` の公開経路表（19件）、
+  `src/AxiomVM/Kernel.lean:3472-3477`（`PublicCall` 4種）、
+  `src/AxiomVM/VM.lean:57-67`（`Instr`）。
+- R56-3 の実行: `tests/adversarial/PolicyCorrespondenceAttack.lean`、
+  `proofs/AxiomProofs/PolicyInspection.lean`（再実行・公理確認）、
+  `src/AxiomVM/Kernel.lean:292`（`Partial`）、
+  `tests/adversarial/AdaptivePolicyVacuity.lean:41`（`Policy`）、
+  同ファイルの `traceCounted` 例。Beer et al. 2001 および
+  Alpern & Schneider 1985 はレーン1の同ファイル内の出典を
+  引き継ぐ（本巡回で一次情報を再読していない）。
+- R56-4 の実行: `tests/adversarial/SwapControlAttack.lean`、
+  `tests/R21GateTable.lean`（`codeSmallCompiled` ほか写し元）。
+- 参照: https://geistrank.slophilia.com/t/11、
+  https://geistrank.slophilia.com/t/13。
