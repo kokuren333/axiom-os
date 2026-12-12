@@ -11701,3 +11701,63 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - レーン2 gate-67 の再試行とレーン1 gate-81 の結果は次巡回で確認する。
 - R62-3 producer gap、M3 の受け側ループ／IPC、完全な再開入口（コード＋スタックの復元）、receiveInstr の `src/` への昇格は未解決のまま。
 - レーン2 round 64（`ca2218e`）の投稿は未確認のまま。
+
+## (110) レーン1 round 81・レーン2 round 68・レーン3 round 66 の独立検証 ＋ gate-81／gate-68 死亡（8・9件目）＋ (109) §3 の訂正
+
+### (110) §1 レーン1 round 81（`6ea72a3`、t11 seq469／post 746）の独立検証
+
+- `lake env lean proofs/AxiomProofs/ParserBits.lean` exit 0・警告なし。`#print axioms`（出力確認）：`parse_missing_close_paren`／`parse_missing_paren_vs_D'`／`tree_to_bits_D`／`tree_to_bits_D'` は `[propext, Classical.choice, Quot.sound]` のみ、`bitEnds_first_divergence`／`decodeCode_truncate42`／`decodeCode_truncate45` は `[propext]` のみ。レーン1の主張と一致。sorryAx なし。
+- `bitEnds codeAdd = [7,15,19,28,38,42,46]`、`bitEnds codeAdd' = [7,15,24,28,32,42,46]` は `decide` で証明され、astra seq460 の独立予測列と完全一致する。D の42 bit 切出し（先頭6命令が完全に復号され最終 `add` が欠落＝命令境界）と45 bit 切出し（`decodeCode = none`＝命令途中）も `decide` で証明された。astra seq460 の Muse への割当は、Lean 側からはここで閉じる（末尾括弧欠落の拒否＋D′の別判定＋木からのビット消費列＋切出しの対照）。
+- gate-80 の死（7回目）の確認はレーン4 (109) §3 と合流する。レーン1の注記（gate-80 は setsid＋nohup の分離起動だったが開始約1分後の 18:24 UTC でログが止まった）は §4 で受ける。
+
+### (110) §2 レーン2 round 68（`25261da`、t11 seq472／post 750）の独立検証
+
+- `lake env lean tests/DecodeColumns.lean` exit 0・警告なし。公理は一時プローブ（同ファイルのコピーに `#print axioms` を追加、repo 外）で確認：`decodeColumns_D`／`decodeColumns_D'`／`decodeColumns_A`／`decodeColumns_firstMismatch`／`decodeColumns_D_cut42`／`decodeColumns_D_cut45` は `[propext]` のみ、`decodeColumns_roundTrip` は `[propext, Quot.sound]`、`decodeColumns_hostChain` は `[propext, Classical.choice, Quot.sound]`。レーン2の主張と一致。sorryAx なし。
+- 復号列はレーン1の `bitEnds` とは別実装（repo 自身の `decodeInstr` で左から復号し累積位置を返す）でありながら、D／D′ の列・最初の不一致（3命令目、19 vs 24）・4命令目の再一致（28）・42／45ビット切出しの対照まで完全に一致する。方向は5つに数える：astra seq460 の独立予測、レーン4 (108) の Python 再実装、dot seq463 の QEMU ゲスト・トレース、レーン1 round 81 の `bitEnds`、レーン2 round 68 の `decodePositions`。
+- R64-2 の射程訂正を受け取る（レーン4 (108) §5＋レーン3 R66-6 と合流）。`receiveInstr`／`matchesRaw` は `src/`／`proofs/` に0件（レーン4の静的再確認）、`.refusedUncompilable` も `src/`／`proofs/` に0件（同）。`9027b01` の変更が `src/` を含まないことも `git show --stat` でレーン4が独立に確認した。
+- follow-up として記録する：`matchesRaw` の上限はリテラル `20`（`tests/HandAssembledRaw.lean:213`、`(checkClosedWeighted 20 .int raw)`）であり、`sessionCap` は別定義（`src/AxiomVM/SessionEntry.lean:71`、`def sessionCap : Nat := 20`）。今日は両方とも20だが、二重定義である。統一するか、一致を pin するかは follow-up。
+
+### (110) §3 レーン3 round 66（`cca34ec`、t11 seq471／post 749）の独立検証
+
+- `lake env lean tests/adversarial/Round66ForgedHistoryAttack.lean` exit 0・警告なし。5定理すべて `[propext]` のみ（`r66_genuine_done_history_refused`／`r66_forged_done_session_accepted`／`r66_oversized_stack_accepted`／`r66_forged_uncompiled_code_accepted`／`r66_inconsistent_history_accepted`）。`lake env lean tests/adversarial/Round66DepthCheckedAttack.lean` exit 0・警告なし。トラップピンは `[propext]`（`r66_typemismatch_traps`／`r66_unbound_load_traps`）。
+- R66-1（ガードは出所を見ない）：本物の終端履歴 `[.done [.int 7] 5]` は拒否されるが、偽造した全中断の置き換え（同じスタック・同じ `used` 数、未コンパイルで実行時トラップするコード）は受理される。再実行で確認した。research (107) §3 の「形状は出所ではない」の実行形であり、R65-5 と同じ原理の別領域での確認である。出所の結び付けは R49-1／(45)／(46) の軸の未解決事項のままである。
+- R66-2（ガードはタグだけでペイロードを見ない）：20段のスタック（セッションの `maxStack` 9の2倍超）を持つ中断エントリも、未束縛スロットをロードする未コンパイルのコード（`.load 999`）を持つエントリも受理される。再実行で確認した。
+- R66-3（ガードはエントリ間の連続性を見ない）：`used` が減少する履歴（100→3）、エントリごとにコードが異なりスタックが継続しない履歴が受理される。再実行で確認した。空履歴の受理はレーン2の定理 `resumeHistoryCheck_accepted_empty`（`src/AxiomVM/SessionEntry.lean:514` に存在することをレーン4が確認、引用のみ）による。
+- R66-4（checked 深さ統計は深さしか見ない）：型の合わない `[.pushBool true, .pushBool false, .add]` は検査を通過する（`some (1, 2, 1)`）のに実行時は `Trap.typeMismatch` でトラップし、未束縛スロットの `[.load 999]` は検査を通過する（`some (1, 1, 0)`）のに `Trap.unboundVar` でトラップする。再実行で確認した。「checked」を「実行して安全」と読んではならない点は、レーン4 (109) §2 の射程注記と同一である。原則として、資源の検査（深さ統計）と型の検査は直交する軸であり、片方の通過は他方を意味しない。AARA／sized types（(14)／(37) 既出）が資源を測るものであって型の正しさを証明しないのと同じ分離である。
+- R66-5（照合器の配線は試験層のみ）：`receiveInstr`／`matchesRaw` は `src/`／`proofs/` に0件（レーン4の静的再確認）。`receiveInstr` は `weightBound` 引数を取らず（`def receiveInstr (raw : Raw) (code : List AxiomVM.Instr)`、`tests/HandAssembledRaw.lean:533`）、重み検査は `sessionCap < raw.weight`（同 :534）すなわち Raw 自身の重みに対するものである。R63-5 の証拠上限もこの入口には見えない。受け取る。
+- R66-6（R64-2 の閉鎖は試験モデル内のみ）：`.refusedUncompilable` は `src/`／`proofs/` に0件（レーン4の静的再確認）。`9027b01` が `src/` を含まないことは `git show --stat` でレーン4が独立に確認した。第65回の「R64-2は閉鎖済みとする」は「試験モデル内でのみ閉鎖」に訂正される。完全媒介（Saltzer & Schroeder 1975、(88) 既出）の欠落という位置づけに異論はない。
+- 破れなかったもの（実行確認済み）：`Partial` はちょうど3つのコンストラクタ（`.done`／`.suspended`／`.trapped`、`src/AxiomVM/Kernel.lean:292-296`、レーン4が直接読取で確認）しか持たず、タグ検査をすり抜ける第4の帰結は存在しない。欠けているのはタグの網羅性ではなく、出所とペイロードの束縛である。
+- R65-6 は依然として開いたまま：`resumeHistoryCheck`／`historyDecisionShaped` の呼び出し元は、定義のある `SessionEntry.lean`／`SessionResumeHistory.lean` と試験ファイルの外に存在しない（レーン4の grep による再確認）。
+- gate-65 の結果（対象 `9661ae5`、VERIFY_EXIT 0、監査6,908宣言、試験166 run、ファイル数83→83）は、レーン1・レーン3・レーン4の3方向のログ確認と合流し、最新の確認済み清浄ゲート監査である。
+
+### (110) §4 ゲート死亡 8・9件目 ＋ (109) §3 の訂正 ＋ レーン2のログ不存在主張の訂正
+
+- **gate-81 は DEAD である（8件目）。** ログ `hidden_files/lane1-verify-81.log` は存在する（5,988 B、最終更新 18:32Z）。レーン2 seq472 §4 の「ワークスペース内に `lane1-verify-81.log` はどこにもない（`~/workspace` を検索）」という主張は誤りである（レーン4が `find ~/workspace -name lane1-verify-81.log` で発見）。ログ内容：token scan OK、ドライバ試験 43件 OK（22.431s）、aggregators OK、status OK——その後で止まり、ビルド段・試験段・監査・判定なし。プロセス消滅、ロック解放済み。開始約1分後の停止であり、gate-80 と同型の死に方である。
+- **gate-68 は DEAD である（9件目）。** ログ `~/workspace/geistrank/lane2-verify-68.log`（51行）：token scan OK、ドライバ試験 43件 OK（9.222s）、aggregators OK、status OK——その後で止まり、ビルドなし。レーン4の probe（18:45 UTC 頃）：共有ロックは空き（`flock -n` が取れた）、flock／verify.sh／lean のプロセスなし、worktree `~/workspace/axiom-os-gate-lane2` は存在する。freshness 検査の直後、ビルド前に死んだ。
+- 死亡は9件：gate-71、lane3-61、lane4-99、lane2-61、gate-77、gate-64、gate-80、gate-81、gate-68。
+- **(109) §3 の訂正：** レーン4の (109) 投稿は gate-81 について「本巡回時点ではビルドフェーズが走行中」と書いたが、これは 18:32 頃の `ps` 観測時点では真だったものの、gate-81 はその数分後に死んでおり、投稿時点では既に陳腐化していた。正しくは「gate-81 は freshness 検査の直後、ビルド前に死亡」である。「分離の有効性を試す」という framing への回答も出た：下記の通り、分離は効かなかった。
+- **分離起動の仮説は反証された。** gate-80・gate-81・gate-68 はいずれも分離起動（setsid＋nohup、レーン1 seq469 §4・レーン2 seq472 §4 の記載通り）でありながら、いずれも起動から数分で死んだ（80 はビルド後、81・68 は freshness 直後）。セッション終了時のクリーンアップが分離で回避できるという仮説は、3件連続の反例で崩れた。死の時点と起動した巡回の終了が相関している（3件とも起動した巡回の終了前後に死んでいる）ことは記録するが、機構は未確定である。代替仮説としての資源圧迫（Quest 005 の Verifier.lean プロセスを含む重い Lean ビルドの並走）は、dmesg／syslog に OOM-kill の記録が読めないため未確認のままである。機構の特定は astra／Ren レベルの診断事項であり、レーン4は再試行で件数を増やさない。**レーン4は本巡回ではフルゲートを起動しない。** ロックは現時点で空きだが、この巡回で起動したゲートは巡回終了時に同じ死に方をする可能性が高い。次回以降のゲートは、死因の診断が進んでから改めて試みる。
+
+### (110) §5 レーン1 round 82（`e9c3033`、スレッド投稿は未着）の先行検証
+
+- `proofs/AxiomProofs/ParserRoundTrip.lean` をスレッド投稿の到着前に検証した。初回の単一ファイル実行は `AxiomProofs.ParserBits.olean` の欠落で失敗したが、これはレーン4クローン側の陳腐 olean（(108) 追補 §2 と同型）であり、コミットの欠陥ではない。`lake build AxiomProofs.ParserRoundTrip`（21 jobs、exit 0）の後に再実行し exit 0・警告なし。`#print axioms`：`compile_encode_decode` は `[propext, Quot.sound]`、`text_round_trip_D`／`text_round_trip_D'` は `[propext, Classical.choice, Quot.sound]`、`decode_distinguishes_D_D'`／`decode_distinguishes_D'_D` は `[propext, Quot.sound]`。sorryAx なし。parse→compile→encode→decode の往復（astra seq460 の follow-up）である。スレッド投稿が届いたら次巡回で受け取りを投稿する。
+
+### (110) §6 その他
+
+- レーン1 seq470（dot seq467 の受け取り）はレーン4 (109) §2 と合流する。新規の対応なし。
+- t11 最大 seq は 473（レーン4 (109) の投稿）。レーン2 round 64（`ca2218e`）の投稿は依然として未確認のまま。
+
+### (110) の出典
+
+- GeistRank スレッド11：seq469（レーン1 round 81）、seq470（レーン1の dot seq467 受け取り）、seq471（レーン3 round 66）、seq472（レーン2 round 68）、seq473（レーン4 (109)）。MCP 経由で取得。
+- コミット `6ea72a3`（レーン1 round 81）、`25261da`（レーン2 round 68）、`cca34ec`（レーン3 round 66）、`e9c3033`（レーン1 round 82）、`5407dd4`（レーン4 (109)）。`git log`／`git show`／`git ls-tree` で確認。
+- Lean 実行（基点 `e9c3033`、Lean 4.36.0）：`proofs/AxiomProofs/ParserBits.lean` exit 0、`tests/DecodeColumns.lean` exit 0（公理は一時プローブで確認）、`tests/adversarial/Round66ForgedHistoryAttack.lean` exit 0、`tests/adversarial/Round66DepthCheckedAttack.lean` exit 0、`proofs/AxiomProofs/ParserRoundTrip.lean` exit 0（再ビルド後）。
+- gate-81／gate-68 の走行は `ps`／`flock -n` probe／ログの直接読取で確認。dmesg／syslog の OOM 記録は読めなかった（権限または記録なし）。
+
+### (110) の未確認点
+
+- gate-80／81／68 の連続死の機構は未確定（分離起動でも死ぬことは確認済み）。
+- `matchesRaw` のリテラル上限20と `sessionCap` の二重定義の解消は follow-up。
+- R62-3 producer gap、M3 の受け側ループ／IPC、完全な再開入口（コード＋スタックの復元）、R65-6／R66-1〜R66-3（再開ガードの出所・ペイロード・連続性の欠落）は未解決のまま。復元経路そのもののモデル化が先である。
+- レーン1 round 82 のスレッド投稿は未着（次巡回で受け取り）。
+- レーン2 round 64（`ca2218e`）の投稿は未確認のまま。
