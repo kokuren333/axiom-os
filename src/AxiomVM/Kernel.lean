@@ -67,9 +67,14 @@ normalised by `queueOf`/`setQueue` instead of shadowing messages.
 Queues are bounded: `sendMsg` fails when the channel already holds
 `st.capacity` messages, where `capacity` is kernel configuration
 fixed in the state at creation and changed by no operation (the
-bounded-queue option (a) of lane 4 research (8), `spec/RESEARCH.md`;
-the bound is per channel -- the number of channels itself is not
-bounded, and one message's `Value` size is not bounded either).
+bounded-queue option (a) of lane 4 research (8), `spec/RESEARCH.md`).
+Channel entries are likewise bounded by the kernel-fixed
+`maxChannels`: sending on a new channel at the entry limit fails
+(`sendMsg_new_channel_at_limit`), no operation changes
+`maxChannels`, and in a well-formed state within the entry bound
+the total queued message count is at most
+`maxChannels * capacity` (`WellFormed.totalQueued_le`).  That bounds message count, not
+bytes: one message's `Value` size is still unbounded.
 Not modelled (see `spec/KERNEL.md`): capability grant
 or revocation between running processes, blocking receive, priority/fairness beyond
 round-robin order, heap bounds, effects in the language, and any
@@ -221,6 +226,17 @@ structure KernelState where
       The literal default only keeps existing state literals
       elaborating; a real kernel initialisation sets it explicitly. -/
   capacity : Nat := 1024
+  /-- Maximum number of channel entries: kernel configuration fixed
+      when the state is created, changed by no operation
+      (`tick_maxChannels` / `spawn_maxChannels` /
+      `sendMsg_maxChannels` / `recvMsg_maxChannels`).  Together with
+      `capacity` this bounds the total queued message count by
+      `maxChannels * capacity` in a well-formed state within the
+      entry bound (`WellFormed.totalQueued_le`); one message's
+      `Value` size is
+      still unbounded.  The literal default only keeps existing
+      state literals elaborating. -/
+  maxChannels : Nat := 256
 deriving Repr
 
 /-- Outcome of running a bounded quantum.  `used` counts executed
@@ -808,14 +824,20 @@ theorem findProcess_eq_some_of_mem :
 /-- Send a value to a channel as the resident process `pid`.
     Requires that process to hold `Cap.send chan` and the channel
     queue to be below the kernel-fixed `st.capacity` (a full queue
-    fails the send; nothing is dropped or overwritten); appends at
-    the tail (FIFO).  Only `boxes` changes. -/
+    fails the send; nothing is dropped or overwritten) and the
+    resulting channel-entry count to stay within the kernel-fixed
+    `st.maxChannels` (sending on a new channel at the entry limit
+    fails; sending on an existing channel never grows the count);
+    appends at the tail (FIFO).  Only `boxes` changes. -/
 def sendMsg (st : KernelState) (pid chan : Nat) (v : Value) :
     Option KernelState :=
   match findProcess st.ready pid with
   | some p =>
       if Cap.send chan ∈ p.caps
-          ∧ (queueOf st.boxes chan).length < st.capacity then
+          ∧ (queueOf st.boxes chan).length < st.capacity
+          ∧ (setQueue st.boxes chan
+              (queueOf st.boxes chan ++ [v])).length
+            ≤ st.maxChannels then
         some { st with
           boxes := setQueue st.boxes chan (queueOf st.boxes chan ++ [v]) }
       else none
@@ -964,6 +986,56 @@ theorem sendMsg_queue_length_le {st st' : KernelState} {pid chan : Nat}
         omega
       · simp at h
 
+/-- Sending on a channel with no existing entry when the entry
+    count is already at `maxChannels` is rejected, whatever
+    capabilities the sender holds: channel creation cannot grow
+    kernel memory without bound. -/
+theorem sendMsg_new_channel_at_limit {st : KernelState}
+    {pid chan : Nat} {v : Value}
+    (hnew : chan ∉ st.boxes.map Prod.fst)
+    (hlim : st.maxChannels ≤ st.boxes.length) :
+    sendMsg st pid chan v = none := by
+  have hfilter :
+      st.boxes.filter (fun e => !(e.1 == chan)) = st.boxes := by
+    rw [List.filter_eq_self]
+    intro e he
+    by_cases he1 : e.1 = chan
+    · exact absurd (he1 ▸ List.mem_map.mpr ⟨e, he, rfl⟩) hnew
+    · simp [he1]
+  unfold sendMsg
+  cases hfind : findProcess st.ready pid with
+  | none => rfl
+  | some p =>
+      simp only []
+      split
+      · rename_i hcond
+        have hC := hcond.2.2
+        unfold setQueue at hC
+        rw [hfilter] at hC
+        simp only [List.length_append, List.length_cons,
+          List.length_nil] at hC
+        omega
+      · rfl
+
+/-- A successful send keeps the channel-entry count within
+    `maxChannels`, enforced by the send itself. -/
+theorem sendMsg_boxes_length_le {st st' : KernelState}
+    {pid chan : Nat} {v : Value}
+    (h : sendMsg st pid chan v = some st') :
+    st'.boxes.length ≤ st.maxChannels
+      ∧ st'.maxChannels = st.maxChannels := by
+  unfold sendMsg at h
+  cases hfind : findProcess st.ready pid with
+  | none => simp [hfind] at h
+  | some p =>
+      simp only [hfind] at h
+      split at h
+      · rename_i hcond
+        injection h with h
+        subst h
+        exact ⟨hcond.2.2, rfl⟩
+      · simp at h
+
 /-- No operation changes the kernel-fixed capacity: a process
     cannot raise its own queue bound by scheduling, spawning, or
     sending/receiving. -/
@@ -987,6 +1059,46 @@ theorem spawn_capacity {parent child : Process} {st st' : KernelState}
 theorem recvMsg_capacity {st st' : KernelState} {pid chan : Nat}
     {v : Value} (h : recvMsg st pid chan = some (v, st')) :
     st'.capacity = st.capacity := by
+  unfold recvMsg at h
+  cases hfind : findProcess st.ready pid with
+  | none => simp [hfind] at h
+  | some p =>
+      simp only [hfind] at h
+      split at h
+      · cases hq : queueOf st.boxes chan with
+        | nil => simp [hq] at h
+        | cons w rest =>
+            simp [hq] at h
+            obtain ⟨-, h'⟩ := h
+            subst h'
+            rfl
+      · simp at h
+
+theorem tick_maxChannels (quantum : Nat) (st : KernelState) :
+    (tick quantum st).maxChannels = st.maxChannels := by
+  unfold tick
+  split
+  · rfl
+  · split <;> rfl
+
+theorem spawn_maxChannels {parent child : Process}
+    {st st' : KernelState} (h : spawn parent child st = some st') :
+    st'.maxChannels = st.maxChannels := by
+  unfold spawn at h
+  split at h
+  · injection h with h
+    subst h
+    rfl
+  · simp at h
+
+theorem sendMsg_maxChannels {st st' : KernelState} {pid chan : Nat}
+    {v : Value} (h : sendMsg st pid chan v = some st') :
+    st'.maxChannels = st.maxChannels :=
+  (sendMsg_boxes_length_le h).2
+
+theorem recvMsg_maxChannels {st st' : KernelState} {pid chan : Nat}
+    {v : Value} (h : recvMsg st pid chan = some (v, st')) :
+    st'.maxChannels = st.maxChannels := by
   unfold recvMsg at h
   cases hfind : findProcess st.ready pid with
   | none => simp [hfind] at h
@@ -1065,6 +1177,52 @@ theorem sendMsg_recvMsg_empty {st st' : KernelState}
   exact ⟨{ st' with boxes := setQueue st'.boxes chan [] }, rfl,
     queueOf_setQueue_same st'.boxes chan []⟩
 
+/-- A channel with no entry has the empty queue. -/
+theorem queueOf_eq_nil_of_not_mem {boxes : Mailboxes} {chan : Nat}
+    (h : chan ∉ boxes.map Prod.fst) : queueOf boxes chan = [] := by
+  induction boxes with
+  | nil => rfl
+  | cons e rest ih =>
+      obtain ⟨c, q⟩ := e
+      simp only [List.map_cons, List.mem_cons, not_or] at h
+      simp [queueOf, Ne.symm h.1, ih h.2]
+
+/-- Rewriting an existing channel's queue never grows the entry
+    count (used by `recvMsg_wellFormed`). -/
+theorem setQueue_length_le_of_mem {boxes : Mailboxes} {chan : Nat}
+    (h : chan ∈ boxes.map Prod.fst) (q : List Value) :
+    (setQueue boxes chan q).length ≤ boxes.length := by
+  induction boxes with
+  | nil => simp at h
+  | cons e rest ih =>
+      obtain ⟨c, q₀⟩ := e
+      simp only [List.map_cons, List.mem_cons] at h
+      by_cases hc : c = chan
+      · subst hc
+        have hle : (List.filter (fun e => !(e.1 == c)) rest).length
+            ≤ rest.length :=
+          List.length_filter_le _ rest
+        have hfilter : List.filter (fun e => !(e.1 == c))
+            ((c, q₀) :: rest)
+            = List.filter (fun e => !(e.1 == c)) rest := by
+          simp
+        unfold setQueue
+        rw [hfilter]
+        simp only [List.length_append, List.length_cons,
+          List.length_nil]
+        omega
+      · have hmem : chan ∈ rest.map Prod.fst := by
+          rcases h with h | h
+          · exact absurd h.symm hc
+          · exact h
+        have hih := ih hmem
+        have hcond : (!(c == chan)) = true := by simp [hc]
+        unfold setQueue at hih ⊢
+        simp only [List.filter_cons, hcond, ↓reduceIte,
+          List.length_append, List.length_cons,
+          List.length_nil] at hih ⊢
+        omega
+
 /-! ## Well-formedness invariant
 
 Ready pids unique, channel entries unique, every ready stack
@@ -1082,6 +1240,87 @@ def WellFormed (st : KernelState) : Prop :=
     ∧ (st.boxes.map Prod.fst).Nodup
     ∧ (∀ p ∈ st.ready, p.stack.length ≤ p.maxStack)
     ∧ ∀ chan, (queueOf st.boxes chan).length ≤ st.capacity
+
+/-- Total queued messages across all channel entries. -/
+def totalQueued (boxes : Mailboxes) : Nat :=
+  (boxes.map (fun e => e.2.length)).sum
+
+/-- With unique channel entries, `queueOf` returns exactly the
+    entry's queue. -/
+theorem queueOf_eq_of_mem {boxes : Mailboxes} {chan : Nat}
+    {q : List Value} (hnodup : (boxes.map Prod.fst).Nodup)
+    (hmem : (chan, q) ∈ boxes) : queueOf boxes chan = q := by
+  induction boxes with
+  | nil => simp at hmem
+  | cons e rest ih =>
+      obtain ⟨c, q₀⟩ := e
+      simp only [List.map_cons, List.nodup_cons] at hnodup
+      simp only [List.mem_cons, Prod.mk.injEq] at hmem
+      by_cases hc : c = chan
+      · subst hc
+        rcases hmem with ⟨-, rfl⟩ | hmem
+        · have hrest : queueOf rest c = [] := by
+            have : c ∉ rest.map Prod.fst := hnodup.1
+            clear ih hnodup
+            induction rest with
+            | nil => rfl
+            | cons e rest ih =>
+                obtain ⟨c', q'⟩ := e
+                simp only [List.map_cons, List.mem_cons, not_or] at this
+                simp [queueOf, Ne.symm this.1, ih this.2]
+          simp [queueOf, hrest]
+        · exact absurd (List.mem_map.mpr ⟨(c, q), hmem, rfl⟩) hnodup.1
+      · rcases hmem with ⟨h, -⟩ | hmem
+        · exact absurd h.symm hc
+        · simp [queueOf, hc, ih hnodup.2 hmem]
+
+/-- Total queued message count in a well-formed state is bounded
+    by `maxChannels * capacity`: per-channel capacity times the
+    channel-entry limit.  This bounds message *count*, not bytes:
+    one message's `Value` size remains unbounded. -/
+theorem WellFormed.totalQueued_le {st : KernelState}
+    (hwf : WellFormed st)
+    (hboxes : st.boxes.length ≤ st.maxChannels) :
+    totalQueued st.boxes ≤ st.maxChannels * st.capacity := by
+  obtain ⟨-, hchan, -, hqueue⟩ := hwf
+  have key : ∀ boxes : Mailboxes,
+      (boxes.map Prod.fst).Nodup →
+      (∀ chan, (queueOf boxes chan).length ≤ st.capacity) →
+      totalQueued boxes ≤ boxes.length * st.capacity := by
+    intro boxes
+    induction boxes with
+    | nil => intro _ _; simp [totalQueued]
+    | cons e rest ih =>
+        obtain ⟨c, q⟩ := e
+        intro hnodup hq
+        simp only [List.map_cons, List.nodup_cons] at hnodup
+        have hqhead : q.length ≤ st.capacity := by
+          have h := hq c
+          rwa [queueOf_eq_of_mem (boxes := (c, q) :: rest)
+            (chan := c) (q := q)
+            (by simp [hnodup.1, hnodup.2]) (by simp)] at h
+        have hrest : totalQueued rest
+            ≤ rest.length * st.capacity := by
+          apply ih hnodup.2
+          intro chan
+          by_cases hc : chan = c
+          · subst hc
+            rw [queueOf_eq_nil_of_not_mem hnodup.1]
+            simp
+          · have h := hq chan
+            have heq : queueOf ((c, q) :: rest) chan
+                = queueOf rest chan := by
+              simp [queueOf, Ne.symm hc]
+            rwa [heq] at h
+        unfold totalQueued at hrest ⊢
+        simp only [List.map_cons, List.sum_cons, List.length_cons]
+        calc q.length + (rest.map (fun e => e.2.length)).sum
+            ≤ st.capacity + rest.length * st.capacity :=
+              Nat.add_le_add hqhead hrest
+          _ = (rest.length + 1) * st.capacity := by
+              rw [Nat.add_mul, Nat.one_mul, Nat.add_comm]
+  exact Nat.le_trans (key st.boxes hchan hqueue)
+    (Nat.mul_le_mul_right st.capacity hboxes)
 
 theorem tick_wellFormed {quantum : Nat} {st : KernelState}
     (hwf : WellFormed st) : WellFormed (tick quantum st) := by
@@ -1206,6 +1445,51 @@ theorem recvMsg_wellFormed {st st' : KernelState} {pid chan : Nat}
               exact hqueue c
       · simp at h
 
+/-- The channel-entry bound `boxes.length ≤ maxChannels` is a
+    separate invariant from `WellFormed` (kept separate so the
+    `WellFormed` interface other lanes build on does not change):
+    tick and spawn do not touch `boxes`, send enforces the bound
+    itself (`sendMsg_boxes_length_le`), and receive never grows
+    the entry count. -/
+theorem tick_boxes (quantum : Nat) (st : KernelState) :
+    (tick quantum st).boxes = st.boxes := by
+  unfold tick
+  split
+  · rfl
+  · split <;> rfl
+
+theorem spawn_boxes {parent child : Process} {st st' : KernelState}
+    (h : spawn parent child st = some st') :
+    st'.boxes = st.boxes := by
+  unfold spawn at h
+  split at h
+  · injection h with h
+    subst h
+    rfl
+  · simp at h
+
+theorem recvMsg_boxes_length_le {st st' : KernelState}
+    {pid chan : Nat} {v : Value}
+    (h : recvMsg st pid chan = some (v, st')) :
+    st'.boxes.length ≤ st.boxes.length := by
+  unfold recvMsg at h
+  cases hfind : findProcess st.ready pid with
+  | none => simp [hfind] at h
+  | some p =>
+      simp only [hfind] at h
+      split at h
+      · cases hq : queueOf st.boxes chan with
+        | nil => simp [hq] at h
+        | cons w rest =>
+            simp [hq] at h
+            obtain ⟨-, h'⟩ := h
+            subst h'
+            by_cases hmem : chan ∈ st.boxes.map Prod.fst
+            · exact setQueue_length_le_of_mem hmem rest
+            · rw [queueOf_eq_nil_of_not_mem hmem] at hq
+              simp at hq
+      · simp at h
+
 /-- IPC example: authorised resident send/receive round-trip; a
     resident without the channel capability, and a non-resident
     pid, can neither send nor receive. -/
@@ -1249,6 +1533,20 @@ example :
            fun r => (sendMsg r.2 1 7 (.nat 2)).map
              (fun st' => queueOf st'.boxes 7))
           = some [.nat 2] := by
+  decide
+
+/-- Channel-entry limit: maxChannels 1 with channel 7 present --
+    sending on new channel 8 is rejected even with the capability,
+    sending on existing channel 7 still succeeds. -/
+example :
+    let sender : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.send 7, .send 8], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [sender], finished := [], trapped := [],
+        boxes := [(7, [])], maxChannels := 1 }
+    (sendMsg st 1 8 (.nat 1)).isNone = true
+      ∧ (sendMsg st 1 7 (.nat 1)).isSome = true := by
   decide
 
 /-! ## Examples (checked at build time) -/

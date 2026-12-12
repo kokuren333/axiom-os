@@ -209,6 +209,15 @@
         "Classical.choice",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "M3 channel-entry bound and total queued bound: KernelState.maxChannels is kernel configuration fixed at state creation and changed by no operation (tick/spawn/send/recv preservation); sendMsg succeeds only if resulting channel-entry count <= maxChannels, so sending on a new channel at the entry limit is rejected regardless of capability while sending on an existing channel never grows the count; entry bound kept as separate invariant from WellFormed (tick/spawn boxes unchanged, recv never grows entry count, send enforces bound); in a well-formed state within the entry bound total queued messages <= maxChannels * capacity. Bound is message count, not bytes: single-message Value size unbounded; blocking receive/grant/revocation still not modelled",
+      "theorem": "AxiomVM.Kernel.sendMsg_new_channel_at_limit / sendMsg_boxes_length_le / tick_maxChannels / spawn_maxChannels / sendMsg_maxChannels / recvMsg_maxChannels / tick_boxes / spawn_boxes / recvMsg_boxes_length_le / WellFormed.totalQueued_le",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [
@@ -219,7 +228,7 @@
     "VM compile of lam/app/repeat (closures/loops not built); jump instructions (ite uses both-branch select, pure fragment only)",
     "VM compact binary encoding (LEB128 etc.), byte packing and file format (v0 unary bitstream only); heap memory bound (stack bound only)",
     "VM stack budget (stackDepth) minimality (sufficiency only); value-dependent budget for repeat dynamic count (loops not built)",
-    "capability model integration into Proof Gate / language effects (model only, human approval pending); IPC blocking/wait queues, channel creation/destruction (non-blocking FIFO only); queue-length bound proved per channel, but channel count and single-message Value size unbounded so total memory bound not closed; capability grant/revocation (not built)",
+    "capability model integration into Proof Gate / language effects (model only, human approval pending); IPC blocking/wait queues, channel creation/destruction (non-blocking FIFO only); queue-length and channel-entry bounds proved (total queued messages <= maxChannels*capacity in well-formed states), but single-message Value size unbounded so byte-level total memory bound not closed; capability grant/revocation (not built)",
     "scheduler fairness beyond round-robin order, priority/deadlines, per-process lifetime fuel budget (not proved/built)"
   ],
   "assumptions": [
