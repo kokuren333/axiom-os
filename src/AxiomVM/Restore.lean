@@ -31,8 +31,10 @@ the entry stays admitted while it runs: `Restored` is preserved by
 (`restored_runTicks`) and by a budget-capped run (`restored_runBudget`),
 so `runRestored` never leaves the checked class.  The proof-side
 predicates (`checkRestore`, `checkRestoreBoot`) state the same
-conjuncts as `restoreCheck` here, in the same order; their
-definitional link to this function (`restoreCheck cfg st =
+conjuncts as `restoreCheckBase` / `restoreCheck` here, in the same
+order; `checkRestore` is the proof-side name for the boot-independent
+part and lane 5 keeps it as a thin wrapper onto `restoreCheckBase`.
+Their definitional link to this function (`restoreCheck cfg st =
 checkRestoreBoot cfg.capacity cfg.maxChannels st`, expected by `rfl`)
 is closed by lane 5 in `proofs/AxiomProofs/RestoreReason.lean`
 (`restoreCheck_eq_checkRestoreBoot`), so this module does not reuse
@@ -48,16 +50,26 @@ structure BootConfig where
   capacity : Nat
   maxChannels : Nat
 
-/-- The full restore check, in the boot configuration's numbers:
-    `checkBoot` plus history uniqueness, every queued value
-    packable, the channel-entry bound, and equality of the saved
-    limits with the trusted boot configuration.  All parts are finite
-    scans of the candidate state. -/
-def restoreCheck (cfg : BootConfig) (st : KernelState) : Bool :=
+/-- The boot-independent part of the restore check (thread 11
+    seq 132, stage 1): `checkBoot` plus history uniqueness, every
+    queued value packable, and the channel-entry bound.  This is the
+    single home of the conjuncts shared with the proof-side
+    `checkRestore` (`proofs/AxiomProofs/RestoreCheck.lean`; lane 5
+    keeps that name as a thin wrapper onto this definition).  The
+    boot-configuration match is defined once on top, in
+    `restoreCheck`.  All parts are finite scans of the candidate
+    state. -/
+def restoreCheckBase (st : KernelState) : Bool :=
   checkBoot st
     && decide (st.finished.map Prod.fst ++ st.trapped.map Prod.fst).Nodup
     && st.boxes.all (fun e => e.2.all (fun v => (packValue v).isSome))
     && decide (st.boxes.length ≤ st.maxChannels)
+
+/-- The full restore check, in the boot configuration's numbers:
+    `restoreCheckBase` plus equality of the saved limits with the
+    trusted boot configuration. -/
+def restoreCheck (cfg : BootConfig) (st : KernelState) : Bool :=
+  restoreCheckBase st
     && decide (st.capacity = cfg.capacity)
     && decide (st.maxChannels = cfg.maxChannels)
 
@@ -88,17 +100,31 @@ structure Restored (cfg : BootConfig) (st : KernelState) : Prop where
   capacity : st.capacity = cfg.capacity
   maxChannels : st.maxChannels = cfg.maxChannels
 
+/-- Admission is sound for the boot-independent part: a state
+    passing `restoreCheckBase` satisfies the boot invariant,
+    wire-formedness, history uniqueness and the channel-entry
+    bound. -/
+theorem restoreCheckBase_sound {st : KernelState}
+    (h : restoreCheckBase st = true) :
+    BootWellFormed st ∧ WireFormed st ∧
+      (st.finished.map Prod.fst ++ st.trapped.map Prod.fst).Nodup ∧
+      st.boxes.length ≤ st.maxChannels := by
+  simp only [restoreCheckBase, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨hb, hhist⟩, hall⟩, hlen⟩ := h
+  refine ⟨checkBoot_sound hb, ?_, hhist, hlen⟩
+  intro chan v hv
+  obtain ⟨e, he, hve⟩ := queueOf_mem_entry hv
+  have := List.all_eq_true.mp (List.all_eq_true.mp hall e he) v hve
+  exact this
+
 /-- Admission is sound: a state passing the full restore check
     satisfies the restored-state guarantees. -/
 theorem restoreCheck_sound {cfg : BootConfig} {st : KernelState}
     (h : restoreCheck cfg st = true) : Restored cfg st := by
   simp only [restoreCheck, Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨hb, hhist⟩, hall⟩, hlen⟩, hcap⟩, hch⟩ := h
-  refine ⟨checkBoot_sound hb, ?_, hhist, hch ▸ hlen, hcap, hch⟩
-  intro chan v hv
-  obtain ⟨e, he, hve⟩ := queueOf_mem_entry hv
-  have := List.all_eq_true.mp (List.all_eq_true.mp hall e he) v hve
-  exact this
+  obtain ⟨⟨hbase, hcap⟩, hch⟩ := h
+  obtain ⟨hboot, hwire, hhist, hlen⟩ := restoreCheckBase_sound hbase
+  exact ⟨hboot, hwire, hhist, hch ▸ hlen, hcap, hch⟩
 
 /-- The byte bound in the boot configuration's numbers: all queued
     frames together serialize to at most

@@ -458,12 +458,12 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
       `spawn_no_amplify`（`src/AxiomVM/Kernel.lean:765`・797・804）で、
       子の pid は履歴に対して新鮮、子の権限は親の部分集合で増幅
       しない。spawn は状態を再受理しない。
-    - 復元: `restoreState`（`src/AxiomVM/Restore.lean:127`）が全件検査
+    - 復元: `restoreState`（`src/AxiomVM/Restore.lean:139`）が全件検査
       し、`Restored` の証拠を型に残した `RestoredState` を作る。
       最初の tick まで保持されるのは起動設定・状態・検査済み証拠の
-      3点で、`runRestored`（:166）がそのまま消費する。
+      3点で、`runRestored`（:178）がそのまま消費する。
       `runRestored_restored` により実行後も `Restored` は保たれる。
-      ただし `admitRestored`（:156）は `RestoredState` を生の
+      ただし `admitRestored`（:168）は `RestoredState` を生の
       `KernelState` にほどくため、ほどいた後の値に検査済みであること
       は残らない。
     - 生の `KernelState` を受ける関数（`src/AxiomVM/Kernel.lean`
@@ -476,8 +476,8 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
       （:3336）、`measure`（:579）、`totalProcesses`（:287）。
       `src/AxiomVM/TickCounted.lean` の `tickCounted`（:25）と
       `runBudgetCounted`（:49）、`src/AxiomVM/Restore.lean` の
-      `restoreCheck`（:56）と `restoreState`（:127）も生の状態を
-      受ける。証明側では `runQuanta`
+      `restoreCheckBase`（:62）と `restoreCheck`（:71）と
+      `restoreState`（:139）も生の状態を受ける。証明側では `runQuanta`
       （`proofs/AxiomProofs/TickSlices.lean:57`）と
       `EventW.apply` / `applyAllW`
       （`proofs/AxiomProofs/SchedulerWaitWire.lean:46`・53）が生の
@@ -578,6 +578,16 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
     （追記: レーン5が `restoreCheck_eq_checkRestoreBoot`（`rfl`）を
     `proofs/AxiomProofs/RestoreReason.lean` で証明し、等価性は閉じた。
     定義の二重化そのものは残っている。）
+    （追記: seq132 第1段階・レーン2分。起動設定と無関係な共通部分を
+    `restoreCheckBase`（`src/AxiomVM/Restore.lean:62`）として実装側
+    に1か所に集約し、`restoreCheck` はその上に起動設定との完全一致
+    を一度だけ定義する形にした。`restoreCheck_sound` は
+    `restoreCheckBase_sound` を経由する。証明側の `checkRestore` は
+    duet が薄いラッパーとして `restoreCheckBase` に寄せる予定で、
+    本巡回では proofs 側を変更していない（レーン5の担当）。
+    `tests/RestoreSurface.lean` のピン（等価性は `rfl`、連言の順序と
+    定理の前提・結論）は変更なしで通る。世代管理の実装側への移管は
+    別コミットとし、本巡回では行わない。）
 
 finished / trapped 履歴の増大は、プロセス総数保存
 （`tick_count_preserved`）と spawn 資源上限（21）により
