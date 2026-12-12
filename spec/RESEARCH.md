@@ -2565,3 +2565,129 @@ fairness beyond round-robin order」は未証明のままであり、本節は
   「分解の形」の借用に限る。
 - 案A/案Bの決定は未了（人間承認待ち）。クエスト004完了
   ではない（ロードマップ4未到達）。
+
+## レーン4調査 2026-12-12 (28): 非干渉（noninterference）の陳述形 — 観測関数の不在が先、capability グラフが政策、残るチャネルは資源と時刻
+
+対象: STATUS unverified の「noninterference (not modelled)」。
+本節は証明ではなく、モデル化に入る前に「何を証明すれば
+非干渉と呼べるか」の陳述形を先行研究と対照して固定する。
+結論は3点。(1) 現行モデルには観測関数が無いので非干渉は
+まだ陳述すらできない。(2) 政策はラベル格子ではなく
+capability グラフとして与えるのが seL4 の先例と一致する。
+(3) 閉じられるのは storage channel までで、資源枯渇と
+tick 数の観測は明示的に除外するか別途潰す必要がある。
+
+### 1. 陳述の前提: 観測関数が未定義
+
+- Goguen & Meseguer, "Security Policies and Security Models",
+  IEEE S&P 1982, pp.11-20, DOI 10.1109/SP.1982.10014 の定義は
+  「主体 G のコマンドを入力列から purge しても観測者 u の
+  出力が変わらない」形であり、観測（出力関数）が定義の
+  一部である。AxiomOS 現行モデル（`src/AxiomVM/Kernel.lean`）
+  には、ある pid から見えるものを返す観測関数が無い。
+  `finished` / `trapped` は大域リストであり、誰が読めるかは
+  未定義である。したがって最初の作業は証明ではなく
+  `Obs (pid) (st)` の定義であり、ここを曖昧にしたまま
+  「非干渉」を主張することはできない。
+- 証明技法の古典は unwinding（Goguen & Meseguer,
+  "Inference Control and Unwinding", IEEE S&P 1984, pp.75-86,
+  DOI 10.1109/SP.1984.10019）: 大域の purge 等式を、
+  状態同値関係に対する局所条件（各操作が同値を保つ等）に
+  分解する。AxiomOS の操作は tick / sendMsg / recvMsg /
+  spawn / grant / revoke / attenuate と有限個の純粋関数
+  なので、unwinding 型のケース分けがそのまま使える形である。
+  二状態の低同値 `st ~[p] st'`（p 自身の Process と、
+  p が recv できるチャネルの queue が一致）を定義し、
+  p と無関係な主体の操作がこの同値を保つことを操作ごとに
+  示す、というのが最小の陳述形である。
+
+### 2. 政策はラベル格子でなく capability グラフ
+
+- 言語レベルの古典、Volpano, Smith & Irvine, "A Sound Type
+  System for Secure Flow Analysis", Journal of Computer
+  Security 4(3):167-187, 1996 は、機密レベル格子と pc ラベル
+  で暗黙フローを型検査する。AxiomLang には現状ラベルが無く、
+  値の出所は env とチャネル経由の受信だけである。ラベルを
+  言語へ足すのは信頼境界の変更であり、調査側は推奨も
+  却下もしない。ただし「ラベルなしでもカーネル層の
+  非干渉は陳述できる」ことは次の先例が示す。
+- Murray et al., "seL4: from General Purpose to a Proof of
+  Information Flow Enforcement", IEEE S&P 2013（公式 PDF:
+  https://sel4.systems/Research/pdfs/sel4-from-general-purpose-to-proof-information-flow-enforcement.pdf ）
+  は、一般目的マイクロカーネルについて intransitive
+  noninterference の変種（von Oheimb の nonleakage 系譜）を
+  証明した。政策はアクセス制御グラフ（主体をノード、
+  権限種別を辺）として与えられ、流れは辺の向きにのみ
+  許される。前提として authority confinement（capability が
+  区画を越えて移らないこと）が要る。AxiomOS への適用:
+  `Cap.send chan` / `Cap.recv chan` の保持関係がそのまま
+  辺になる。ただし調査(23)で記録したとおり grantCap は
+  推移的再譲渡を許すため、政策グラフは静的ではありえず、
+  「grant は辺を増やす操作として政策側にも記録する」か
+  「confinement を別途証明して政策を固定する」かの選択が
+  陳述の前に必要である。ここを決めずに非干渉を述べると、
+  grant 一回で反例が作れる。
+- Sabelfeld & Myers, "Language-Based Information-Flow
+  Security", IEEE JSAC 21(1):5-19, 2003,
+  DOI 10.1109/JSAC.2002.806121 は、明示フロー／暗黙フロー／
+  終了チャネル／タイミングチャネルの分類を与える。
+  AxiomLang は全域（eval は構造的再帰で停止性が型に
+  入っている）なので、言語レベルの終了チャネルは
+  構造的に閉じている。これは Volpano 型の
+  termination-insensitive な主張より強い点であり、
+  明記する価値がある。ただし予算超過・trap・検査器の
+  拒否は観測可能な終了の変種として残る。
+
+### 3. 現行モデルで既に見えるチャネル（反例候補）
+
+以下は現行定義から直接読めるもので、証明の前に
+「除外するか潰すか」を決めるべき項目である。
+
+- 資源枯渇チャネル: `sendMsg` は queue が `capacity` に
+  達すると `none` を返す。同じチャネルへ送れる主体 A が
+  queue を満たせば、同じく send cap を持つ B は成否で
+  A の活動を観測できる。失敗理由（cap 無し／満杯／
+  maxChannels 超過）が単一の `none` に潰れている点は
+  理由の漏洩を防ぐが、成否そのものは漏れる。seL4 の証明も
+  storage channel の範囲に限られ、資源・タイミングの
+  covert channel は範囲外と明示されている（上記 Murray
+  et al. の前提条件）。AxiomOS も「capacity 起因の失敗は
+  観測に含めない」か「チャネルごとに送信者を単一化する」
+  等の決定が要る。
+- 時刻チャネル: tick は ready を回転させる。自分の完了
+  までに要した tick 数を数えられる主体は、他プロセスの
+  数とコード長（spawn による希釈、調査(26)）を推定できる。
+  seL4 はこのためスケジューラを区画間の静的ラウンド
+  ロビンに置換して証明した。AxiomOS の tick 数が観測
+  対象かどうかは `Obs` の定義次第であり、含めるなら
+  スケジューラ側の変更が要る。
+- 大域履歴: `finished` / `trapped` の並びは完了順序を
+  保持する（調査(27)）。これを誰が読めるか未定義のまま
+  放置すると、後から読み出し口を足した時点で非干渉が
+  崩れる。`Obs` 定義時に明示的に除外するか、pid ごとに
+  自分の分だけ返す形に固定すべきである。
+
+### 4. 推奨する陳述形（提案、決定ではない）
+
+1. `Obs p st` を定義する（p の Process、p が recv 可能な
+   queue の内容。finished/trapped は自分の分のみ、
+   tick 数は含めない、と明記する）。
+2. 低同値 `~[p]` と unwinding 条件を操作ごとに証明する。
+   政策は capability グラフとし、grant/revoke は政策変更
+   操作として扱う（intransitive 形）。
+3. 除外範囲（資源枯渇の成否、tick 数、実時間）を
+   STATUS の claim 文にそのまま書く。除外を書かない
+   「noninterference」という一語の主張はしない。
+
+### 未確認点
+
+- Murray et al. 2013 は要旨と公式 PDF の範囲で確認。
+  nonleakage の正確な定義式と前提条件の全文は未確認であり、
+  本節の適用判断は「政策グラフ＋confinement 前提＋
+  storage channel 限定」という構造の借用に限る。
+- Volpano et al. 1996 は書誌と要旨の範囲で確認。型規則の
+  詳細は未確認。
+- `Obs` の定義、grant を政策変更とみなすか、資源・時刻
+  チャネルを除外するかは未決定（信頼境界に関わるため
+  人間／他レーンの判断）。クエスト004完了ではない
+  （ロードマップ4未到達）。
