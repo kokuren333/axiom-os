@@ -7,6 +7,7 @@ import AxiomProofs.BranchSteps
 import AxiomProofs.Checker
 import AxiomProofs.CheckerCost
 import AxiomProofs.CompileDepth
+import AxiomProofs.CompileDepthTail
 import AxiomProofs.CompileImage
 import AxiomProofs.Completeness
 import AxiomProofs.ConfigMatchGap

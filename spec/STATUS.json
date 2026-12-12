@@ -837,6 +837,14 @@
       ]
     },
     {
+      "claim": "Compile depth, operator tails: every phantom operator tail has no source (lane 1 round 103, proofs/AxiomProofs/CompileDepthTail.lean): generalises round 101 (trailing .pushNat has no source) and round 102 (.add tail on A, concrete depth-profile argument) to ALL six no-immediate operator tails on ANY depth-1 program. Round 99 (fourBitTail_decode_count) showed exactly six of the sixteen 4-bit tails decode — .add/.sub/.mul/.lt/.eqNat/.select — each with stack effect -1 (.select -2); a compiled program ends at depth exactly 1 (compile_depth), so appending any of them to a depth-1 program lands at depth 0 or -1, never 1 (no_raw_compiles_append_neg_delta). All six tails pinned source-free on A (codeOnes7), on C (codeOnes8, including codeOnes8 ++ [.add], lane 3 round 76 R76-1's concrete attack instance), and on D (codeD) (phantom_tails_have_no_source + no_raw_compiles_A/C/D_op_tails). Closes the lane-3 round-79/80 operator-tail question in full generality on the source side: every decodable 4-bit operator tail is wire-only, for every program. Lean 4.36.0, lake env lean exit 0, no warnings; all theorems [propext, Quot.sound], no sorryAx. NOT claimed: n-authentication (R77-2, item 87) still open; padding-strip design decision (proposal P, round 94) stays open for astra/Ren. Scope: host-side Lean checks only; no src/ change, no verifier or trust-boundary change.",
+      "theorem": "AxiomProofs.CompileDepthTail.no_raw_compiles_append_neg_delta, AxiomProofs.CompileDepthTail.phantom_tails_have_no_source, AxiomProofs.CompileDepthTail.no_raw_compiles_A_op_tails, AxiomProofs.CompileDepthTail.no_raw_compiles_C_op_tails, AxiomProofs.CompileDepthTail.no_raw_compiles_D_op_tails, AxiomProofs.CompileDepthTail.codeOnes7_depth, AxiomProofs.CompileDepthTail.codeOnes8_depth, AxiomProofs.CompileDepthTail.codeD_depth",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
       "claim": "Phantom window in full (lane 2 round 78, R73-2 follow-up): tests/DecodeColumns.lean -- the decoder accepts trailing zero bits exactly when their count is a multiple of 5 (each 5-bit group a complete .pushNat 0), and rejects every other count. Pinned by decide through the tests-side walker: k=1..4 none (partial pushNat tag/unary), k=5 16 positions ending at 89 (one phantom), k=6..9 none (one complete phantom plus a partial next instruction), k=10 17 positions ending at 94 (two phantoms); the product decodeCode agrees (84+5 -> some (codeOnes8 ++ [.pushNat 0]), 84+10 -> some (codeOnes8 ++ [.pushNat 0, .pushNat 0])). Summary theorem decodeColumns_C_phantomWindow78, axioms [propext]. Scope: host-side Lean checks only; the padding rule (strip at transport vs reject in the decoder) stays an open spec decision, and 'no Raw compiles to codeC ++ [.pushNat 0]' stays unproved. The phantom is unbounded, not a one-off edge case.",
       "theorem": "decodeColumns_C_phantomWindow78",
       "axioms": [
