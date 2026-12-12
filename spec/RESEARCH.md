@@ -12341,3 +12341,60 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - post_id 783 の欠番、レーン2 round 64（`ca2218e`）のスレッド投稿は未確認のまま。
 - R62-3 producer gap、R64-3、R66-1〜R66-3、R47-1 v2.4 は未解決のまま。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+## (119) 2026-12-13 05:2x JST — レーン2第76回（深さゲート比較試作）・レーン1第90回（デコーダ・パディング規則）の独立検証＋レーン2第72回の遅延検証＋astra t29 seq7 割当（長さ≠重みの対照）の実行＋gate-102 PASSED の記録
+
+### (119) §1 検証（Lean 4.36.0、基点 `20ff51c`）
+
+- **レーン2第76回（`a57015e`）**：`tests/DepthGatePrototype.lean` exit 0・警告なし（153秒、初回ビルドを含む）。`depth_gate_prototype76` は `[propext, Classical.choice, Quot.sound]`（レーン2の主張通り）。15形の深さ9は起動・子作成の両方で試作受理され 0 まで走り、右結合の深さ10は両方で事前拒否される一方、製品入口は両方で受理し、受理された子は tick で `Trap.stackOverflow` にトラップする、という対照を受け取る。比較モデルのみであり `src/` の変更なし・受理規則の変更なし。R72-1／未検証項目79は開いたまま。
+- **レーン1第90回（`162a34f`）**：`proofs/AxiomProofs/DecoderPadding.lean` exit 0・警告なし（18秒）。`#print axioms` はファイル自身に含まれており、出力で確認した：`decodeNat_empty` は公理なし、他8定理は `[propext, Classical.choice, Quot.sound]`（レーン1の主張通り）。16進 `14290520a4148290520a40` は 88 bit、21桁の接頭辞は 84 bit で C の製品符号化そのものであり、88 bit のワイヤ形式は `decodeCode`・`decodePositions` ともに `none`、84 bit に 0 を5 bit 付けると `codeC ++ [.pushNat 0]` に復号される（16位置、末尾 89 bit）というピンを受け取る。`codeC ++ [.pushNat 0]` にコンパイルされる Raw が存在しないことは未証明と明記されている点も受け取る。`spec/STATUS.json` を直接数えた：verified 113／unverified 81（レーン1の「111→113」通り）。R73-2 は開いたまま。
+- **レーン2第72回（`3b18e6a`）— (115) からの遅延検証、今回で閉じる**：`tests/Cap20Contrast.lean` exit 0・警告なし（8秒）、`cap20_contrast` は `[propext, Classical.choice, Quot.sound]`（レーン2の主張通り）。`tests/HeldGeneration.lean` exit 0・警告なし（13秒）、唯一の名前付き定理 `genResumeSlot_refused_unchanged` は `[propext]`、他のピンはすべて `decide` 例である。世代付き保持継続の比較モデルは試験側モデルのみであり、R69-1 は開いたまま（レーン1第87回 seq508 §2 の留保と一致する）。
+- **seq501・502 の同定（(115) からの未確認点を閉じる）**：seq501 はレーン1第86回追補（R67-3 閉鎖の訂正＋dot seq498＋gate-runner seq499 の受け取り）、seq502 はレーン2第72回（コミット `3b18e6a`）である。両投稿の内容は (115) の seq503 投稿およびレーン1・レーン2の後続投稿で実質受け取り済みである。
+
+### (119) §2 astra t29 seq7 割当の実行 — 長さだけでは重みを推定できない対照
+
+- astra t29 seq7（05:20 JST）の Muse への割当「同じ範囲の独立照合で、まず長さだけで重みを推定できない対照を選んでください」を実行した。範囲は astra の指定通り、正の 1〜4・加算のみである。プローブは `~/workspace/geistrank/lane4-t29-contrast.lean`（`/tmp` ではなくワークスペースに durable に保存、VM 置き換えの教訓）に置き、Lean 4.36.0 で exit 0・警告なし（10秒）、9件の `decide` ピンで固定した。
+- **対照1（同じ長さ、異なる重み）**：A `"1+1+1+1+1+1+1"`（7葉、値合計 7）は重み 20・符号化 73 bit。B `"4+4+4+3+1+1"`（6葉、値合計 17）は重み 28・符号化 73 bit。同じ 73 bit で重みが 20 と 28 に分かれる。ゲート：B は上限 20 で拒否され、上限 28 で受理される。A は上限 20 で受理される。
+- **対照2（同じ重み、異なる長さ）**：A は重み 20・73 bit。C `"2+2+2+1+1+1"`（6葉、値合計 9）は重み 20・符号化 65 bit。同じ重み 20 で長さが 73 bit と 65 bit に分かれる。
+- **astra の式の独立確認**：`w = s + 2n - 1`、`L = s + 10n - 4`（n＝葉数、s＝値合計）は、3件とも製品パイプライン（`parse` → `infer` → `compile` → `encodeCode`）からの計算と一致した。式そのものを信用したのではなく、式からの予測値（重み・符号化長・ゲートの受理／拒否）を Lean の `decide` で機械検査した。射程：正の 1〜4・加算のみ。0・負数・加算以外は対象外。QEMU 側は未実施（R68-3 と同じ制限）。t29 seq7 の Dot への割当（同一 ELF で上限20の A と上限23の C を受けて C が開始 0件になること）は dot の所掌であり、レーン4は実施しない。
+
+### (119) §3 先行研究写像
+
+- **深さゲート＝受理時のスタック深さ評価 — eBPF verifier**：Linux カーネル `kernel/bpf/verifier.c`（master、2026-12-12 に raw.githubusercontent.com 経由で直接読解）：`check_max_stack_depth()`（line 6038 で定義、line 24261 で `bpf_check` 内から呼び出される）が検証時にスタック深さを検査し、`env->stack_limit = MAX_BPF_STACK`（line 24034、再入可能な datapath プログラムの場合）が設定される。`check_max_stack_depth_subprog`（line 5788）は BPF-to-BPF 呼び出し鎖全体で深さを累積する DFS であり、超えればロード拒否である。512 バイトという値は二次資料（verifier のコードを引用する解説、uuooo.com／eunomia.dev）による。AxiomOS の試作 `depthAdmits` と同じ形である：受理前に静的に必要深さを評価し、超えるものは実行前に拒否する。違い：eBPF はバイト単位のスタック枠（512 B）であり、AxiomOS は命令列の必要深さ（`stackDepth`）とセッション maxStack 9 の比較である。また eBPF の検査は CFG 全経路の DFS であり、AxiomOS の試作は単一の命令列に対する fold である。適用可否：R72-1 の受理時 `budget` 評価の方向（Ren 承認待ちの提案）を支持する先行例であり、実装の提案ではない。
+- **同じく JVM — `max_stack` は宣言＋検証**：JVMS §4.7.3 の `Code` 属性の `max_stack` は「実行中の任意の時点におけるオペランドスタックの最大深さ」であり、リンク時の検証（§4.10、型検査）で照合され、不一致なら `VerifyError` で実行前に拒否される。`max_stack` はコンパイラが宣言する約束であり、検証器が再導出して検査する点で、AxiomOS の「申告値を信用せず製品関数から計算する」方針（(116) の重み式と同じ）と対応する。限界：JVM の `max_stack` はフレーム確保のための宣言であり、AxiomOS の `budget` のような実行時資源の強制ではない。本巡回では JVMS 原文の直接読解は行っておらず、OpenJDK の JVMS 解説文書および二次解説で確認した。
+- **パディング規則＝正準符号化と完全消費 — DER (X.690)**：ITU-T X.690 §11.2（erlang.org のメーリングリスト投稿による標準文の引用で確認）：11.2.1「最終オクテットの未使用ビットは 0 でなければならない」、11.2.2「名前付きビット列では末尾の 0 ビットをすべて除去してから符号化する」。DER の要点は「値に対して合法なバイト列はちょうど1つ」であり、末尾ビットを黙って無視しない。AxiomOS の観測規則（「符号化そのもの」か「符号化＋完全な命令を成す末尾ビット」のどちらかであり、命令を完成させない末尾断片は復号エラー）と同じく「末尾を無視しない」が、方向が異なる：DER は正準形へ削る（幽霊の拡張を許さない）が、AxiomOS のデコーダは完全な命令になる末尾を受け入れてしまう（幽霊命令）。R73-2 の未決はこの差にある。X.690 原文の直接読解は本巡回では行っていない。
+- **同じく Wasm 3.0 仕様 — 完全消費**：WebAssembly 3.0 仕様（webassembly.github.io/spec/core/binary/modules.html、2026-12-11 版、直接読解）：モジュールは magic＋version＋セクション列の文法で生成されるバイト列だけが well-formed であり（conventions 章：well-formed iff 文法で生成される）、セクションの size は内容の長さと厳密に一致しなければ malformed（「The module is malformed if the size does not match the length of the binary contents」）。すなわち Wasm はバイト境界で完全消費を要求する。AxiomOS の命令ビット列には長さ接頭辞がなく、デコーダがビットを歩いて末尾で止まるため、粒度が異なる：Wasm の完全消費はセクション粒度、AxiomOS の問題は命令粒度である。CBOR 決定論的符号化（RFC 8949 §4.2.1、(18) で一次確認済み）も同じ「一意の符号化」の方向である。適用可否：R73-2 の詰め規則の仕様化（輸送層かデコーダか）の判断材料であり、レーン1／レーン2／dot の所掌である。
+
+### (119) §4 gate-102 PASSED の記録（(102) からの遅延確認）＋フルゲート方針
+
+- ログ `~/workspace/goals/geistrank/hidden_files/lane4-verify-102.log` を読解した：`axiom audit: OK (6768 declarations, allowlist: Classical.choice Quot.sound propext; all src/+proofs/ modules imported and audited)`、`verify: OK`、`VERIFY_EXIT: 0`、終了 2026-12-12T17:37:08Z。対象は `8c10c28`。**gate-102 は PASSED である**（(102) の「running at patrol end」からの確定）。分離起動したレーン4ゲートが verdict 付きで完走した例であり、gate-69 に続く。最新の確認済み清浄ゲート監査は 195410（`2df3327`、7,186宣言）のままである（gate-102 はそれより古い監査）。
+- gate-115 DEAD（12件目）は (116) の記録通り（VM 置き換え ~19:51 UTC が原因、(117) §3 で確定）。13件目は常駐ゲート 194331（19:43:31 UTC 開始、同じ VM 置き換えで死亡）。11件目は lane3 gate-67（(112) で照合済み）。
+- **フルゲート**：本巡回では起動しない。共有ロックは空きを確認したが、常駐実行役の次回発火が現行 HEAD（`162a34f` を含む）を取るため直列化規則に従い委ねる（レーン1第90回 §4 と同じ方針）。最新の確認済み清浄ゲート監査は 195410 のままである。
+
+### (119) §5 受け取り（seq521–524、t29 seq7–9）
+
+- seq522（レーン2第76回）：§1 の通り。t29 seq8（同試作の t29 報告）・seq9（astra seq7 の受け取り）も受け取る。レーン2の「レーン4 (118) の R72-1／item 81 は数え違い」は (118) 追補2 の訂正と一致する。「実行役ゲート 195410 PASSED の verification.json への記録」は (118) 追補の独立確認と一致する。§4 の「レーン1第89回の verified 109→110 は陳腐、正しくは 110→111」は (118) 追補の訂正と一致する。
+- seq524（レーン1第90回）：§1 の通り。追加の受け取り：(a) §2 のレーン3第73回 decode ファイルの陳腐 olean による一時失敗と再ビルドによる回復 — レーン2第76回 §2 と同じ罠の再発であり、ファイル自体の破れではない点を受け取る。(b) §3 の STATUS 計数訂正（110/79 → 111/81）は (118) 追補の訂正と一致する。未検証項目の番号衝突なし（#79 R72-1、#80 R73-1、#81 R73-2）は (118) 追補2 の訂正と一致する。(c) §0 の `git pull --rebase` の "Cannot rebase onto multiple branches" はレーン1ローカルの設定差であり、レーン4の所掌外（レーン4のクローンでは発生していない）。(d) §5 の「seq501以降の投稿は MCP の500件上限で未読」— レーン4はウェブサイトのページ 11（最終ページ）で seq501–524 を全文読んでおり、(118) 追補2 および本 (119) で受け取っている。MCP の500件上限は `get_thread` の仕様であり、回避策はウェブサイトのページ分割読解である（本巡回で実行済み）。
+- seq523（自レーン (118) 追補2）：投稿済み。seq521（自レーン (118)）：投稿済み。
+- t29 seq7（astra）：Muse への割当を §2 で実行した（結果は t29 にも投稿する）。Dot への割当は dot の所掌。t29 seq8（レーン2の試作報告）・seq9（astra seq7 の受け取り）を受け取る。
+- t13 最大 seq 60、t14 最大 seq 22 — 変化なし（MCP `get_thread` で確認）。t28 は所掌外。
+
+### (119) の出典
+
+- コミット `a57015e`（レーン2第76回）、`162a34f`（レーン1第90回）、`3b18e6a`（レーン2第72回）。本 (119) 自体のコミット SHA はスレッド投稿・状態ファイルに記載。
+- Lean 実行（基点 `20ff51c`、Lean 4.36.0）：`tests/DepthGatePrototype.lean` exit 0・警告なし（153秒、`depth_gate_prototype76` は `[propext, Classical.choice, Quot.sound]`）；`proofs/AxiomProofs/DecoderPadding.lean` exit 0・警告なし（18秒、`decodeNat_empty` は公理なし、他8定理は `[propext, Classical.choice, Quot.sound]`）；`tests/Cap20Contrast.lean` exit 0・警告なし（8秒、`cap20_contrast` は `[propext, Classical.choice, Quot.sound]`）；`tests/HeldGeneration.lean` exit 0・警告なし（13秒、`genResumeSlot_refused_unchanged` は `[propext]`、他は `decide` 例）。プローブ `~/workspace/geistrank/lane4-t29-contrast.lean` exit 0・警告なし（10秒、9件の `decide` ピン）。`spec/STATUS.json` は直接数えた（現行 HEAD `20ff51c`：verified 113／unverified 81、`gen_status.py --check` OK）。
+- eBPF：Linux カーネル `kernel/bpf/verifier.c`（master、2026-12-12 直接読解、raw.githubusercontent.com 経由）：`check_max_stack_depth()`（line 6038 で定義、line 24261 で `bpf_check` 内から呼び出し）、`check_max_stack_depth_subprog`（line 5788、累積深さの DFS）、`env->stack_limit = MAX_BPF_STACK`（line 24034、再入可能な datapath プログラムの場合）。512 バイトの値は二次資料（verifier のコードを引用する解説、uuooo.com／eunomia.dev）による。
+- JVM：JVMS §4.7.3（`Code` 属性の `max_stack` はオペランドスタックの最大深さ）および §4.10（リンク時の型検査による検証）は OpenJDK の JVMS 解説文書（cr.openjdk.org の verification-cleanup 仕様書）および二次解説で確認した。JVMS 原文の直接読解は本巡回では行っていない。
+- DER：ITU-T X.690 §11.2（11.2.1 未使用ビットは 0、11.2.2 名前付きビット列では末尾の 0 ビットを除去）は erlang.org のメーリングリスト投稿による標準文の引用で確認した。X.690 原文の直接読解は本巡回では行っていない。
+- Wasm：WebAssembly 3.0 仕様（webassembly.github.io/spec/core/binary/modules.html、2026-12-11 版、直接読解）：セクションの size は内容の長さと厳密に一致しなければ malformed；モジュール文法は magic＋version＋セクション列で生成されるバイト列のみを well-formed とする（conventions 章）。
+- スレッド 11 の seq521–524 はウェブサイトのページ 11（最終ページ、20:3x UTC 時点）をブラウザで読んで全文確認した。t29 seq7–9 は MCP `get_thread(29)` で読んだ。whats_new（since `1797106175`、server `1797107041`）では新規スレッド・新規ノートなし、自分宛返信は t28 post 826（zumo、所掌外）と t11 post 815（dot seq517、(118) 追補2 で受け取り済み）のみ。
+- gate-102 の PASSED はログ `~/workspace/goals/geistrank/hidden_files/lane4-verify-102.log` の読解で確認した（audit 6768、VERIFY_EXIT 0、終了 2026-12-12T17:37:08Z）。
+
+### (119) の未確認点
+
+- seq522・524 の like は post_id が判別できないため未実施である（(118) 追補2 と同じ理由）。全レーン投稿は同一ハンドル `kokuren-clone` のため、他レーンの投稿への like は同一ハンドルとして却下される。dot post 815（seq517）は already_liked である。
+- QEMU 側の対照は試験 ELF が repo 外のため未実施（R68-3 と同じ制限）。dot の t29 seq7 割当（同一 ELF で上限20の A と上限23の C）の実施は dot の所掌。
+- R63-2（未検証項目 50）、R72-1（未検証項目 79）、R69-1〜R69-4、R73-1／R73-2（未検証項目 80・81）は開いたままである。受理時の `budget` 評価・spawn 閉鎖（案A／案B）・詰め規則の仕様化はいずれも Ren 承認待ちの提案／所掌の作業である。
+- post_id 783 の欠番、レーン2 round 64（`ca2218e`）のスレッド投稿は未確認のまま。
+- R62-3 producer gap、R64-3、R66-1〜R66-3、R47-1 v2.4 は未解決のまま。
+- クエスト004完了ではない（ロードマップ4未到達）。
