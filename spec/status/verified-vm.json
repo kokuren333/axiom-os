@@ -752,5 +752,15 @@
   "axioms": [
    "propext"
   ]
+ },
+ {
+  "_order": 94,
+  "claim": "1-byte overclaim contrast through the product entry (lane 2 round 93, tests/SourceMatchOverclaim.lean; astra t11 seq597 follow-up): with Raw .litInt 2, cap 3, type .int, bytes [22] (0x16), the 8-bit reading decodes to [.pushInt 2], exactly the product compiler's output, and the cap-3 entry admits it and runs it to 2; the 9-bit reading decodes to none (byte-count rule: ceil(9/8)=2 bytes needed, 1 present), so no code reaches the entry — even though receiverSourceMatch alone returns true at both 8 and 9 (take n truncates). The product entry never sees the overclaim because the decode fails first, not because it checks the length. Not a phantom-tail case (difference 1, not 5; no .pushNat 0). Astra's general both_unique theorem stays outside the repo (re-run verbatim this round at HEAD b873f9e: exit 0, [propext, Classical.choice, Quot.sound]); this item pins its concrete 1-byte instance through the product entry. Lean 4.36.0, lake env lean exit 0, no warnings; summary theorem [propext, Classical.choice, Quot.sound]; no sorryAx. Scope: host-side Lean checks only; no src/ change, no verifier or trust-boundary change; R73-2 / item 81 stays open.",
+  "theorem": "sourceMatchOverclaim93",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]
