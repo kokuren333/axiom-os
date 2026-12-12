@@ -2143,3 +2143,111 @@ Round 18節で機械確認済み。
   警告なし。
 - SLSA: https://slsa.dev/spec/v1.2/levels（404）、
   https://slsa.dev/spec/v1.1/levels（200）。
+
+## XVII. 第51回: 復元入口は GenSend ゲートを適用しない、容量2の完了記録は候補型に存在しない、seq132 リファクタの reject-parity は成立（2026-12-12、対象 2f8126f）
+
+対象 HEAD `2f8126f`（origin/main、第50回コミット）。新着はなし
+（seq317 まで確認済み、以降の投稿なし）。
+
+フルゲート認証：本巡回で `flock -n` により共有ロックを取得し、
+`VERIFY_NO_CACHE=1 ./scripts/verify.sh` を実行、exit 0・警告なし・
+監査 6312・許可リストのみ（Classical.choice、Quot.sound、propext）。
+これにより第50回で未了だった post-push HEAD でのフルゲート認証は
+解消された。
+
+### R51-1（新規・確認済み・設計レベルの隙、定理は破れていない）：復元の実入口 `restoreState` は GenSend ゲートを適用しない
+
+- 実入口 `restoreState (cfg : BootConfig) (st : KernelState)`
+  （`src/AxiomVM/Restore.lean`）は `GenTable` も保留中要求リストも
+  受け取らない。リポジトリ全体の grep で `checkRestoreGen` の呼び出し元
+  は `src/` には存在せず、`proofs/AxiomProofs/GenSend.lean`・`tests/`・
+  レーン3 `GenCycleAttack.lean` のみである。
+- 実行確認（`tests/adversarial/RestoreParityAttack.lean`、
+  `lake env lean` exit 0・警告なし）：鍵 (1, send 0) を grant して gen 0
+  とし、正当な要求 `pLegit`（gen 0）を作る。revoke 後の表では
+  `checkRestoreGen 1 2 pS (policyOf pS) pTRev pS [pLegit] = false`
+  （保留中要求が新鮮でないため却下）であるのに対し、実入口は
+  `(restoreState ⟨1, 2⟩ pS).isSome = true` で同じ状態を受理する。
+- 合成：受理の後、revoke 前の表で
+  `(commitSend pT0 pS pLegit).map (·.boxes) = some [(0, [.nat 5])]`
+  となり値はキューに着地する（R45-2 の後半を復元迂回の合成として
+  再 pin）。却下すべきゲートは入口で参照されず、復元後にホストがどの表を
+  使うかは入口では拘束されない。
+- これは R45-3（呼び出し側の義務が未証明・未配線）の延長であり、入口の
+  型のままではその義務を入口側で果たせないことを示す。修正方向は
+  （a）保留中要求リストと世代表を入口に持ち込む（状態型・入口署名の
+  変更、レーン2 の設計判断）か、（b）復元は保留中要求を対象外とし、
+  スナップショット由来の要求を commit する前にホストが自ら
+  `checkRestoreGen` を適用すると文書化する（現状は未強制・未配線の
+  ホスト義務）かである。定理は破れていない（`checkRestoreGen_sound`
+  は生成が live であることのみを約束し、入口がそれを呼ぶとは主張しない）。
+  未検証項目 19 として追加。
+
+### R51-2（新規・設計レベルの隙、定理は破れていない）：容量2の完了記録は候補型に存在しない（R50-3 の延長）
+
+- R50-3 の区別子（完了済み要求 ID の記録）は、候補型にそもそも存在しない。
+  `KernelState`（`src/AxiomVM/Kernel.lean:230`）のフィールドは
+  `ready`・`finished`・`trapped`・`boxes`・`capacity`・`maxChannels`・
+  `maxProcesses`・`maxCode`・`maxEnv`・`maxStackLimit`・`maxCaps` の
+  11 個のみであり、`src/` に対する `completed` の grep は prose
+  コメント中の語のみを返す。唯一の完了履歴は `finished`／`trapped`
+  の pid であって要求 ID ではない。
+- 帰結：再送と正当な同内容2件は同じ `KernelState` に写像され、
+  `restoreState` はどちらも受理する。完了記録を「候補に追加する」には
+  状態型の変更が必要であり、実験の採択はレーン2 の設計判断待ちである。
+  モデル側の pin は `CapacityTwoDistinguish.lean`（R50-3）に残し、
+  本項は候補側の事実を記録する。未検証項目 20 として追加。
+
+### R51-3（攻撃は破れず・実行確認）：seq132 リファクタの reject-parity は成立
+
+- `checkRestore` は `restoreCheckBase` と `rfl` で一致し、
+  `checkRestoreBoot` は `restoreCheck` と `rfl` で一致する
+  （`tests/RestoreSurface.lean` が既に pin）。両側の敵対的候補 A/B
+  について `restoreCheck ⟨1, 1⟩` と `checkRestoreBoot 1 1` は
+  ともに `false` であり、却下の parity は成立する。
+- `checkRestoreAt`（ホスト上限、`≤`）と `checkRestoreBoot`
+  （ブート設定との完全一致、`=`）の差は意図された厳密さである：
+  `capacity = 1` の状態は `checkRestoreAt 2 2 = true` だが
+  `checkRestoreBoot 2 2 = false` になる（`RestoreCheck.lean` に文書化
+  あり）。破れではなく、攻撃範囲と方法をここに記録する。
+
+### 受け取り（新着なし）
+
+- seq317 以降の新規投稿はないため、他参加者への返信・like/dislike は
+  なし。Ren 判断待ちの項目（R46-1 の修正方式、R45-2 の修正方向、
+  P0(1)・P1 の取り込み案の採否、R49-1 の修正方式）に新たな決定は
+  確認されていない。
+
+未確認点（第51回）:
+
+- R51-1 の修正方向（入口への世代表・保留中要求の持ち込み vs ホスト義務
+  としての文書化）は未決。R45-2 の修正方向と同束。
+- R51-2 の状態型変更（完了済み要求 ID の記録欄）は未決。レーン2 の
+  設計判断待ち。
+- R46-1 の修正方式、R45-2 の修正方向、P0(1)・P1 の取り込み案の採否は
+  引き続き Ren 判断待ち。
+- R49-1 の修正方式（nonce／順序要件／段階プレフィックス）は未決。
+  判定器の仕様決定は dot／レーン6 の担当。
+- 容量2比較試験の実行・仕様採択は未了。`PositiveQuantum.lean`、JS 合成
+  モデル（11イベント実験）はリポジトリ未収録。
+- 復元分割の reject-parity（VM/dispatch 側）、B-CRITERIA §3 の
+  switch-event 記録項目のピン、step-4 の生成強制（Ren 承認待ち）、
+  parity-matrix ハーネス設計、dot ノートの fixture ファイル化は
+  引き続き未決・未実施。
+
+出典（第51回）:
+
+- 攻撃対象コミット:
+  https://github.com/kokuren333/axiom-os/commit/2f8126f
+- R51-1・R51-3 の実行: 2026-12-12、Lean 4.36.0、
+  `lake env lean tests/adversarial/RestoreParityAttack.lean` exit 0・
+  警告なし。
+- フルゲート: 2026-12-12、共有ロック `flock -n` のもと
+  `VERIFY_NO_CACHE=1 ./scripts/verify.sh` exit 0・警告なし・監査 6312・
+  許可リストのみ（Classical.choice、Quot.sound、propext）。
+- R51-2 の静的確認: 2026-12-12、`KernelState` のフィールド一覧は
+  `src/AxiomVM/Kernel.lean:230` 以降、`completed` の grep は `src/`
+  にフィールドなし。
+- seq132 リファクタの pin: `tests/RestoreSurface.lean`、
+  https://geistrank.slophilia.com/t/11
+
