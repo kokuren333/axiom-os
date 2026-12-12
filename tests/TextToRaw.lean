@@ -1,77 +1,134 @@
 import AxiomLang.Entry
+import AxiomLang.Parser
 import AxiomVM.VM
 
 /-! Lane 2 round 67: text → Raw for the fixed D/D' texts
     (astra t11 seq450: "Muse は手組み5本の再作成を避け、
     テキストから D/D′ の構文木を出すところを担当").
 
-    A tiny recursive-descent parser over the fixed grammar
-    `digits 1-9, '+', parens` — NOT a general verified parser
-    (lane 4 research (106) §4 scope cut: a full-grammar parser
-    proof is a sub-quest item, not this). The two fixed texts
-    parse to exactly D and D', and their compile outputs are the
-    round-65 hand lists. Texts with trailing junk, missing
-    parens, or doubled operators are rejected (`none`).
+    A tiny precedence-climbing parser over the decided text
+    format (`spec/TEXT-FORMAT.md`, lane 1 round 84): non-negative
+    integer literals (multi-digit), binary `+`, `-`, `*`,
+    parentheses, `Char.isWhitespace`-tolerant whitespace, no
+    unary minus. NOT a general verified parser (lane 4 research
+    (106) §4 scope cut: a full-grammar parser proof is a
+    sub-quest item, not this). The two fixed texts parse to
+    exactly D and D', and their compile outputs are the round-65
+    hand lists. Texts with trailing junk, missing parens, or
+    doubled operators are rejected (`none`).
 
-    Scope: single-digit literals only; no whitespace; no
-    variables, lambdas, or other operators. The parser lives in
-    the lane-2 test area and does not touch `src/AxiomLang/`.
-    No verifier or trust-boundary change. -/
+    Independence note: this parser is a separate implementation
+    of the same spec, not a wrapper around lane 1's product
+    parser — precedence climbing with a fuelled single function,
+    where lane 1 uses shunting-yard. The agreement pins at the
+    end machine-check that both return the same `Raw` on the same
+    texts (N-version contrast preserved at the implementation
+    level; the *rules* now agree, which is what closes R67-3).
+
+    Scope: arithmetic fragment only; no variables, lambdas, or
+    other operators. The parser lives in the lane-2 test area and
+    does not touch `src/AxiomLang/`. No verifier or
+    trust-boundary change. -/
 
 open AxiomLang AxiomVM
 
 set_option maxRecDepth 10000
 
-/-- Tokens of the fixed grammar. -/
-inductive Tok where
+/-- Tokens of the arithmetic fragment. Named `TextTok` (not
+    `Tok`) so it does not clash with `AxiomLang.Tok`, which is
+    also in scope via `open AxiomLang` for the agreement pins. -/
+inductive TextTok where
   | num (n : Nat)
   | plus
+  | minus
+  | star
   | lparen
   | rparen
   deriving DecidableEq, Repr
 
-/-- Tokenize: digits become `num`, anything else is rejected. -/
-def tokenize : List Char → Option (List Tok)
-  | [] => some []
-  | c :: rest => do
-      let toks ← tokenize rest
-      match c with
-      | '(' => some (Tok.lparen :: toks)
-      | ')' => some (Tok.rparen :: toks)
-      | '+' => some (Tok.plus :: toks)
-      | _ => if c.isDigit then some (Tok.num (c.toNat - 48) :: toks) else none
+/-- Precedence: `*` binds tighter than `+`/`-`. -/
+def TextTok.prec : TextTok → Nat
+  | .star => 2
+  | .plus | .minus => 1
+  | _ => 0
 
-/-- Parse an addition chain, right-nested: `term (+ term)*`.
-    A single self-recursive function: a primary is a digit or a
-    parenthesised chain, and the chain continues over `+`, with
-    the right-hand side parsed as a full chain — so an
-    unparenthesised chain associates to the RIGHT
-    (`"1+2+3+4"` is bracketing 1, `1+(2+(3+4))`, pinned below).
-    Fuel decreases on every recursive call, so this is plain
-    structural recursion on `fuel`. -/
-def parseExpr : List Tok → Nat → Option (Raw × List Tok)
-  | _, 0 => none
-  | toks, f + 1 => do
-      let (lhs, rest) ←
-        match toks with
-        | .num n :: rest => some (Raw.litInt (n : Int), rest)
-        | .lparen :: rest => do
-            let (e, rest') ← parseExpr rest f
-            match rest' with
-            | .rparen :: rest'' => some (e, rest'')
-            | _ => none
+/-- Is this token a binary operator? -/
+def TextTok.isBinOp : TextTok → Bool
+  | .plus | .minus | .star => true
+  | _ => false
+
+/-- Apply one binary operator to two already-parsed operands
+    (left operand first). Only called on binary operators. -/
+def applyTextOp : TextTok → Raw → Raw → Raw
+  | .plus, a, b => .add a b
+  | .minus, a, b => .sub a b
+  | .star, a, b => .mul a b
+  | _, a, b => .add a b
+
+/-- Tokenise, accumulating a pending multi-digit number. The
+    accumulator list is stored reversed; the pending number is
+    flushed before any operator, whitespace, or the end of
+    input. Whitespace (`Char.isWhitespace`) is skipped. Any
+    other character is rejected. Structural recursion on the
+    character list. -/
+def tokenizeTextGo : List Char → Option Nat → List TextTok → Option (List TextTok)
+  | [], none, acc => some acc.reverse
+  | [], some n, acc => some ((.num n) :: acc).reverse
+  | c :: cs, pend, acc =>
+    if c.isDigit then
+      tokenizeTextGo cs (some ((pend.getD 0) * 10 + (c.toNat - '0'.toNat))) acc
+    else
+      let acc' := match pend with
+        | none => acc
+        | some n => .num n :: acc
+      if c.isWhitespace then tokenizeTextGo cs none acc'
+      else match c with
+        | '+' => tokenizeTextGo cs none (.plus :: acc')
+        | '-' => tokenizeTextGo cs none (.minus :: acc')
+        | '*' => tokenizeTextGo cs none (.star :: acc')
+        | '(' => tokenizeTextGo cs none (.lparen :: acc')
+        | ')' => tokenizeTextGo cs none (.rparen :: acc')
         | _ => none
-      match rest with
-      | .plus :: rest' => do
-          let (rhs, rest'') ← parseExpr rest' f
-          pure (Raw.add lhs rhs, rest'')
-      | _ => pure (lhs, rest)
+
+/-- Tokenise a string, or `none` on an unsupported character. -/
+def tokenizeText (s : String) : Option (List TextTok) :=
+  tokenizeTextGo s.toList none []
+
+/-- Parse an expression at precedence level `lvl` (1 = `+`/`-`,
+    2 = `*`, 3 = primary), with `acc` the already-parsed left
+    operand (`none` = parse the first operand). A single
+    function, structurally recursive on `fuel`: every self-call
+    passes a smaller fuel, so this is not a `mutual` block (lane
+    1's `Parser.lean` design note: mutual recursion falls back
+    to well-founded recursion and kernel-reduces pathologically
+    slowly under `decide`). At most ~5 calls per token, so the
+    entry fuel `5 * toks.length + 5` never cuts off a
+    well-formed input. -/
+def parseAt : Nat → Option Raw → List TextTok → Nat → Option (Raw × List TextTok)
+  | _, _, _, 0 => none
+  | 3, none, .num n :: rest, _ + 1 => some (.litInt (n : Int), rest)
+  | 3, none, .lparen :: rest, f + 1 => do
+      let (e, rest') ← parseAt 1 none rest f
+      match rest' with
+      | .rparen :: rest'' => some (e, rest'')
+      | _ => none
+  | 3, none, _, _ + 1 => none
+  | 3, some lhs, toks, _ + 1 => some (lhs, toks)
+  | lvl, none, toks, f + 1 => do
+      let (lhs, rest) ← parseAt (lvl + 1) none toks f
+      parseAt lvl (some lhs) rest f
+  | lvl, some lhs, op :: rest, f + 1 =>
+      if op.isBinOp && op.prec == lvl then do
+        let (rhs, rest') ← parseAt (lvl + 1) none rest f
+        parseAt lvl (some (applyTextOp op lhs rhs)) rest' f
+      else some (lhs, op :: rest)
+  | _, some lhs, [], _ + 1 => some (lhs, [])
 
 /-- Parse a whole text: it must tokenize, parse to one Raw, and
     consume every token. -/
 def parseText (s : String) : Option Raw := do
-  let toks ← tokenize s.toList
-  let (e, rest) ← parseExpr toks (toks.length + 1)
+  let toks ← tokenizeText s
+  let (e, rest) ← parseAt 1 none toks (toks.length * 5 + 5)
   if rest = [] then some e else none
 
 /-- D: `(1+2)+(3+4)`. -/
@@ -95,6 +152,7 @@ def textBracket5 : Raw :=
   .add (.add (.add (.litInt 1) (.litInt 2)) (.litInt 3)) (.litInt 4)
 
 -- The five bracketings, from text to exactly the round-65 Raws.
+-- Parenthesised forms are unchanged by the R67-3 alignment.
 example : parseText "1+(2+(3+4))" = some textBracket1 := by decide
 example : parseText "1+((2+3)+4)" = some textBracket2 := by decide
 example : parseText "(1+2)+(3+4)" = some textD := by decide
@@ -106,29 +164,59 @@ example : parseText "((1+2)+3)+4" = some textBracket5 := by decide
 example : textD ≠ textDPrime := by decide
 
 -- Malformed texts are rejected.
-example : parseText "(1+2)+(3+4) " = none := by decide
 example : parseText "1+2+" = none := by decide
 example : parseText "(1+2" = none := by decide
 example : parseText "1++2" = none := by decide
 example : parseText "" = none := by decide
-example : parseText "12+3" = none := by decide
+example : parseText "1()" = none := by decide
+example : parseText "()" = none := by decide
+example : parseText "1+()" = none := by decide
+example : parseText "(1+())" = none := by decide
+example : parseText "((1))" = some (.litInt 1) := by decide
 
-/-- R67-3 (lane 3 round 67): this test parser's text-format rules,
-    pinned. An unparenthesised chain associates to the RIGHT
-    (bracketing 1, not lane 1's left-associated bracketing 5);
-    whitespace is rejected in every position; multi-digit
-    literals are rejected. This DIFFERS from lane 1's product
-    parser, which accepts whitespace and multi-digit literals
-    and associates left. Neither parser is wrong against its
-    own documentation — the text format (whitespace,
-    multi-digit, associativity) is simply UNSPECIFIED, and this
-    file pins lane 2's test-parser rules only. Unifying the
-    format is an open spec decision (lane 1 + lane 2), recorded
-    as unverified item 76. -/
-example : parseText "1+2+3+4" = some textBracket1 := by decide
-example : parseText "1 + 2" = none := by decide
-example : parseText "1+2 " = none := by decide
-example : parseText " 1+2" = none := by decide
+/-- R67-3 ALIGNED (lane 1 round 84 decision, `spec/TEXT-FORMAT.md`):
+    this test parser now implements the decided text-format rules —
+    left-associative chains (bracketing 5), multi-digit decimal
+    literals, `Char.isWhitespace`-tolerant whitespace, no unary
+    minus. The round-70 pins that asserted the opposite rules
+    (right-nested chains, whitespace rejected everywhere,
+    multi-digit rejected) are REPLACED by the pins below, not
+    silently deleted: the spec decision supersedes them, and the
+    replacement is recorded here and in `spec/KERNEL.md`
+    (round 71). The `decide` pins mirror lane 1's four
+    `parse_text_format_*` theorems, and the agreement pins check
+    both parsers against each other directly. -/
+example : parseText "1+2+3+4" = some textBracket5 := by decide
+example : parseText "12+3" = some (.add (.litInt 12) (.litInt 3)) := by decide
+example : parseText "100+200" = some (.add (.litInt 100) (.litInt 200)) := by decide
+example : parseText "1 + 2" = some (.add (.litInt 1) (.litInt 2)) := by decide
+example : parseText "(1+2)+(3+4) " = some textD := by decide
+example : parseText "  (1+2)+(3+4)" = some textD := by decide
+example : parseText "1\t+\n2" = some (.add (.litInt 1) (.litInt 2)) := by decide
+example : parseText "-3+2" = none := by decide
+example : parseText "0-3+2" = some (.add (.sub (.litInt 0) (.litInt 3)) (.litInt 2)) := by decide
+example : parseText "1-2-3" = some (.sub (.sub (.litInt 1) (.litInt 2)) (.litInt 3)) := by decide
+example : parseText "2+3*4" = some (.add (.litInt 2) (.mul (.litInt 3) (.litInt 4))) := by decide
+example : parseText "2*3+4" = some (.add (.mul (.litInt 2) (.litInt 3)) (.litInt 4)) := by decide
+
+/-- Cross-parser agreement: this test parser and lane 1's product
+    parser return the same `Raw` on the same texts, including
+    the four spec pins and the rejection cases. This is the
+    machine check that closes R67-3. -/
+example : parseText "1+2+3+4" = parse "1+2+3+4" := by decide
+example : parseText "12+3" = parse "12+3" := by decide
+example : parseText "1 + 2" = parse "1 + 2" := by decide
+example : parseText "(1+2)+(3+4) " = parse "(1+2)+(3+4) " := by decide
+example : parseText "  (1+2)+(3+4)" = parse "  (1+2)+(3+4)" := by decide
+example : parseText "1\t+\n2" = parse "1\t+\n2" := by decide
+example : parseText "-3+2" = parse "-3+2" := by decide
+example : parseText "0-3+2" = parse "0-3+2" := by decide
+example : parseText "1-2-3" = parse "1-2-3" := by decide
+example : parseText "2+3*4" = parse "2+3*4" := by decide
+example : parseText "2*3+4" = parse "2*3+4" := by decide
+example : parseText "1()" = parse "1()" := by decide
+example : parseText "(1+(2+3))+4" = parse "(1+(2+3))+4" := by decide
+example : parseText "" = parse "" := by decide
 
 /-- Hand-assembled instruction list for D (round 65). -/
 def codeTextDHand : List AxiomVM.Instr :=
