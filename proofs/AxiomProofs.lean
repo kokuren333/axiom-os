@@ -6,6 +6,7 @@ import AxiomProofs.Checker
 import AxiomProofs.CheckerCost
 import AxiomProofs.Completeness
 import AxiomProofs.DeepMagnitude
+import AxiomProofs.DeepSize
 import AxiomProofs.Entry
 import AxiomProofs.Fuel
 import AxiomProofs.FuelMono

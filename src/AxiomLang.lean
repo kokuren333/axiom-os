@@ -4,6 +4,7 @@ import AxiomLang.Bounded
 import AxiomLang.CheckerCost
 import AxiomLang.Core
 import AxiomLang.DeepMagnitude
+import AxiomLang.DeepSize
 import AxiomLang.Entry
 import AxiomLang.Fuel
 import AxiomLang.Steps
