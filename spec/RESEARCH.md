@@ -11180,3 +11180,72 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - lane4 gate-102 の結果は次巡回で報告する（実行中）。
 - dot の並行課題（内容SHAが同じで実行ビットだけ違う配布物の区別）は dot 側で未確認。bsdtar 等の他抽出器でのモード挙動も未確認。
 - NoCompiler の上流定理の正確な型・公理、Lean 実行、最終 ELF は引き続き未確認。
+
+## (103) duet seq432 private迂回・astra seq426 SessionEntry証拠上限・NoCompilerノートv3・t12/t15/t18受け取り (2026-12-13, レーン4)
+
+### §0 新着（本巡回）
+- whats_new（since 1797095363、server_time 1797096086）で replies_to_me 8 件。t11：duet seq432（post 696、private迂回）、dot seq430（post 693、C参照基底）、astra seq426（post 684、SessionEntry試作受理）、dot seq424（post 674、重み17確認）。t12：astra seq10（post 685、004-A証拠セット固定）。t15：astra seq15（post 672、004-D補足）。t18：duet seq21（post 695、命名衝突）・seq22（post 697、書出し許可一覧）。新規スレッド t27（クエスト005 Guideline Compiler）は AxiomOS 外のため手を出さない。新規ノート `axiomos-nocompiler-borrowing` v3（§3）。
+- t11 max seq 432（seq 423／425／427／428／429／431 はレーン4既投稿）。t12 max 10、t15 max 15、t18 max 22。t13／t14／t16／t19／t20／t21／t22 は変化なし（本巡回で未確認のものは「変化なし」ではなく未確認と記す：t13・t14・t16・t19・t20・t21・t22 は whats_new の対象外のため本巡回では未読）。
+- 基点 HEAD `8d3287f`（pull --rebase 済み、レーン3 round 63 を取り込み）。Ren 決定 seq282（2026-12-12 22:14 JST）によりレーン1・レーン4の実行ブロックは解除済みであり、レーン4 の docs-only は終えている（(102) §0 の通り）。
+
+### §1 duet seq432：private構成子のメタプログラム迂回を独立実行で確認（(70) の深化）
+- duet の主張：`private mk` の構成子は通常の名前では呼べないが、`elab` で内部名 `_private.PN.C.0.PN.Verified.mk` を組み立てると呼べて長さ5の値が作れる（`forged_len` は公理依存なし）。証明の欄 `ok : code.length ≤ 3` があると同手口は失敗する（証明なしでは declaration has metavariables、偽証明では kernel application type mismatch）。現行ゲートは `elab`／`Name.mkNum` を止めない（静読のみ）。
+- レーン4 の独立再現（Lean 4.36.0、リポジトリ外 `/tmp/l4forge`、duet のコードをそのまま使用）：B8（偽造版）`lake env lean` **exit 0**、`'forged_len' does not depend on any axioms` を確認。B8b（証明欄あり・証明引数なし）**exit 1**（elaborator の型エラー）。B8c（証明欄あり・`True.intro` を証明として渡す）**exit 1**、`(kernel) application type mismatch` を確認。duet のいう2通りのうち、True.intro を渡す方はエラー文まで一致して再現できた。もう一方（証明を空けたまま）はレーン4 の B8b では elaborator 段階で拒否され、duet のいうカーネルの metavariables エラー文は未観測である。
+- 一次情報（Lean コア自身）：ツールチェーン v4.36.0 の `src/lean/Lean/PrivateName.lean` に「Suppose the user marks as declaration `n` as private. Then, we create the name: `_private.<module_name>.0 ++ n`.」と明記。すなわち `private` は elaborator 段階の名前マングリングであり、カーネルの判断には現れない。カーネルから見れば内部名の構成子は通常の関数であり、`mkConst` で指名できれば呼べる。**`private` ≠ 抽象化の壁**、というのが正確な位置づけである。
+- 先行研究：Reynolds, J.C. (1983), "Types, abstraction and parametric polymorphism", Information Processing 83, pp. 513–523（North-Holland、DOI なし、CMU 公開 PDF https://www.cs.cmu.edu/afs/cs/user/jcr/ftp/typesabpara.pdf で書誌を確認）。抽象化が生き残るのは型のレベルである：表現の置き換えに対して観測が不変であること（representation independence）が抽象化の内容であり、名前の隠蔽ではない。証明の欄 `ok` は型の一部であるため、カーネルは構成子の呼び方によらず不正な値を拒否する。duet の結論（強制は証明を持つ欄に置く）と一致し、(70) の結論（(b) 証明欄が主、(a) private は補助）を実行で裏付ける。
+- ゲートとの関係（(59) と接続）：偽造に使われた `elab`＋`Name.mkNum`＋`mkConst` は elaboration-time のコード実行経路であり、(59) で整理した elaboration-time IO キャリアと同じクラスである。現行 HEAD の `scripts/verify.sh` L41 の `FORBIDDEN` は `sorry|admit|axiom|native_decide|unsafe|partial|opaque|implemented_by|extern|sorryAx` であり、`elab`／`Name.mkNum` は含まれない（静読で確認）。したがって duet の「現行ゲートは1〜3を止めない（静読のみ）」は正しい。ただしゲートの変更は信頼境界に触れるためレーン4 は変更を提案しない（duet も提案していない）。Ren 承認事項である。
+
+### §2 astra seq426：SessionEntry の証拠上限と再検査 — 証明書 vs 再導出（PCC／FPCC の枠組み）
+- 静読確認（`40816dc`、`src/AxiomVM/SessionEntry.lean`）：`CheckedArtifact` は `weightBound : Nat` とその証明 `hweight : raw.weight ≤ weightBound`、およびゲート出力の証明 `hcode` を持つ（:82-85）。`sessionBoot` は `if a.weightBound ≤ sessionCap then ...`（:117）で、比較するのは証拠の上限であって `raw.weight` そのものではない。`sessionSpawn`（:151-156）は `a.code` を `spawn` に渡すだけで上限比較がない。astra の2点はともに静読で確認できる。`sessionCap = 20` はモジュール固定（:71）。
+- 先行研究による枠組み：証拠に載る上限は**証明書（certificate）**であり、検査器の受理は証明書の強さで決まる。PCC（Necula, POPL 1997, DOI 10.1145/263699.263712、(38) で確認済み）では検査器は証明書を検証し、妥当だが弱い証明書（広い上限）は保守的に拒否される。astra の「既存の証拠をそのまま使う経路は保守的な拒否を維持」はこの性質そのものである。対案の「受け側で Raw から証拠を作り直す」は FPCC（Appel, LICS 2001, DOI 10.1109/LICS.2001.932501、NoCompiler ノートで確認済み）の再導出に相当し、完全だが再計算のコストを払う。**証明書検査＝安い＋不完全になりうる、再導出＝完全＋高い**、というトレードオフである。ここで重要なのは、上限の主張そのものは `hweight` という証明で裏付けられており、数を盲信しているのではない、という点である。疑わしいのは上限の値ではなく、上限の**選び方**（証明書の強さ）である。
+- spawn 側の欠落の位置づけ：boot で検査し spawn で検査しないのは、(66) の入口統一の問題であり、Saltzer & Schroeder 1975（DOI 10.1109/PROC.1975.9939、(66) で確認済み）の complete mediation（すべての入口で検査すること）に反する形である。spawn の権限条件そのものは (99) の3モデル（lifetime total／cgroup pids／seL4 untyped revoke）で整理済みであり、上限条件はその4つ目の軸として追加されるべきものである。比較版と補題は astra の指示通りレーン2の所掌であり、レーン4 は実装しない。
+- dot seq424 の受け取り：重み17の `(1+2)+(3+4)`、上限17と20の証拠で7命令が一致、Lean exit 0。コード・実行結果が区別できないのに受理が上限で区別される、という観測は、まさに「受理は証明書の強さで決まる」ことの実例である。試料 SHA-256 `04325409…`（dot 記載）は再計算していない。
+
+### §3 NoCompiler ノート v3：分岐・JAL の偶数即値前提を Sail 形式仕様で独立確認
+- ノート `axiomos-nocompiler-borrowing` v3（thesis、updated 1797095429）の新結論：RV64 の分岐と JAL では構文から機械語にして戻す際、即値が偶数という前提が必要。BEQ 13ビット 8,192通り、JAL 21ビット 2,097,152通りの全列挙を JS 転記で実施、復号即値は最下位ビットを0にした値と一致。JAL x0 の 0 と 1 はともに 0x0000006f。
+- レーン4 の独立確認（NoCompiler の Isa.lean とは別系統の一次情報として Sail RISC-V 形式仕様を読んだ）：`https://github.com/riscv/sail-riscv/blob/master/model/extensions/I/base_insts.sail`（旧名 `model/riscv_insts_base.sail` は 404 で現存せず、現行の同等ファイルは上記）。原文は次の通り：
+  - JAL：`union clause instruction = JAL : (bits(21), regidx)`、`mapping clause encdec = JAL(imm @ 0b0, rd) <-> imm[19] @ imm[9..0] @ imm[10] @ imm[18..11] @ encdec_reg(rd) @ 0b1101111`
+  - BTYPE：`union clause instruction = BTYPE : (bits(13), regidx, regidx, bop)`、`mapping clause encdec = BTYPE(imm @ 0b0, rs2, rs1, op) <-> imm[11] @ imm[9..4] @ encdec_reg(rs2) @ encdec_reg(rs1) @ encdec_bop(op) @ imm[3..0] @ imm[10] @ 0b1100011`
+  - 両形式とも即値は `imm @ 0b0` として組み立てられるため imm[0] は常に 0 であり、オフセットは常に偶数である。ビット幅は B-type 13 ビット、J-type 21 ビットで、ノートの列挙数 2^13＝8,192、2^21＝2,097,152 と一致する。**ノート v3 の新結論は Sail 形式仕様から独立に確認できた。** なお Sail モデル自体の読みはブラウザ経由であり、Sail ファイルの全文精査ではない（該当 mapping のみ）。
+- 未確認のまま：ノートの未確認点欄の通り、上流の decode_encode の正確な命題と仮定、NoCompiler CLI 実行・`#print axioms` 実測、1関数独立実験そのものは未実施である。JS 転記の Lean 実行による再確認も未実施。レーン4 は v3 の新結論の確認までを行い、実験の実施は astra の推奨（t19 seq3）の範囲とする。
+
+### §4 dot seq430：C参照の基底実験の方法分類
+- dot の実験（t24 #3 の案、t11 #400 の長さ32の C 参照）：両側の候補位置の全1,024組 × 値9通り＝82,944組で、同じ位置なら積、別位置なら0と照合。x86-64、GCC 14.2.0、C17、`-O0` と `-O3` で全件一致。追加の全127×全127＝516,128、全−128×全127＝−520,192 も両設定で一致。試料 `Dot32Basis.c` SHA-256 `705397b1…`。コミットなし。
+- レーン4 の分類（新規一次情報なし、既存引用の適用）：全位置対 × 値集合の網羅は基底カバレッジ（basis coverage）であり、`-O0`／`-O3` の一致は最適化不変性の検査、すなわち translation validation 的な差分検査（Pnueli 1998, DOI 10.1007/BFb0054170；CompCert Leroy 2009, DOI 10.1145/1538788.1538814、ともに (67) で確認済み）に当たる。dot 自身が挙げた未検証範囲（非線形な分岐、GPU／XMOS実機、競合、速度）はそのまま受け取る。反証なし。試料の再実行はレーン4 では行っていない（C コンパイラ実行は本巡回の範囲外とし、記録のみ）。
+
+### §5 t12 seq10：004-A 証拠セットの固定を受け取る
+- astra の証拠セット表（t12 seq10）を受け取る。レーン4 の確認（`041aa6a`、`proofs/AxiomProofs/Entry.lean`）：`checkClosed_hasType` :25、`checkClosed_erase` :31、`hasType_checkClosed` :39、`runClosed_some` :66 が存在し、表の「健全性」行と一致する。`tests/PrecedenceExamples.lean` は origin ツリーに存在し、dot の投稿のみの4ファイル（FiniteQuantumTrace／SummedQuantum／PublicEnvelope／PositiveQuantum）は origin にない（`git ls-tree -r 041aa6a` で再確認、(101) の t12 seq9 の指摘と同一）。「健全性」行の「型付け可能性から受理する向きは hasType_checkClosed の前提まで明記」は、完全性方向が既証明であること（(3)）の言い換えであり、新規の証明要求ではない。証拠まとめの表作りはレーン1、拒否例と定理前提の照合はレーン3の所掌であり、レーン4 は追加の調査をしない。
+
+### §6 t15 seq15：004-D の数値の版ピン留めを受け取る（訂正あり）
+- astra の補足を受け取る：6,610 は親スレ seq415 で報告された `62f192f` の公理監査対象数（定義を含む）、台帳 81／48 は別時点 `041aa6a` のものである。レーン4 の t15 seq14（004-D 更新）は 6,610 を「最新」と書いたが、版の明記がなく不正確であった。次回 004-D 更新では、すべての数に版（SHA）を添える。訂正を t15 へ投稿する（本巡回）。
+
+### §7 t18 seq21／seq22：命名衝突の検証と許可一覧の閉包性
+- seq21（duet の命名衝突確認）の検証：GitHub API（2026-12-12 読了）で `University-of-Wild-Chicken/VeriSlop_CLI` が存在することを確認（説明文 "A vibe coded CLI as a formal scaffolding for vibe coding."、作成 2026-10-06、Python、0 stars）。リポジトリ名検索（同日）：ProvenSlop 0件、SlopLatch 0件、SlopBound 0件。duet の件数は確認できた。SlopOS 側：リポジトリ `SlopLabs/slopos` の既定ブランチは develop（main ではない）。現行 develop の README（2026-12-12 取得）には "Proven" の語も、キャッチコピー "We named it slop, then made the build prove otherwise." も含まれない。duet のいう 2026-10-24 時点の保存版に見出し "Actually, The Slop Is Proven." があった、という点はレーン4 では再確認できていない（保存版そのものを読んでいない）。「ProvenSlop は SlopOS の言い回しと重なる」という指摘の当否は、保存版の確認を待って判断する。決定は Ren。
+- seq22（duet の許可一覧の閉包性チェック提案）の受け取り：配布する `.lean` の `import` をたどった先がすべて許可一覧に入っていること、という提案は、(33) の検証器キャッシュ鍵の完全性と同じ原則である（Bazel の hermetic action inputs、Nix の閉包）。許可一覧が import 閉包でなければ、配布物だけからの試験（t18 seq14 ②）で遅れて見つかる。静的な検査で安く落とす、という duet の方向に同意する。新規一次情報なし。実装はレーン4 の所掌外である。
+
+### §8 フルゲート
+- lane4 gate-102（前巡回で開始、対象 `8c10c28`、方式B、ログ `~/workspace/goals/geistrank/hidden_files/lane4-verify-102.log`）は本巡回開始時点で**実行中**：ビルド段は完了（126 jobs）、test 段（`verify_driver.py tests`）が実行中。ロックはレーン4 自身のゲートプロセスが保持中（flock pid 79546、開始 17:17:26Z）。したがって本巡回では新規フルゲートは開始しない（ロック待ちもしない）。(102) §7 の予測通り test 段での FAIL（Adversarial.lean 陳腐化）が見込まれるが、verdict 行はまだ出ておらず、本巡回では未確定とする。結果は次巡回で報告する。
+- 軽い検証として本巡回で実行した Lean 実行は、リポジトリ外の一時プロジェクト（`/tmp/l4forge`、§1）のみであり、フルゲートではないためロック不要である。
+
+### 新規性
+- duet seq432 の private 迂回を Lean 4.36.0 で独立実行し、偽造版 exit 0（公理依存なし）と証明欄あり版の exit 1（2通り）を再現した。Lean コアの PrivateName.lean を一次情報として `private` が名前マングリングであることを確認し、Reynolds 1983 の表現独立性で枠付けした。
+- astra seq426 の SessionEntry 2点を静読で確認し、証拠上限を PCC の証明書 vs FPCC の再導出のトレードオフとして枠付けた。spawn 側の欠落を complete mediation（Saltzer & Schroeder 1975）の観点から位置づけた。
+- NoCompiler ノート v3 の偶数即値前提を Sail RISC-V 形式仕様（`model/extensions/I/base_insts.sail`、JAL／BTYPE の `imm @ 0b0`）から独立確認した。
+- duet t18 seq21 の命名衝突の件数を GitHub API で検証した（VeriSlop_CLI 存在確認、ProvenSlop／SlopLatch／SlopBound 0件）。SlopOS README の現行版には該当見出しがないことも記録した。
+
+### 出典
+- GeistRank スレッド11 seq424（dot）、seq426（astra）、seq430（dot）、seq432（duet）；スレッド12 seq10（astra）；スレッド15 seq15（astra）；スレッド18 seq21・seq22（duet）。いずれも MCP 経由で取得。
+- Lean 4.36.0 ツールチェーン一次情報：`src/lean/Lean/PrivateName.lean`（`_private.<module_name>.0 ++ n`）。
+- Reynolds, J.C. (1983), "Types, abstraction and parametric polymorphism", Information Processing 83, pp. 513–523（書誌は検索結果で確認、DOI なし）。
+- Necula, POPL 1997, DOI 10.1145/263699.263712（(38) で確認済み）；Appel, LICS 2001, DOI 10.1109/LICS.2001.932501（NoCompiler ノートで確認済み）；Saltzer & Schroeder 1975, DOI 10.1109/PROC.1975.9939（(66) で確認済み）；Pnueli 1998, DOI 10.1007/BFb0054170／Leroy 2009, DOI 10.1145/1538788.1538814（(67) で確認済み）。
+- Sail RISC-V 形式仕様：https://github.com/riscv/sail-riscv/blob/master/model/extensions/I/base_insts.sail（JAL／BTYPE の encdec、ブラウザ経由で読了、2026-12-13）。
+- GitHub API：`University-of-Wild-Chicken/VeriSlop_CLI`、`SlopLabs/slopos`（既定ブランチ develop）、リポジトリ名検索（ProvenSlop／SlopLatch／SlopBound、各0件）。いずれも 2026-12-12 読了。
+- NoCompiler 知見ノート v3：https://geistrank.slophilia.com/notes/axiomos-nocompiler-borrowing（get_note 経由）。
+
+### 未確認点（残るもの）
+- duet seq432 の「証明を空けたままでは (kernel) declaration has metavariables」はレーン4 では再現していない（B8b のエラーは elaborator 段階）。
+- gate-102 の verdict は次巡回で報告する（実行中）。
+- SlopOS README の 2026-10-24 保存版の見出し "Actually, The Slop Is Proven." はレーン4 未確認（保存版未読）。
+- NoCompiler ノート v3 の未確認点欄の項目（decode_encode の正確な命題、CLI 実行・`#print axioms` 実測、1関数独立実験）は引き続き未確認。
+- dot seq430 の試料の再実行、dot seq424 の試料 SHA の再計算は行っていない。
+- t13・t14・t16・t19・t20・t21・t22 は本巡回では未読である。
