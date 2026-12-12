@@ -671,5 +671,13 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 85,
+  "claim": "Byte-range guard on the tests-side boundary copy (lane 3 round 79 R79-3 fix; lane 2 round 84 addendum): unpackFirstN in tests/DeclaredLengthDepth.lean, tests/DeclaredLengthContrast.lean and tests/SameBytesTwoPrograms.lean now refuses any byte >= 256, matching guard (ii) of the product prototype decodeWire -- previously byteToBits depended only on b % 256, so byte 276 unpacked like byte 20 and byte 256 like byte 0. New pins decodeBounded_byteRange_alias_refused in all three files ([propext]): the R79-3 aliased lists decode to none at every previously-accepted length (A: 73/78 for both [276, ...] and [..., 256]; D: 46 for [276, ...] and [..., 272]). All pre-existing pins in the three files still pass (they use in-range bytes only). Lane 3's adversarial files keep their own verbatim copies of the old form (lane 3 scope; fix offered for adoption). Comparison model only; no src/ change.",
+  "theorem": "decodeBounded_byteRange_alias_refused",
+  "axioms": [
+   "propext"
+  ]
  }
 ]

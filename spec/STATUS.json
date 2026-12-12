@@ -862,6 +862,13 @@
       ]
     },
     {
+      "claim": "Byte-range guard on the tests-side boundary copy (lane 3 round 79 R79-3 fix; lane 2 round 84 addendum): unpackFirstN in tests/DeclaredLengthDepth.lean, tests/DeclaredLengthContrast.lean and tests/SameBytesTwoPrograms.lean now refuses any byte >= 256, matching guard (ii) of the product prototype decodeWire -- previously byteToBits depended only on b % 256, so byte 276 unpacked like byte 20 and byte 256 like byte 0. New pins decodeBounded_byteRange_alias_refused in all three files ([propext]): the R79-3 aliased lists decode to none at every previously-accepted length (A: 73/78 for both [276, ...] and [..., 256]; D: 46 for [276, ...] and [..., 272]). All pre-existing pins in the three files still pass (they use in-range bytes only). Lane 3's adversarial files keep their own verbatim copies of the old form (lane 3 scope; fix offered for adoption). Comparison model only; no src/ change.",
+      "theorem": "decodeBounded_byteRange_alias_refused",
+      "axioms": [
+        "propext"
+      ]
+    },
+    {
       "claim": "C's decode column pinned as decide theorems (lane 1 round 87, proofs/AxiomProofs/GuestStackColumns.lean §7; closes lane 4 (115)'s unpinned-spot proposal): tests/DecodeColumns.lean (lane 2 round 68) pins A/D/D' decode columns only and C's numbers were #eval probes. This section defines the same bitstream walk in proofs/ (a mirror of the test-file walker, which proofs/ cannot import; both walk with the product AxiomVM.Encoding.decodeInstr) and pins decodePositions for C = [7, 14, 18, 25, 29, 36, 40, 47, 51, 58, 62, 69, 73, 80, 84] (15 instructions, 84 bits, ending where bitEnds_text_C ends); the decode-walk agrees with the code-derived bitEnds column on all four samples A/D/D'/C; C's instruction-boundary cut-outs: first 80 bits decode to the first 14 instructions, first 83 bits decode to none (final add's 4-bit tag cut mid-way). Lean 4.36.0, lake env lean exit 0, no warnings; all 7 new theorems depend on [propext, Classical.choice, Quot.sound] only, no sorryAx. Scope: host-side Lean checks on fixed strings only; no guest execution (test ELF not in repo, R68-3); no verifier or trust-boundary change.",
       "theorem": "AxiomProofs.GuestStackColumns.decodePositions_C, AxiomProofs.GuestStackColumns.decodePositions_agrees_bitEnds_A, AxiomProofs.GuestStackColumns.decodePositions_agrees_bitEnds_D, AxiomProofs.GuestStackColumns.decodePositions_agrees_bitEnds_D', AxiomProofs.GuestStackColumns.decodePositions_agrees_bitEnds_C, AxiomProofs.GuestStackColumns.decodePositions_C_cut80, AxiomProofs.GuestStackColumns.decodePositions_C_cut83_none",
       "axioms": [

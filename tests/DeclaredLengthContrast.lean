@@ -77,11 +77,17 @@ def byteToBits (b : Nat) : List Bool :=
 def unpackBytes (bytes : List Nat) : List Bool :=
   bytes.flatMap byteToBits
 
-/-- Boundary unpack: exactly `⌈n/8⌉` bytes, trailing unused bits
-    (positions `n .. 8*len-1`) all zero, else `none`. Returns the
-    first `n` bits. -/
+/-- Boundary unpack: exactly `⌈n/8⌉` bytes, every byte < 256,
+    trailing unused bits (positions `n .. 8*len-1`) all zero, else
+    `none`. Returns the first `n` bits. The byte-range guard is
+    load-bearing (lane 3 round 79, R79-3): without it, `byteToBits`
+    depends only on `b % 256`, so byte 276 unpacks exactly like byte
+    20 and byte 256 like byte 0, and out-of-range lists alias
+    in-range ones. This matches the product prototype's guard (ii)
+    in `decodeWire` (`proofs/AxiomProofs/WireBoundary.lean`). -/
 def unpackFirstN (bytes : List Nat) (n : Nat) : Option (List Bool) :=
-  if bytes.length != (n + 7) / 8 then none
+  if !(bytes.all (· < 256)) then none
+  else if bytes.length != (n + 7) / 8 then none
   else
     let bits := unpackBytes bytes
     if (bits.drop n).all (· == false) then some (bits.take n) else none
@@ -158,3 +164,13 @@ theorem declaredLengthContrast80 :
 #print axioms dDecodeBounded_contrast
 #print axioms dRepacked42
 #print axioms declaredLengthContrast80
+
+/-- R79-3 fix (lane 3 round 79): out-of-range bytes no longer alias
+    in-range ones. D's bytes with the first byte 276 (aliasing 20)
+    or the last byte 272 (aliasing 16) decode to nothing at 46. -/
+theorem decodeBounded_byteRange_alias_refused :
+    decodeBounded [276, 44, 130, 225, 121, 16] 46 = none ∧
+    decodeBounded [20, 44, 130, 225, 121, 272] 46 = none := by
+  exact ⟨by decide, by decide⟩
+
+#print axioms decodeBounded_byteRange_alias_refused

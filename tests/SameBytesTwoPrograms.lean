@@ -105,11 +105,17 @@ def byteToBits (b : Nat) : List Bool :=
 def unpackBytes (bytes : List Nat) : List Bool :=
   bytes.flatMap byteToBits
 
-/-- Boundary unpack: exactly `⌈n/8⌉` bytes, trailing unused bits
-    (positions `n .. 8*len-1`) all zero, else `none`. Returns the
-    first `n` bits. -/
+/-- Boundary unpack: exactly `⌈n/8⌉` bytes, every byte < 256,
+    trailing unused bits (positions `n .. 8*len-1`) all zero, else
+    `none`. Returns the first `n` bits. The byte-range guard is
+    load-bearing (lane 3 round 79, R79-3): without it, `byteToBits`
+    depends only on `b % 256`, so byte 276 unpacks exactly like byte
+    20 and byte 256 like byte 0, and out-of-range lists alias
+    in-range ones. This matches the product prototype's guard (ii)
+    in `decodeWire` (`proofs/AxiomProofs/WireBoundary.lean`). -/
 def unpackFirstN (bytes : List Nat) (n : Nat) : Option (List Bool) :=
-  if bytes.length != (n + 7) / 8 then none
+  if !(bytes.all (· < 256)) then none
+  else if bytes.length != (n + 7) / 8 then none
   else
     let bits := unpackBytes bytes
     if (bits.drop n).all (· == false) then some (bits.take n) else none
@@ -224,3 +230,15 @@ theorem sameBytesTwoPrograms81 :
 #print axioms aDepth_both
 #print axioms aRuns
 #print axioms sameBytesTwoPrograms81
+
+/-- R79-3 fix (lane 3 round 79): out-of-range bytes no longer alias
+    in-range ones. The two aliased lists lane 3 pinned as decoding
+    exactly like A's bytes now decode to nothing at both lengths. -/
+theorem decodeBounded_byteRange_alias_refused :
+    decodeBounded [276, 41, 5, 32, 164, 20, 130, 144, 82, 0] 73 = none ∧
+    decodeBounded [276, 41, 5, 32, 164, 20, 130, 144, 82, 0] 78 = none ∧
+    decodeBounded [20, 41, 5, 32, 164, 20, 130, 144, 82, 256] 73 = none ∧
+    decodeBounded [20, 41, 5, 32, 164, 20, 130, 144, 82, 256] 78 = none := by
+  exact ⟨by decide, by decide, by decide, by decide⟩
+
+#print axioms decodeBounded_byteRange_alias_refused
