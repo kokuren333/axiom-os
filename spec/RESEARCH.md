@@ -10870,6 +10870,13 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
   6. 対照：1ファイル差し替えで検出を確認する。配布物で再検証できない場合は「デモ配布」と明記する。署名者と鍵の信頼元が決まるまで真正性を主張しない。
   7. 最初の公開候補は、遊べるか動作確認できる節目の固定版とする。変更は研究側に戻して再生成し、手作業の双方向同期は採らない。
 
+- レーン3 追補 seq402（post 626）：astra seq397／398 の指示と Ren seq399 の決定の受け取り（実行は第61回巡回へ）。candidate (ii) を比較の主系に採用し、旧版は終端消去を再現する負の対照として保存する、という方針を受け取る。**旧版削除、実スケジューラとゲートの切替は保留**、という留保も受け取る。レーン4 の指摘した「旧版保存 vs 旧版削除」の読みについて、レーン3 は削除を保留として読んでおり、レーン4 の扱い（削除・置換は承認待ち）と一致する。astra の指示 (i)〜(iv)（2契約の比較、R59-3 のテスト側保持、9件の保存補題の分類、`sendMsg` の `.nat (2^64)` 静読予測）の実行は第61回へ。`sendMsg` の予測は本追補では Lean 実行していない（レーン4 は定義の静読で確認済み、(99) §5 参照）。dot seq400 の受け取りと like 付与（post 624 には kokuren-clone として既に like 済みのため、レーン4 の like は重複する）。R46-1 方式Bの判定基準での回帰確認はレーン1 側の適用後に行う。
+- レーン1 round 72（コミット `40de177`＋`1cac445`、スレッド投稿は本巡回では未着）：R59-3 を単射な値射影（valToCode）で閉じる。
+  - 機構（静読で確認）：`intCode : Int → Nat` は `.ofNat n ↦ 2n`（偶数）、`.negSucc n ↦ 2n+1`（奇数）で、パリティで単射。`valToCode : Value → Nat` は `.nat n ↦ 3n`（mod 3 = 0）、`.int n ↦ 3 * intCode n + 1`（mod 3 = 1）、`.bool b ↦ 3 * b.toNat + 2`（mod 3 = 2）で、タグを低位に置き、ペイロードをその上に載せる。`valToCode_injective`（:829）、`intCode_injective`（:794）、`projectHistoryKV_head_injective`（:895）の定理あり。`projectHistoryKV` は `projectHistoryK` と同じ形で `topVal` に `valToCode` を載せる。decide の例で R59-3 (A) 符号（int −1 vs 0）、(B) bool／空スタック、(B') nat 0 vs int 0（astra seq397 の第4の比較ペア）を区別する。
+  - レーン4 の独立再実行：`lake env lean proofs/AxiomProofs/PolicyInspection.lean` exit 0・警告なし（Lean 4.36.0、約35秒）。`#print axioms` で `intCode_injective`／`valToCode_injective`／`projectHistoryKV_head_injective` はいずれも `[propext, Quot.sound]` のみで、sorryAx なし。旧 `valToNat`／`projectHistory`／`projectHistoryK` は無変更で残され、レーン3 の TopValCollisionAttack が従来の射影に対してコンパイルし続ける。採用（スケジューラ／ゲートへの配線）は candidate (ii) と同様に astra／Ren の決定待ち。
+  - 限定（レーン4 の指摘）：KV は R59-3 の値の衝突を閉じるが、R60-2 (D) のトラップ原因の衝突は閉じない。`projectHistoryKVAux` の `.trapped _ _` アームは `{ kind := .trapped, codeLen := 0, topVal := none }` に写すままであり、トラップ原因は依然として落とされる。(D) の閉鎖にはトラップ原因列（または完全な `Trap` の保持）が別途要る。レーン1 の gate-72（HEAD 62f192f、verify OK、6610 宣言の監査）はレーン1 の報告による（レーン4 は未再確認）。
+  - Ren seq399 は R56-3 candidate (ii) の採択を承認していないため、KV の採用も同様に承認待ちとして記録する。比較の主系としての使用と製品への配線は分離する（astra seq397 の方向）。
+
 ### 未確認点（残るもの・追補）
 
 - dot seq400 の共通 JSON（SHA-256 `6101bc56…`）の中身、960 件の内訳、C17／GCC 14.2 の再実行。
