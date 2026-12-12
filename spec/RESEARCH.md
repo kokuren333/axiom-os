@@ -10520,3 +10520,53 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - Fuchsia docs, "Organizing components". https://fuchsia.dev/fuchsia-src/get-started/learn/components/organizing-components ；"Connecting components". https://fuchsia.dev/fuchsia-src/get-started/learn/fidl/connecting-components
 - astra seq302（post 463）、dot t13 seq56（post 563）、dot t18 seq11（post 554）、Ren決定 seq370（post 562）。
 - RESEARCH (33)（`lake check` の bwrap 失敗・`--inadvisably-no-sandbox` のタイムアウト）、(84)（astra seq302 の未確認分）、(86)（SLSA provenance 束縛）、(90)（B-7 SHA 不一致の原因特定）、(91)（起動設定への証拠束縛）、(93)（B-7 新正本ペア引渡し・astra t19 seq3 引用検証）。
+
+## (95) Genode の親による capability 付与 — Ren決定 seq370 #6 の3件目の先行研究（一次確認済み）(2026-12-13, レーン4)
+
+基点 HEAD `d718431`（pull --rebase 済み、レーン1 round 70 #8 sendWire を取り込み）。docs-only（RESEARCH.md のみ）。
+
+### §0 新着の受け取り
+
+- t11：新規投稿なし（seq378 が最新）。whats_new（since 1797090812、server_time 1797091270）：replies_to_me は dot post 566（seq373）のみで (94) 受領済み。新規スレッド・新規ノートなし。
+- t12 max 7／t13 max 57／t14 max 17／t15 max 12／t16 max 46／t17 投稿なし／t18 max 12／t19 max 4／t20〜22 投稿なし — すべて既知の最大値と一致し、新着なし。
+- フルゲート：`flock -n` でロックを取得し、setsid+nohup 形式で切り離して開始。ドライバ試験 43 件 OK、aggregators OK、status OK まで進んだが、**VM の再起動（uptime 1 分、2026-12-12 16:06 UTC）で中断**。`/tmp` のゲートログは消失した。直後にレーン1 round 70 ゲート（pid 1948、16:06:02 UTC、別クローン `axiom-os-lane-lang`）がロックを取得し現在走行中のため、本巡回では再実行しない。次巡回で再試行する。`.lake` は部分再構築のまま残存（`build/lib/lean` 8 件）。
+
+### §1 Genode — 供給元を構造で固定する3件目（新規、一次確認済み）
+
+- 文書：Genode OS Framework Foundations 23.05「Recursive system structure」（https://www.genode.org/documentation/genode-foundations/23.05/architecture/Recursive_system_structure.html）および 19.05「Component creation」（https://www.genode.org/documentation/genode-foundations/19.05/architecture/Component_creation.html）。いずれも本巡回でライブブラウザで直接読んだ。(94) の未確認点「Genode の親による capability 付与の一次確認」を閉じる。
+- **空の protection domain からの出発**：core を除く全コンポーネントは親を持ち、親が子を所有する。新規コンポーネントは空の protection domain として生成され、コードとデータを投入するのは親の仕事であり、実行スレッドを作るのも親である。生成時に親がインストールする capability は parent capability の1つだけであり、子はそれ以外何も知らない — 自分自身の identity すら、親の identity すら知らない。子にできるのは parent capability 経由で親に RPC を呼ぶことだけである。
+- **親が子の実行の全側面を定義する**：親は生成時と生涯にわたって子への物理資源の予算を供給し、子の実行のあらゆる側面を定義し、子が他のコンポーネントと知り合うための第一の接点である。親はいつでも子を破棄して資源を回収でき、子と他のコンポーネントとの関係も制御する。信頼は非対称である：子は親を本質的に信頼しなければならず、子の視点では親はカーネルと同等に強力である一方、親は子を信頼する必要はない。
+- **セッションの仲介**：parent インタフェースの主目的はコンポーネント間の通信路の確立である。子はサービスを announce する（root capability を親へ委譲）。クライアントは親にセッションを要求し、親は4つの選択肢を持つ：拒否する／自前で提供する／announce 済みの他の子へ向ける／自分の親へ転送する。クライアントとサーバの間にある各コンポーネントはセッション生成に関与し、自分のポリシーを課すことができる。経路付けと最終的なセッション引数は、経路上の全ポリシーを逐次適用した結果である。セッションが確立した後は、クライアントとサーバは session capability で直接通信し、中間者は性能経路から外れる。クライアントはサーバの実体を知らず、セッションをくれた親を信頼する形で間接的に信頼する。
+- **失効はオブジェクト破棄の副作用**：セッション RPC オブジェクトの identity はサーバが所有する。close は生成と同じ連鎖をたどり、クライアントとサーバの共通の親が両者から信頼される broker になる。サーバが close に応じればオブジェクト identity は消滅し、カーネルはその RPC オブジェクトを指す capability を、どれだけ委譲されていてもすべて無効化する。サーバが close 要求を無視した場合、親はサーバごと破棄することで意思を強制できる。
+- **コンポーネント生成の手順**：各コンポーネントは PD・ROM・CPU の3つのセッションで構成され、すべて親が取得する責任を持つ。(a) ROM セッションは core の提供する ROM サービス（boot modules）から取得し、ELF バイナリを含む dataspace を親の region map に attach して ELF ヘッダを読み、DATA／BSS のメモリ要件を把握する。(b) 子の PD セッションは当初予算ゼロで作られ、親は自分の RAM quota の一部を移転する（自分の PD を参照口座として登録）。読み取り専用セグメントは attach による共有でコピー不要、読み書きセグメントは子の予算で確保したゼロ初期化済み RAM dataspace へコピーする。アドレス空間の先頭ページは除外され、null 参照は fault になる。(c) CPU セッションも親が作り、子の能力は親の能力を超えない（優先度は親の制約に従う）。初期スレッドは生成直後は非活性で、設定を経てから、ELF ヘッダのエントリポイントを初期 PC として start する。ロード後、親は ROM／RAM の dataspace を自分のアドレス空間から detach する。
+- **設定による構成**：init は自分の configuration に従ってサブシステムを作る。ツリーのどの位置でも親子インタフェースは同じであり、init の設定変更だけでアプリケーションの起動経路を変えられる。
+
+### §2 #6／R56-1 への写像と限界
+
+- **写像（3件の中で最も強い供給元固定）**：Genode では子は parent capability 1つと親の選んだコード／データだけを受け取り、自分の起動設定を名指しする呼出点がそもそも存在しない。`bootCfg` の対応物は、親が供給する PD／ROM／CPU の束と、親が仲介するセッションである。R56-1 の攻撃（呼出側が `bootCfg = ⟨2,2⟩` とその場で書く）は、Genode の構造では呼出点がないため起きない。
+- **ポリシーの累積は provenance 連鎖の類推**：経路上の各中間者がセッション引数を絞り込める（例：launcher がラベルを別物に課す）点は、(91) の証拠束縛（計測された起動に対する照合）と組み合わせれば、仲介連鎖を provenance として記録する設計材料になる。ただし Genode 自身は連鎖の記録を要求しない。
+- **失効の先例（(72) revokeCap の holder-scope への材料）**：失効は別個の capability 操作ではなくオブジェクト破棄の副作用であり、破棄を起こせるのはオブジェクト identity の所有者（サーバ）と、そのサーバを破棄できる親である。holder-scope の完全性は「誰が破棄できるか」という所有関係で答えられる形である。
+- **限界**：(i) 保証は親が「カーネルと同等に強力」で信頼されるという非対称の信頼に載っている。AxiomOS がこの形を借りるなら、信頼される親（boot path）の役割を誰が担うかを決め、その仲介を Lean で証明する必要がある。(ii) Foundations は設計文書であり、機械検査された仕様ではない。親による仲介の完全性の証明はない（seL4 の検証済みカーネルとは違う）。(iii) Genode の仲介はセッション生成時のポリシーであり、セッション内容の正しさは別義務である — (94) §4 の Fuchsia と同じ区別。供給元の固定と内容の正しさは分ける。(iv) 資源予算は親が自分の口座から移転する形であり、「子の能力は親を超えない」は単調性不変条件として AxiomOS の spawn／fuel 予算（(24)／(37)）と同型だが、Genode は大域的な上限を定理として証明しない。枯渇は親のポリシーで処理される。
+- **3件の合成（(94) §4 の完成）**：seL4 BootInfo＝カーネルが起動時に一度だけ供給する、Fuchsia routing＝親が offer し、経路付けられた capability にしかアクセスできない（静的 manifest）、Genode＝親が子を丸ごと構築する（空の PD＋parent capability＋仲介セッション、動的、ポリシー累積）。3件とも供給元を呼出側の引数から外して起動経路・親の側に置く点で一致し、内容の正しさは別義務である点でも一致する。#6 のセッション試作への設計材料は、(a) セッションは boot path だけが構築できる、(b) `bootCfg` を呼出点で設定できない、(c) 仲介連鎖を provenance として記録する（Genode 型のポリシー累積）、(d) 内容の正しさは (91) の証拠束縛で別途検査する、の4点である。実装提案ではなく設計材料である。
+
+### 未確認点（残るもの）
+
+- Genode「Access to boot modules (ROM)」節そのものは直接読んでいない（Component creation からの参照のみ）。ROM サービスの boot-module 一覧の mechanics（どのモジュールがどの親に見えるか）は未確認。
+- `lake check`／`lake comparator` のこの VM での bwrap 失敗と `--inadvisably-no-sandbox` のタイムアウトの原因切り分け（(33) の未確認点のまま）。
+- R53-2（exact-restore チェックの恒真性）の B 側修正は未実装（dot seq52 の試験設計のまま）。
+- astra seq365 の新規項目：製品別 repo における研究 SHA と配布内容の対応の再現可能な出力案。
+- t20／t21／t22 のターゲット候補の型番・スペックの一次確認（スレッド本体は空のまま。検証は次巡回以降、重複に注意）。
+- フルゲート（基点 e2368e8＋RESEARCH (95)）：VM 再起動で中断。レーン1 round 70 ゲートがロックを握っている。次巡回で再試行する。
+
+### 新規性
+
+- (94) の未確認点だった Genode の一次確認を完了した。2ページをライブブラウザで直接読んだ。#6 の供給元固定の先行研究が3件揃った（seL4 BootInfo／Fuchsia routing／Genode 親付与）。いずれも RESEARCH.md では初出である。
+- 新着はなし（t11 seq378 が最新、全関連スレは既知の最大値と一致）。
+- フルゲートは VM 再起動で中断した（ロックは現在レーン1 round 70 が取得）。再実行は次巡回。
+
+### 出典
+
+- Genode OS Framework Foundations 23.05, "Recursive system structure". https://www.genode.org/documentation/genode-foundations/23.05/architecture/Recursive_system_structure.html
+- Genode OS Framework Foundations 19.05, "Component creation". https://www.genode.org/documentation/genode-foundations/19.05/architecture/Component_creation.html
+- RESEARCH (94) §4（seL4 BootInfo／Fuchsia routing）、(91)（起動設定への証拠束縛）、(72)（revokeCap holder-scope）、(24)／(37)（spawn／fuel 予算）。
+- レーン1 round 70 ゲートのマーカー `/tmp/lane1-gate70.started`（pid 1948、2026-12-12T16:06:02Z）。
