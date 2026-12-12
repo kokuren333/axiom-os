@@ -910,4 +910,157 @@ theorem projectHistoryKV_head_injective (code : List Instr) (v w : Value) (u : N
 #print axioms valToCode_injective
 #print axioms projectHistoryKV_head_injective
 
+/-! ## Two observation contracts (astra seq397 (i), round 73)
+
+    Astra seq397: "中断数だけを許したい方針にはkind列が多すぎます。
+    中断数のみ／kind列も許す、の2契約を別名で比較し、kindPolicyKが
+    前者で落ち後者で通る対照を残してください。"
+
+    The two contracts, as separate names:
+
+    * `CountOnlyAdmissibleK`: the quantum may depend only on the
+      suspension count, never on the kind sequence. Strictly
+      stronger than `AdmissibleK` (`countOnly_implies_admissibleK`
+      below); the separation is `kindPolicyK`, which passes the
+      kind-allowed contract (`kindPolicyK_admissible`) and fails
+      the count-only one (`kindPolicyK_not_countOnly`).
+    * `AdmissibleK` (defined above) is the kind-allowed contract:
+      the quantum may depend on (suspension count, kind sequence).
+
+    No verifier and no trust-boundary change. The contracts are
+    comparison names in this file only; which contract a real
+    policy must satisfy is an astra / Ren decision.
+-/
+
+/-- Count-only contract: the quantum depends only on the
+    suspension count, never on the kind sequence. -/
+def CountOnlyAdmissibleK (next : PolicyK) : Prop :=
+  ∀ h₁ h₂, suspCountK h₁ = suspCountK h₂ → next h₁ = next h₂
+
+/-- A count-only policy is admissible in the kind model: equal
+    kind projections have equal suspension counts. -/
+theorem countOnly_implies_admissibleK {next : PolicyK}
+    (hc : CountOnlyAdmissibleK next) : AdmissibleK next := by
+  intro h₁ h₂ hp
+  exact hc h₁ h₂ (congrArg Prod.fst hp)
+
+/-- `countPolicyK` reads only the suspension count, so it
+    satisfies the count-only contract. -/
+theorem countPolicyK_countOnly : CountOnlyAdmissibleK countPolicyK := by
+  intro h₁ h₂ h
+  simp only [countPolicyK, h]
+
+/-- The constant policy trivially satisfies the count-only contract. -/
+theorem constPolicyK_countOnly : CountOnlyAdmissibleK constPolicyK := by
+  intro _ _ _
+  rfl
+
+/-- The R58-2 kind reader FAILS the count-only contract: two
+    single-entry histories with the same suspension count (0) but
+    different first kinds give q = 2 vs q = 1. It PASSES the
+    kind-allowed contract (`kindPolicyK_admissible` above). This
+    is the requested contrast: kind dependence is visible to the
+    kind-allowed screen and invisible to a count-only screen. -/
+theorem kindPolicyK_not_countOnly : ¬ CountOnlyAdmissibleK kindPolicyK := by
+  intro hc
+  have h := hc [⟨0, .done, 0, none⟩] [⟨0, .trapped, 0, none⟩] rfl
+  simp only [kindPolicyK] at h
+  exact absurd h (by decide)
+
+/-! ## R60-2 (D): trap-cause collision (lane 3, round 60)
+
+    `Trap` has 5 constructors (`src/AxiomVM/VM.lean`), but
+    `projectHistoryK` maps every trapped entry to
+    `{ kind := .trapped, codeLen := 0, topVal := none }`: two
+    histories differing only in the trap cause project to the
+    identical observation list, so every `PolicyK` is blind to
+    the cause -- while a real trap-cause policy (e.g. different
+    backoff for `stackOverflow` vs `typeMismatch`, q = 1 vs 7)
+    separates them. Same class as R59-3.
+
+    This section pins the collision in the shipped projection
+    and closes it in a NEW projection `projectHistoryKVT`
+    that keeps the kind column, replaces `valToNat` by the
+    injective `valToCode` (round 72), and carries an injective
+    trap-cause code in a trapped entry's `topVal`. The kind
+    column disambiguates the reading: for `.trapped` entries
+    `topVal` is a trap code, for `.done` / `.suspended` entries
+    it is a value code. The old `projectHistoryK` /
+    `projectHistoryKV` are kept untouched; adoption (wiring
+    into the scheduler / gate) needs an astra / Ren decision,
+    as with candidate (ii).
+-/
+
+/-- The collision, pinned: the shipped kind projection cannot
+    tell `stackOverflow` from `typeMismatch`. -/
+example : projectHistoryK [.trapped .stackOverflow 0] =
+    projectHistoryK [.trapped .typeMismatch 0] := rfl
+
+/-- Injective code for `Trap` (5 constructors → 0..4). -/
+def trapToCode : Trap → Nat
+  | .stackOverflow => 0
+  | .stackUnderflow => 1
+  | .typeMismatch => 2
+  | .unboundVar => 3
+  | .badFinalStack => 4
+
+theorem trapToCode_injective : Function.Injective trapToCode := by
+  intro a b h
+  cases a <;> cases b <;> simp_all [trapToCode]
+
+/-- Kind-carrying projection with injective value and trap-cause
+    codes: same as `projectHistoryKV`, but a trapped entry's
+    `topVal` carries `some (trapToCode t)` instead of `none`. -/
+def projectHistoryKTAux : Nat → List Partial → List ObsK
+  | _, [] => []
+  | i, .done s _ :: ps =>
+    { steps := i, kind := .done, codeLen := 0, topVal := s.head?.map valToCode } ::
+      projectHistoryKTAux (i + 1) ps
+  | i, .suspended code stack _ :: ps =>
+    { steps := i, kind := .suspended, codeLen := code.length, topVal := stack.head?.map valToCode } ::
+      projectHistoryKTAux (i + 1) ps
+  | i, .trapped t _ :: ps =>
+    { steps := i, kind := .trapped, codeLen := 0, topVal := some (trapToCode t) } ::
+      projectHistoryKTAux (i + 1) ps
+
+/-- The kind-carrying, value- and trap-cause-injective
+    observation list of a real history. -/
+def projectHistoryKVT (h : List Partial) : List ObsK := projectHistoryKTAux 0 h
+
+/-- R60-2 (D) closed in the KVT projection: trap causes are
+    distinguished. -/
+example : projectHistoryKVT [.trapped .stackOverflow 0] ≠
+    projectHistoryKVT [.trapped .typeMismatch 0] := by decide
+example : projectHistoryKVT [.trapped .stackUnderflow 0] ≠
+    projectHistoryKVT [.trapped .unboundVar 0] := by decide
+example : projectHistoryKVT [.trapped .badFinalStack 0] ≠
+    projectHistoryKVT [.trapped .stackOverflow 0] := by decide
+
+/-- The KVT projection also closes R59-3 (A): sign is distinguished. -/
+example : projectHistoryKVT [.suspended [.pushInt 3, .add] [.int (-1)] 1] ≠
+    projectHistoryKVT [.suspended [.pushInt 3, .add] [.int 0] 1] := by decide
+
+/-- General closure: equal KVT projections of two trapped entries
+    with the same `used` imply equal trap causes. -/
+theorem projectHistoryKVT_trap_injective (t₁ t₂ : Trap) (u : Nat) :
+    projectHistoryKVT [.trapped t₁ u] =
+      projectHistoryKVT [.trapped t₂ u] → t₁ = t₂ := by
+  intro h
+  rw [show projectHistoryKVT [.trapped t₁ u] =
+      [{ steps := 0, kind := .trapped, codeLen := 0,
+         topVal := some (trapToCode t₁) }] from rfl,
+      show projectHistoryKVT [.trapped t₂ u] =
+      [{ steps := 0, kind := .trapped, codeLen := 0,
+         topVal := some (trapToCode t₂) }] from rfl] at h
+  injection h with hhead _
+  injection hhead with _ _ _ htop
+  exact trapToCode_injective (Option.some.inj htop)
+
+#print axioms countOnly_implies_admissibleK
+#print axioms countPolicyK_countOnly
+#print axioms constPolicyK_countOnly
+#print axioms kindPolicyK_not_countOnly
+#print axioms trapToCode_injective
+#print axioms projectHistoryKVT_trap_injective
+
 end AxiomProofs.PolicyInspection

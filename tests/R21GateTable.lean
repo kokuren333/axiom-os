@@ -75,6 +75,21 @@ example : Raw.weight (ones21 7) = 23 := by rw [weight_ones21]
 example : checkClosedWeighted 20 .int (ones21 7) = none := by
   simp [checkClosedWeighted, weight_ones21]
 
+-- Astra seq398: the SAME weight-23 input under two separate fixed
+-- caps -- cap 22 refuses, cap 23 accepts. The two comparisons are
+-- independent conditions; no session's trust setting is rewritten
+-- mid-test. The accepted inspection also executes through the real
+-- entry point to the value 8.
+example : checkClosedWeighted 22 .int (ones21 7) = none := by
+  simp [checkClosedWeighted, weight_ones21]
+-- Acceptance is by kernel evaluation (`decide`), as for the
+-- gate-1000 compile-output examples below: `simp` cannot unfold
+-- `checkClosed` on an accepted term.
+set_option maxRecDepth 10000 in
+example : (checkClosedWeighted 23 .int (ones21 7)).isSome = true := by decide
+set_option maxRecDepth 10000 in
+example : runClosedWeighted 23 .int (ones21 7) = some 8 := by decide
+
 -- Generated code lengths (gate 1000, so the gate accepts).
 set_option maxRecDepth 10000 in
 example : (checkClosedWeighted 1000 .int (ones21 99)).map
