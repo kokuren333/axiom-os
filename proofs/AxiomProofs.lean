@@ -44,4 +44,5 @@ import AxiomProofs.Steps
 import AxiomProofs.TickSlices
 import AxiomProofs.WeightFormula
 import AxiomProofs.WireBoundary
+import AxiomProofs.WireLengthGap
 import AxiomProofs.WireVerdict
