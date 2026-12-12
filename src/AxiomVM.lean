@@ -7,6 +7,7 @@ import AxiomVM.Encoding
 import AxiomVM.FuelLoop
 import AxiomVM.Kernel
 import AxiomVM.Loop
+import AxiomVM.Restore
 import AxiomVM.Resume
 import AxiomVM.StopReason
 import AxiomVM.TickCounted

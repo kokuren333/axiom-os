@@ -347,7 +347,11 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
     に入れ、`checkBoot` の受理健全性（`checkBoot_sound`）を
     証明。毎tick全件走査はしない。⑤ループ回数上限は置かず
     燃料一本化（ループVM側。燃料不足ログへの位置追加は
-    `AxiomVM.Diagnose` 側の残件）。
+    2026-12-12 に `AxiomVM.Diagnose` の `fuelReportAt` で実装済み:
+    不足量に加え、再開可能実行 `lresume` が返した継続の先頭命令と
+    残り長さを報告する。継続そのものが位置であり、コンパイル済み
+    コードへのオフセットではない。`fuelReportAt_some` /
+    `fuelReportAt_none` で証明）。
 
     **到達可能性監査（2026-12-12、レーン2。スレッド11 seq85
     R17-5への回答と併せて実施）**: 下層 `sendMsg` /
@@ -376,6 +380,50 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
     につき親の `delegate (delegate c)` 保持を要求する」
     で、権限モデルの変更のためスレッド11に提案し Ren の
     承認を待つ。承認前の実装はしない。
+
+27. **復元入口と検査済み型**（スレッド11 seq99、Ren承認
+    2026-12-12。`src/AxiomVM/Restore.lean`、`tests/Restore.lean`）:
+    信頼する起動設定 `BootConfig`（capacity / maxChannels）を保存状態と
+    別に受け取り、候補全体を検査する `restoreCheck`（`checkBoot` +
+    履歴の一意性 + 全キュー値の `packValue` 成功 + チャネル数上限 +
+    保存側上限と起動設定の一致）と、検査済みであることを型に残す
+    `RestoredState`（`Restored` 証拠付き）を置いた。入口
+    `restoreState` は検査失敗・不一致を `none` で拒否し、未検査の
+    候補をスケジューラへ渡さない。受理の健全性
+    （`restoreCheck_sound`: `BootWellFormed`・`WireFormed`・履歴の一意性・
+    チャネル数上限・両上限の一致）と、起動設定の数でのバイト上限
+    （`restored_bytes_le`: 総量 `≤ 9 * maxChannels * capacity`）を証明。
+    スケジューラへの引き渡しは検査済み型だけを受ける `runRestored` /
+    `admitRestored`。seq99 の対照表（起動 (2,2)、保存 (2,2)/(1,4)/(4,1)、
+    いずれも27バイト）と片側だけ違う (2,1)/(1,2)、seq93 の2候補
+    （`restoreCandidateA`/`B`、自らの上限 (1,1) でも拒否）、seq96 の
+    正常例（(2,2) で3件27バイト、上限36バイト）を入口レベルでテスト
+    済み。`runRestored` の生涯予算上限は `runBudget_spent_le_budget`
+    から従う。
+
+    **検査を経ずに保存状態が渡る箇所の列挙（seq99 項目1の要求）**:
+    設計上の受理点は起動の `admitBoot`（弱い `checkBoot` のみ）と
+    復元の `restoreState`（全件検査）の2つだけである。ただし
+    `tick` / `runQuanta` / `runBudget` は任意の `KernelState` を
+    受ける設計（実行エンジンであり受理境界ではない）で、`KernelState`
+    の構成子も公開のため、入口を迂回して未検査の状態をエンジンへ
+    渡すことは型では防げない。ゲートはホストが入口を使う規律で
+    あり、型による強制ではない。`spawn` / `sendMsg` / `sendWire` /
+    `recvMsg` は受理済みの状態に対する操作であり、保存状態の
+    受理点ではない。`Restored` の tick 越し保存は未証明（部品は
+    揃う: `tick_wellFormed`・`tick_wireFormed`・`tick_capsBounded`・
+    `tick_capacity`・`tick_maxChannels`・`tick_boxes` と、履歴側の
+    `historyFresh_tick`）。
+
+    **重複の注記**: 証明側の述語（`checkRestore` /
+    `checkRestoreBoot`、`proofs/AxiomProofs/RestoreCheck.lean`）と
+    ここの `restoreCheck` は同じ連言を同じ順序で述べており、定義上の
+    等価（`restoreCheck cfg st = checkRestoreBoot cfg.capacity
+    cfg.maxChannels st`）は `rfl` で示せる見込みだが、src 側からは
+    proofs を import できないため本モジュールでは証明しておらず、
+    証明側定理の再利用もしていない。二重実装の解消（定義を
+    src へ移すか、等価性を proofs 側で1行証明するか）はレーン5への
+    提案として残す。
 
 finished / trapped 履歴の増大は、プロセス総数保存
 （`tick_count_preserved`）と spawn 資源上限（21）により
@@ -417,6 +465,11 @@ finished / trapped 履歴の増大は、プロセス総数保存
 - 言語側の効果・Capability 導入（`ite` のジャンプ方式移行を含む）:
   未実装。効果導入前にジャンプ方式へ移行する条件は `spec/VM.md` の
   通りで、本スライスでは未実施
+- `Restored`（検査済み復元状態）の tick 越し保存: 未証明。部品は揃う
+  （`tick_wellFormed`・`tick_wireFormed`・`tick_capsBounded`・
+  `tick_capacity`・`tick_maxChannels`・`tick_boxes`・`historyFresh_tick`）
+  が、合成定理はない。`runRestored` は最初の実行に検査済み型を渡す
+  ことだけを保証する
 - Proof Gate への本モデルの組み込み: 未実施（人間の承認待ちの提案）
 - QEMU RISC-V ベアメタル起動: 未実装（M4）
 
