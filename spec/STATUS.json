@@ -804,6 +804,14 @@
       ]
     },
     {
+      "claim": "Compile image, last-instruction/root link (lane 1 round 101, proofs/AxiomProofs/CompileImage.lean): the last instruction of a compiled program names its root constructor (compile_append_last) — literals/variables are single-instruction programs, ite ends in .select, each binary operator ends in its own operator instruction with the compiled parts as prefix. Trailing .pushNat implies an empty prefix (compile_append_pushNat); no checked source compiles to code ++ [.pushNat n] for any non-empty code (no_raw_compiles_append_pushNat); in particular no Raw compiles to codeOnes7 ++ [.pushNat 0], the 78-bit phantom reading of A (no_raw_compiles_A78). Closes the open point left by lane 2 round 84 §1 and lane 1 round 100. The compile-image split question (which prefixes admit a compile a ++ compile b split) stays open.",
+      "theorem": "AxiomProofs.CompileImage.compile_append_last, AxiomProofs.CompileImage.compile_append_pushNat, AxiomProofs.CompileImage.no_raw_compiles_append_pushNat, AxiomProofs.CompileImage.no_raw_compiles_A78",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
       "claim": "Depth-gate comparison prototype: compiled code's required depth vs the receiver's actual limit (lane 2 round 76, astra t29 seq3 assignment): tests/DepthGatePrototype.lean -- the prototype predicate depthAdmits gates the product entries sessionBootRawAt / sessionSpawnRaw with the product budget's stack component (stackDepth, the compiled code's required depth), cross-checked by an independent fold over the compiled instruction list (codeRequiredDepth). All 15 depth-9 ten-zero shapes (lane 1 round 89) have required depth 9 by both computations, are admitted by the prototype at boot and at spawn, and run to 0; the depth-10 right-nested tree has required depth 10 by both computations and is pre-refused by the prototype at boot AND at spawn, while the product entry still admits it at both (boot: sessionBootRawAt, spawn: sessionSpawnRaw) and the admitted child then traps with Trap.stackOverflow on ticks. The receiver's actual limit is the session maxStack 9 (literal mirrored from artifactState / sessionSpawnRaw in src/AxiomVM/SessionEntry.lean). Scope: comparison model only; no src/ change, no admission rule changed; R72-1 stays open, formal permission-condition change needs Ren approval.",
       "theorem": "depth_gate_prototype76",
       "axioms": [

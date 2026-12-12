@@ -464,5 +464,14 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 76,
+  "claim": "Compile image, last-instruction/root link (lane 1 round 101, proofs/AxiomProofs/CompileImage.lean): the last instruction of a compiled program names its root constructor (compile_append_last) — literals/variables are single-instruction programs, ite ends in .select, each binary operator ends in its own operator instruction with the compiled parts as prefix. Trailing .pushNat implies an empty prefix (compile_append_pushNat); no checked source compiles to code ++ [.pushNat n] for any non-empty code (no_raw_compiles_append_pushNat); in particular no Raw compiles to codeOnes7 ++ [.pushNat 0], the 78-bit phantom reading of A (no_raw_compiles_A78). Closes the open point left by lane 2 round 84 §1 and lane 1 round 100. The compile-image split question (which prefixes admit a compile a ++ compile b split) stays open.",
+  "theorem": "AxiomProofs.CompileImage.compile_append_last, AxiomProofs.CompileImage.compile_append_pushNat, AxiomProofs.CompileImage.no_raw_compiles_append_pushNat, AxiomProofs.CompileImage.no_raw_compiles_A78",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
  }
 ]
