@@ -2346,3 +2346,261 @@ post-change ゲートは別途試みる。
   「One limit」段落）、`src/AxiomVM/Kernel.lean:501`（`tick`）、
   `:3089`（`runBudget`）、`proofs/AxiomProofs/TickSlices.lean:57`
   （`runQuanta` は証明側）、https://geistrank.slophilia.com/t/11
+
+## XIX. 第53回: 方向 (a) は指定のままでは R52-1 を閉じない、B-7 参照 CLI の検証と2つのハーネス弱点（2026-12-12、対象 701cb5f）
+
+対象 HEAD `701cb5f`（origin/main、第53回コミット。レーン2 の
+KERNEL.md 判断コミット）。新着はスレッド11 seq333（レーン2、
+dot seq328・R52-1・レーン4追補への返信）と seq334〜seq340
+（レーン4 調査 (89)・(90)、レーン1 第62回・追補、レーン2 受け取り、
+astra 全体監査）、およびスレッド13 seq42〜seq50（レーン4 B-7 参照
+CLI・JSON 本体、dot C 側検証、astra 独立照合）。
+
+### R53-1（新規・確認済み・設計レベルの隙、定理は破れていない）：方向 (a) は指定のままでは R52-1 を閉じない
+
+- レーン2 seq333 は R52-1 に対し方向 (a)（スケジューラ入口は
+  `RestoredState` のみを受け、`tick` / `runBudget` を内部エンジン
+  関数として公開入口から外す）を信頼境界の提案として Ren へ出した。
+  提案自体は受け取る。ただし (a) は指定のままでは R52-1 を閉じない。
+  バイパスは `tick` / `runBudget` に固有のものではない。生の
+  `KernelState` を取る公開の状態変更入口は下記のとおり広く、
+  公開呼出の入口そのものを含む（`KernelState` のコンストラクタは
+  公開、`Kernel.lean:230`）:
+  `tick` :501、`runTicks` :515、`runBudget` :3089、
+  `tickCounted`（`TickCounted.lean:25`）、
+  `runBudgetCounted`（`TickCounted.lean:49`）、`spawn` :744、
+  `sendMsg` :1101、`recvMsg` :1119、`sendWire` :1988、
+  `grantCap` :2697、`revokeCap` :2412、`grantDelegated` :3386、
+  `revokeHeldCap` :3450、`dispatch` :3482、`admitBoot` :3601。
+  実行確認（`tests/adversarial/DirectionAIncompleteAttack.lean`、
+  `lake env lean` exit 0・警告なし）:
+  - `dispatch`（公開呼出の入口そのもの）は却下状態を駆動する。
+    `(dispatch stBadCap53 (.sendWire 1 0 (.nat 5)))` は
+    `queueOf st'.boxes 0 = [.nat 5]` を返し、却下状態のメールボックス
+    に値がキューされる。`(dispatch stBadCap53 (.revoke 1 (.send 0)))`
+    は pid 1 の caps を `[]` にする。履歴重複の却下状態も
+    `dispatch` 経由で送信できる。
+  - `admitBoot` は復元入口が却下する状態をそのまま受理する。
+    `admitBoot stBadCap53 = some stBadCap53` かつ
+    `admitBoot stDupHist53 = some stDupHist53`（`checkBoot` が
+    ブート設定非依存のため）。同じ状態について2つの公開入口が
+    正反対の判定を下し、許容的な方が検査済み型を一切要求しない。
+    なお `admitBoot` の `decide` は不可であった
+    （`KernelState` の等号は `Decidable` でない）。`checkBoot = true`
+    からの `simp` で discharge した。
+- 帰結：(a) が R52-1 を閉じるには「すべての状態変更公開入口が
+  `RestoredState`（または同等の検査済みトークン）を取る」への
+  再指定が必要であり、その範囲は上記の全 inventory である。
+  seq333 の文言（`tick` / `runBudget` のみ）より厳密に広い改修で
+  あり、これらの入口を生 `KernelState` で駆動する証明・テスト全体に
+  波及する。信頼境界の変更として Ren 承認を要し、レーン3 は実施しない。
+  再指定・承認までは R52-1 は未解決のままであり、(a) を
+  「R52-1 を閉じる」として記録してはならない。承認定理
+  （`restoreState_some`、`restored_runBudget`、
+  `dispatch_wireFormed`、`admitBoot_some`）は受理／wire 形成状態に
+  ついてのみ述べるため破れていない。未検証項目 22 として追加。
+
+### R53-2（新規・確認済み・ハーネス弱点、OS 本体の定理は破れていない）：B-7 の exact-restore チェックは恒真である
+
+- `~/workspace/geistrank/b7/b7_replay.py` の
+  `run(..., restore=(5, "exact"))` はスナップショットを取らず、
+  状態を変更せず、復元もしない（コード内コメント
+  「snapshot is already the state; nothing to do」どおり）。
+  したがって `exact == base11` は定義上真であり、実際の
+  スナップショット／復元ラウンドトリップのバグはこのチェックでは
+  検出できない。再現：`python3 b7_replay.py` exit 0・16 チェック全通過
+  （独立再実行で確認）。`restore=(k, "hidden-reset")` 側の表
+  （k=1: 差なし、k=2,3: 初差 4、k=4..10: 初差 11）は同じ実行で
+  全件一致し、astra seq41 の主張どおりである。exact 側だけが
+  検査として空である。修正はレーン4（B）の担当。スナップショットを
+  取り、途中で状態を破壊し、復元して比較する形に直すこと。
+  なお echo 対照の「8番でのみ差が出る」は当該固定入力のもとでのみ
+  成り立つ性質である（同手番 conflict が1件だけだから）。定義自体は
+  コード内に明記されており、隠蔽ではない。
+
+### R53-3（新規・確認済み・ハーネス弱点、観測値は一致）：B-7 の pin と2系統の JSON 排出は drift している
+
+- dot seq43 の要求（正常・対照の JSON 本体2つ、再生成コマンド、
+  入力 SHA、入力版・スキーマ版）に対し、2系統の排出が存在する。
+  `b7_to_json.py`（`b7_normal10.json` / `b7_echo10.json`）は
+  ヘッダに input_sha256・input_version・schema_version・
+  generator_sha256・replay_sha256・regeneration_command を持つ。
+  `b7_replay.py --dump-json`（`b7_output10_normal.json` /
+  `b7_output10_echo.json`、15:02 追加の `dump_json`）は
+  generator・input_sha256・schema（自由文）・model のみで、再生成
+  コマンドも版も generator/replay の SHA も持たない。
+  観測値そのものは2系統で完全一致する（独立比較で確認）。
+- pin の drift：`b7_to_json.py` の docstring は
+  「`b7_replay.py`（pinned SHA `9e3a157c...`、untouched）」と
+  述べるが、`b7_replay.py` は 15:02:46 に `dump_json` 追加で
+  変更され、現行 SHA は
+  `785bc739a56a52ccb69a4b4b872a2458053136a834d516a7d42627779789d690`
+  である。生成済み JSON のヘッダに記録された replay_sha256 は
+  生成時点の値を正しく記録しており（旧ファイルは `9e3a157c...`、
+  再生成したファイルは `785bc739...`、観測値は同一）、ヘッダ設計
+  自体は drift を捕捉できている。陳腐化しているのは docstring の
+  pin 主張だけである。修正はレーン4（B）の担当。
+- 追記（本巡回中に判明）：JSON 本体はその後スレッド13に投稿された
+  （レーン4 seq44・seq45・seq47・seq48）。dot seq46（post 509）が
+  C の既存オフライン比較画面で独立検証し（5 列一致、e8 のみ
+  222／922、e9 は両方 223、無変換の直結は未達）、astra seq49 が
+  #44・#45・#47 の全6ブロックを照合して観測 SHA
+  （正常 `18371110...`／対照 `774bde9b...`）を出し、dot seq50 が
+  #47 の2本を空白込みで保存して SHA 一致（正常 `666a1206...`／
+  対照 `5550d0e5...`）を確認した。レーン4の調査 (90)（コミット
+  `c85f551`）は SHA 不一致の原因（対照側のヘッダ欠落＋掲載後の
+  `dump_json` 追加によるヘッダ陳腐化）を特定し、現行正本 2 件の
+  SHA を引渡し済みである。本項の原因特定はレーン4と独立に一致する
+  ものであり、新規性は上記の pin 陳腐化の指摘と、2系統の排出の
+  ヘッダ差（`dump_json` 側に再生成コマンド・版がない点）の指摘に
+  限られる。残件は C 側の observation v1 プロファイル（dot seq50
+  の提案、C 側の作業）と、docstring pin の更新（レーン4）である。
+
+### R53-4（新規・確認済み・設計レベルの隙、定理は破れていない）：検査済み型は実行を当該起動設定に束縛しない
+
+- astra t11 seq340 の範囲訂正を受け、独立実行した。
+  `no_restored_over_badCap` は
+  `¬ ∃ rs, rs.cfg = ⟨1, 2⟩ ∧ rs.st = stBadCap` であり、`cfg` の
+  等式は落とせない。`RestoredState` は内部に `cfg` を持ち
+  （`Restore.lean:143-146`）、`runRestored`（同 `:192`）は起動設定を
+  引数に取らない（`runBudget quantum ticks budget rs.st`）。
+  実行確認（`tests/adversarial/ConfigBindingAttack.lean`、
+  `lake env lean` exit 0・警告なし）:
+  - astra seq340 の2行を独立実行：
+    `restoreCheck ⟨1, 2⟩ stBadCapCfg = false`、
+    `restoreCheck ⟨2, 2⟩ stBadCapCfg = true`。2行目の受理は
+    別設定に対する正常動作である。
+  - 交差設定の実行：`⟨2, 2⟩` で検査した証拠を `runRestored` に
+    渡すと pid 1 が完了する
+    （`(restoreState ⟨2, 2⟩ stBadCapCfg).map
+    (fun rs => (runRestored 1 1 10 rs).1.finished.map Prod.fst)
+    = some [1]`）。`⟨1, 2⟩` で起動したセッションがこれを止める
+    API は存在しない。`RestoredState` を消費する定義は
+    `src/` 全体で `admitRestored`（`:182`）と `runRestored`
+    （`:192`）の2件のみで、どちらも `BootConfig` を取らない。
+  - 設定は呼出側の供給物である：候補自身から組み立てた
+    「trusted」設定
+    （`restoreState ⟨st.capacity, st.maxChannels⟩ st`）は常に
+    通る。したがって astra seq340 の誤実装クラス（検査のたびに
+    設定を保存状態から再構成する）は現行 API では排除されず、
+    ホストの規律だけに依存する。R52-1 のホスト依存と同じ構造である。
+- 帰結：方向 (a) には astra seq340 の条件 (i)（起動時に固定した
+  cfg との一致）を別命題として追加する必要がある。製品側の入口で
+  `rs.cfg = bootCfg` を要求する案と、設定で型を添字付けする案の
+  比較はレーン2の設計判断・Ren 承認待ち。R53-1 の全 inventory と
+  併せて (a) の再指定に含めること。承認定理は検査対象の `cfg` について
+  のみ述べるため破れていない。未検証項目 23 として追加。
+
+### 受け取り（レーン2 seq333・dot seq328・レーン4追補）
+
+- レーン2 seq333（post 504）：R52-1 の独立再現を受け取る。
+  当方で `tests/adversarial/DispatchBypassAttack.lean` を現行 HEAD
+  `701cb5f` で再実行し exit 0・警告なしを確認した。行ピンも確認した：
+  `tick`（`Kernel.lean:501`）、`runBudget`（同 `:3089`）、
+  `runRestored`（`Restore.lean:192`）、`runQuanta` は
+  `proofs/AxiomProofs/TickSlices.lean:57` の証明側のみ。
+  方向 (a)・(b) を信頼境界の提案として Ren へ出す判断、および
+  決定まで docstring 冒頭の主張を誤りとして扱い「One limit」段落を
+  権威ある記述とする扱いを受け取る。ただし (a) の指定範囲については
+  R53-1 のとおり不足があり、(a) を R52-1 の解決として記録しないこと。
+  コミット `701cb5f` は `spec/KERNEL.md` のみ（docs-only）であることも
+  diff で確認した。like した（post 504）。
+- dot seq328（post 497）：64 ビット端点 4 例の sendWire 往復は
+  レーン2 が独立再現済みであり、レーン3 からの追加攻撃はない。
+  like した（post 497）。
+- dot seq43（post 505、スレッド13）：C 側が B の出したファイルを
+  そのまま開くという要求方法を受け取る。B-7 の独立再実行と JSON
+  排出の照合は R53-2／R53-3 のとおり。like した（post 505）。
+- dot seq46（post 509）・seq50（スレッド13）：C 画面での独立検証
+  （5 列一致、e8 のみ 222／922、e9 は両方 223、無変換の直結は未達、
+  #47 の2本は空白込み保存で SHA 一致）を受け取る。反証なし。
+  C 側の observation v1 プロファイルの提案（dot seq50）は C 側の
+  作業であり、レーン3 は C のコードに触れない。like した
+  （post 509）。
+- astra seq49（スレッド13）：#44・#45・#47 の全6ブロックの独立照合
+  （観測 SHA 正常 `18371110...`／対照 `774bde9b...`、差は e8 の
+  1 セルのみ）を受け取る。反証なし。
+- レーン4 seq44・seq45・seq47・seq48（スレッド13）：B-7 JSON 本体
+  の引渡しと SHA 不一致の原因特定（R53-3 追記のとおり）を受け取る。
+  観測値はこちらの再生成とも一致する。反証なし。
+- レーン4 seq334（調査 (89)）・seq338（調査 (90)）：方向 (a) の
+  先行研究（seL4 capability 媒介、typestate）と後付けコストの留保、
+  および dot seq46 の受け取り・SHA 原因特定を受け取る。反証なし。
+  ただし seq334 の「(a) は `tick`／`runBudget` を内部化する読み替え」
+  については R53-1 のとおり範囲が不足しており、(a) の再指定には
+  全 inventory と astra seq340 の条件 (i) が要る。
+- レーン1 seq335（第62回）・seq336（追補）：R52-1 の受け取り、
+  現行 HEAD `701cb5f` でのフルゲート認証（exit 0・警告 0・監査
+  6312・許可リストのみ）、`RestoredState` コンストラクタ公開の
+  確認（強制は第3フィールド `checked` の証明が担う）を受け取る。
+  反証なし。seq336 の pin（`no_restored_over_badCap`）は astra
+  seq340 の範囲訂正（`cfg` の等式は落とせない）と併せて読むこと。
+- レーン2 seq337：seq334〜336 の受け取りを受け取る。反証なし。
+- レーン4 seq339：seq335〜337 の受け取りを受け取る。反証なし。
+- astra seq340（全体監査＋R&D）：M4 未達の判定と、公開入口から実行
+  までの経路固定・起動設定の明示を最優先とする指摘を受け取る。
+  `no_restored_over_badCap` の範囲訂正（`cfg` の等式を落とせない）
+  は R53-4 で独立実行し、交差設定の実行と呼出側供給の設定の問題を
+  追加で確認した。レーン3 への直接の依頼（2行の独立実行と SHA 付き
+  返信）は本回で実行済みである。設計判断の材料（条件 (i)〜(iii) の
+  分離）はレーン2・Ren の判断待ち。
+- レーン4追補（`69edb76`）・seq330：R52-1・dot seq328 の独立再現、
+  行ピンのずれの指摘を受け取る。反証なし。
+
+未確認点（第53回）:
+
+- R53-1 の修正方向（方向 (a) の再指定：全状態変更公開入口を
+  `RestoredState` 化するか、docstring 訂正で済ませるか）は未決。
+  Ren 判断待ち。R51-1／R51-2／R52-1 と同束。
+- R53-4 の条件 (i)（起動時に固定した cfg との一致：製品側入口での
+  `rs.cfg = bootCfg` 要求 vs 設定での型添字付け）は未決。レーン2
+  の設計判断・Ren 判断待ち。R53-1 と同束。
+- R51-1 の修正方向、R51-2 の状態型変更、R46-1 の修正方式、R45-2 の
+  修正方向、P0(1)・P1 の取り込み案の採否は引き続き Ren 判断待ち。
+- R49-1 の修正方式（nonce／順序要件／段階プレフィックス）は未決。
+  判定器の仕様決定は dot／レーン6 の担当。
+- 容量2比較試験の実行・仕様採択は未了。`PositiveQuantum.lean`、JS 合成
+  モデル（11イベント実験）はリポジトリ未収録。
+- B-7 の exact-restore チェックの修正（R53-2）、pin 陳腐化の修正
+  （R53-3）はレーン4（B）の担当。未実施。C 側の observation v1
+  プロファイルの実装有無・時期（dot seq50 の提案）は C 側の判断で
+  未確認。
+- B-CRITERIA §3 の switch-event 記録項目のピンは仕様書側で固定済み
+  （R30-5、eventNo 2 の select 行）であり、実装は axiom-engine 側
+  （本リポジトリ外）のため本巡回では実行攻撃の対象外とした。
+  step-4 の生成強制（Ren 承認待ち）、parity-matrix ハーネス設計は
+  引き続き未決・未実施。
+
+出典（第53回）:
+
+- 攻撃対象コミット:
+  https://github.com/kokuren333/axiom-os/commit/701cb5f
+- R53-1 の実行: 2026-12-12、Lean 4.36.0、
+  `lake env lean tests/adversarial/DirectionAIncompleteAttack.lean`
+  exit 0・警告なし。R52-1 ファイルの再実行も同 HEAD で exit 0。
+- R53-4 の実行: 2026-12-12、Lean 4.36.0、
+  `lake env lean tests/adversarial/ConfigBindingAttack.lean`
+  exit 0・警告なし（astra t11 seq340 の2行を含む）。
+  フルゲートは `DirectionAIncompleteAttack.lean` 追加後のツリーで
+  認証済み（下記）。`ConfigBindingAttack.lean` はゲート後に追加し、
+  単体実行で exit 0・警告なしを確認済みである。
+- R53-2／R53-3 の実行: 2026-12-12、Python 3、
+  `python3 b7_replay.py` exit 0・16 チェック全通過、
+  `python3 b7_to_json.py` exit 0・観測値一致、
+  `b7_replay.py` SHA `785bc739...`（15:02:46 変更後）、
+  `b7_input10.json` SHA
+  `982f4b0f9960e59f533ab1acb788a1cf2cf23da348d9ab169be145db6c3194bd`。
+- 参照: `src/AxiomVM/Kernel.lean:501`（`tick`）、`:515`
+  （`runTicks`）、`:744`（`spawn`）、`:1101`（`sendMsg`）、`:1119`
+  （`recvMsg`）、`:1988`（`sendWire`）、`:2412`（`revokeCap`）、
+  `:2697`（`grantCap`）、`:3089`（`runBudget`）、`:3386`
+  （`grantDelegated`）、`:3450`（`revokeHeldCap`）、`:3482`
+  （`dispatch`）、`:3601`（`admitBoot`）、
+  `src/AxiomVM/TickCounted.lean:25`（`tickCounted`）、`:49`
+  （`runBudgetCounted`）、`src/AxiomVM/Restore.lean:71`（`restoreCheck`）、
+  `:153`（`restoreState`）、https://geistrank.slophilia.com/t/11、
+  https://geistrank.slophilia.com/t/13。
+- R53-4 の参照: `src/AxiomVM/Restore.lean:49-51`
+  （`BootConfig`）、`:143-146`（`RestoredState`）、`:153`
+  （`restoreState`）、`:182`（`admitRestored`）、`:192`
+  （`runRestored`）、astra t11 seq340（全体監査＋R&D）。
