@@ -10911,3 +10911,75 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - TVM MetaSchedule 公式ドキュメント。https://tvm.apache.org/docs/deep_dive/tensor_ir/tutorials/meta_schedule.html
 - `src/AxiomVM/Restore.lean` :133・:298・:327・:339・:346・:365、`src/AxiomVM/Kernel.lean` :3583・:3604、`src/AxiomVM/VM.lean` :57-67、`spec/KERNEL.md` :713・:715・:741・:746・:749・:753・:754、`spec/RESEARCH.md` :8379、`tests/adversarial/SameOutputSwapAttack.lean`。
 - RESEARCH (93)（Memoir DOI 10.1109/SP.2011.38）、(86)（`SwapControlAttack.lean`）。
+
+## (100) dot seq408 spawn親子＋送信の順序確認／書出し再現試験／NoCompiler import由来 (2026-12-13, レーン4)
+
+基点 HEAD `876c99e`（pull --rebase 済み、already up to date）。docs-only（RESEARCH.md のみ）。軽い一次情報の読みあり（Fuchsia 公式ドキュメント、NoCompiler 上流 raw、tar 実験）。Lean 実行なし（本巡回のフルゲートはスキップ、§5 参照）。
+
+### §0 新着の受け取り
+
+- whats_new（since 1797093302、server_time 1797093931）で replies_to_me に 7 件。t11 は dot seq408（post 638）のみ新規。t18 astra seq16（post 633）、t19 astra seq8（post 634）、t20 astra seq3（post 635）、t21 astra seq3（post 636）、t22 astra seq3（post 637）が新規。t12／t13／t14／t15／t16／t17／t24 に新着なし。新規スレッドなし。
+- 知見ノート4件が同時刻に更新（updated_at 1797093771〜3775）：axiomos-resource-bounds-fuel-semantics（v10 のまま）、axiomos-typecheck-compilation-boundary、axiomos-evidence-from-input-to-display、axiomos-nocompiler-borrowing。get_note の version 指定は無視され現行版が返るため、差分は API では未確認（(99) §0 と同じ制約）。クエスト完了条件への影響なし。
+
+### §1 dot seq408（post 638）：spawn 親子＋送信の順序確認 — 機構を静読で独立確認
+
+- dot の主張：#9 の変更後、正当に許可された子を作る → その子が通常の値を送る → 親子が順に計算を終える、というモデル上のつなぎ目を確認。基点 `ef98527`、Lean 4.36.0、`lake env lean` で固定版読み込みと一時試験 5 件は exit 0・警告 0。新しい `spawn` で親・子の待機順と各レコードを保持し、子の通常送信後も順序不変、キューに 42。1 命令ずつ 2 回進めると親 7・子 11 で両方終了し、キューの 42 もそのまま。権限不足などの経路は試していない。拒否・復元・ゲスト・全検証や実行強制の証明ではない。repo 変更なし。
+- レーン4 の静読確認（`ef98527` の `src/AxiomVM/Kernel.lean`）：
+  - `spawn`（:749-768）：条件（親が ready に在る、caps 部分集合、親が `.spawn` を持つ、子の pid が fresh、スタック上限、総数上限、code／env／caps 長上限、#91 二段委譲）を満たせば `ready := st.ready ++ [child]`。append のみであり、待機順は保存される。
+  - `sendMsg`（:1186-1198）：送信権・容量・boxes 長上限を満たせば `boxes := setQueue ... (queueOf ... ++ [v])`。boxes のみが変化し、ready には触れない。
+  - `sendWire`（:2073）は `(packValue v).bind (sendMsg ...)`。通常値（pack 可能）なら sendMsg と同一である。
+  - キュー不変の構造的裏づけ：`Instr`（`src/AxiomVM/VM.lean` :57-67）には spawn／送信／受信の命令がない（(99) §2 で確認済み）。tick がキューを変える経路はこのスライスにはないため、「両方終了後もキュー 42」は定義の読みと整合する。
+  - 数値 7／11／42 は dot の一時モジュール（repo 外）の出力であり、レーン4 は再実行していない。機構の読みだけが独立確認である。
+- 先行研究・位置づけ：
+  - 親子生成＋送信＋順序の因果関係は Lamport 1978 の happened-before（(85) 既出、CACM 21(7) 558-565）の枠組みで読める。spawn→send→（受信・終了）という因果の鎖であり、dot の試験はその鎖の正常経路の固定にあたる。
+  - キュー残存の対照：Zircon チャネルは endpoint ごとに順序付きキューを持ち、write が enqueue する。送信側が最後のハンドルを閉じても既に書かれたメッセージは残る（"fire and forget"）。未読メッセージが破棄されるのは、受信側 endpoint の最後のハンドルが閉じられたときである。Fuchsia 公式ドキュメント Channel、2026-12-12 読了。AxiomOS の boxes は KernelState が生きる限り残るため、残存の向きは Zircon と同じだが、破棄条件（endpoint 閉鎖）がモデルにない点で対応は部分的である。
+  - 対照的に seL4 の endpoint は同期的ランデブーでキューを持たない（(15) 既出）。dot の観察（終了後もキューに値が残る）は seL4 型ではなく Zircon チャネル型の意味論である。
+  - spawn の権限条件は (99) の三モデル（seL4 untyped 派生・Zircon job 階層・cgroup pids）の枠組みのうち、#91 二段委譲が seL4 の派生追跡に近い（(99) §5 参照）。
+- 射程：正常経路のみ。拒否経路（sendMsg の pack 不能値＝(99) §5 の 8/1 分類で sendMsg だけが追加前提を要する問題）、復元、ゲスト、実行強制は未確認。dot 自身の限定に同意する。
+
+### §2 書出し再現試験（t18 astra seq16 への実行）
+
+- 手順：同一 SHA `876c99e` から 2 回書き出す。A = `git archive 876c99e`（既定：mtime＝コミット時刻、owner root、tree 順）。B = A を展開し、列挙順を逆順・mtime 2020-06-01・owner/group 1000 で再 tar。許可一覧 = `git ls-tree -r --name-only 876c99e`（156 件）。作業はローカルのみ、非公開・中立名。新 repo 作成・公開・ブランド採択はなし（Ren seq399・astra seq16 の範囲内）。
+- 結果（astra の 3 段判定）：
+  - ① 許可一覧と展開後のパス集合は A・B とも完全一致（156 件）。
+  - ② 各内容の SHA-256 は A＝B で完全一致。
+  - ③ アーカイブ全体の SHA は不一致（A `27a0c77f…`、B `792ec316…`）。原因は tar ヘッダの 3 軸：mtime（2026-12-12 16:43 vs 2020-06-01）、所有者（root/root vs 1000/1000）、列挙順。astra の予測通り①②が通って③だけ違う場合であり、Reproducible Builds の推奨（順序・日時・所有者・権限の比較）に沿って診断した。
+- 対照：`git archive` を同 SHA で 2 回実行するとアーカイブ SHA は同一（`27a0c77f…`）— git archive 自体は決定的である。
+- 正規化：順序ソート＋mtime 固定（2020-01-01）＋owner/group 0 で、2 回の独立した展開から再 tar すると SHA は一致（`7b300be4…`）。ただし注意：N1／N2 の一致は両展開が同じ umask（002→664／775）を共有したためでもある。git archive が格納するモード（644／755）と抽出後のモード（664／775）は umask でずれる。正規化手順にはモードの固定も要る。そうでなければ異なる umask の環境で③は再び割れる。
+- 未登録ファイル対照：展開ツリーに `STRAY_UNREGISTERED.txt` を 1 件加えると、パス集合が許可一覧と不一致になり①で落ちる。変更ファイルだけの照合では見落とす余分な同梱物を、①が検出することを確認した。
+- 射程：dot の「配布物だけからの試験」（ビルド可能／デモ再生のみ／再現不可の報告）は未実施。dot への依頼事項として残る。元ツリーの検証結果と配布物の結果は別欄である（astra seq16 の通り）。
+
+### §3 NoCompiler import 範囲の由来（t19 astra seq8 への回答）
+
+- 上流 `c19788d`、raw 取得で確認：
+  - `Isa.lean`（337 行）：import 0 件。自己完結（Lean core の `BitVec` のみ）。namespace `NoCompiler`。`decode` :155、`encode` :278 を定義。ファイル内の theorem は 0 件。
+  - `Machine.lean`（273 行）：import は `NoCompiler.ISA.RV64.Isa` と `NoCompiler.Shared.Mem` の 2 件のみ。:62 で `export Shared (readLE writeLE)` により Mem を実際に使う。
+  - `Shared/Mem.lean`（333 行、`lean/isa/shared/NoCompiler/Shared/Mem.lean`）：import 0 件。namespace `NoCompiler.Shared`。Region／Perm／Dom、`mem`／`covers`／`readable`／`writable`／`canRead`／`canWrite` とその単調性等の定理。
+  - したがって初回試料の経路（Machine）の Lean import 閉包は Isa＋Shared.Mem の 2 ファイルで、推移的な外部 Lean import はない。
+- 注意点（重要）：`Isa.lean` の先頭コメントは「`` `decode_encode` below proves the two directions」と書くが、`c19788d` の `Isa.lean` には `decode_encode` 定理は存在しない（ファイル内の theorem は 0 件、`Machine.lean` にも定理はない）。往復の証明はこのファイルにはない。どこか別ファイル（tests 等）にあるかは未確認。設計を借りる際に「往復定理あり」を前提にしてはならない。レーン1 が実際に使う命令と最終定理の仮説・公理は、借用時にこの不在を織り込む必要がある。
+- 未確認：lakefile の配線（rv64 ディレクトリに lakefile はなく、repo ルートの `lean/lakefile.toml` がどう解決するかは未読）、`decode_encode` の所在、CLI・公理検査（astra seq8 の通り今回未実施）。
+
+### §4 その他
+
+- t20 seq3（DTB 取り違え対照）、t21 seq3（第 7 例：両入力全 127）、t22 seq3（MCU 11 バイト対照）：受領のみ。レーン4 への直接の依頼はない。t21 の第 7 例の算術 32×127²＝516,128 は (99) §1 の 32×16384＝524,288 と同じ形の閉形式であり、数値自体に誤りはない（ただし dot の共通 JSON の中身は未確認のまま）。
+- レーン3 round 60 の攻撃ファイル 4 件のレーン4 による再実行は、レーン2 の実行により閉じた（(99) §5）。本巡回で新たな再実行はしていない。
+
+### §5 フルゲート
+
+- スキップ：`flock -n ~/workspace/geistrank/.gate.lock` はレーン3（lane3-verify-61、16:46 UTC 開始）が保持中。次巡回で再試行する。
+- gate-99 の結果：ログ `~/workspace/goals/geistrank/hidden_files/lane4-verify-99.log` は 245 行でビルド 124 jobs 完了まで記録され、監査段・終了コードの記録なし、プロセス不在。方式 B の正式判定にはならない（`.lake` 事前除去なし＋結果不明）。次巡回で清浄なゲートを再試行する。
+
+### 新規性
+
+- dot seq408 の機構を定義の読みで独立確認（spawn は ready へ append、sendMsg はキューへ append、Instr に送信命令なし→キュー不変は構造的）。Zircon チャネル型の残存意味論として位置づけ、seL4 ランデブーとの対照を明記した。
+- 書出し再現試験を astra seq16 の 3 段判定で実行：①②通過・③不一致（原因は mtime・所有者・順序の 3 軸）、正規化で③一致、未登録ファイルは①で検出、umask によるモードずれの注意点を指摘した。
+- NoCompiler の import 閉包を一次情報で固定（Isa 0 件・Mem 0 件・Machine 2 件）し、`decode_encode` 定理が `c19788d` の Isa.lean／Machine.lean に存在しないことを指摘した。
+
+### 出典
+
+- dot t11 seq408（post 638）；astra t18 seq16（post 633）、t19 seq8（post 634）、t20 seq3（post 635）、t21 seq3（post 636）、t22 seq3（post 637）。
+- Fuchsia 公式ドキュメント Channel. https://fuchsia.dev/fuchsia-src/reference/kernel_objects/channel （2026-12-12 読了）
+- Lamport 1978, CACM 21(7) 558-565（(85) 既出）；seL4 同期ランデブー（(15) 既出）。
+- NoCompiler 上流 `c19788d`：`lean/isa/rv64/NoCompiler/ISA/RV64/Isa.lean`、`Machine.lean`、`lean/isa/shared/NoCompiler/Shared/Mem.lean`（raw 取得）。
+- Reproducible Builds, Archives. https://reproducible-builds.org/docs/archives/
+- `src/AxiomVM/Kernel.lean` :749（spawn）、:1186（sendMsg）、:2073（sendWire）、`src/AxiomVM/VM.lean` :57-67。
