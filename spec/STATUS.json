@@ -133,6 +133,14 @@
         "Classical.choice",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "size-bounded gate checkClosedBounded: acceptance iff closed declarative typing at expected type and Raw.size <= gate-fixed maxSize; rejection iff oversize or no such typing; Raw.size positive. Size bounds submission only, not evaluation cost (huge repeat literal still possible)",
+      "theorem": "AxiomLang.checkClosedBounded_some / hasType_checkClosedBounded / checkClosedBounded_none_iff / Raw.size_pos",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [

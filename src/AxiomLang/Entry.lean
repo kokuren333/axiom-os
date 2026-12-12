@@ -42,4 +42,34 @@ imply a resource budget (see the module note above). -/
 def runClosed (τ : Ty) (r : Raw) : Option τ.denote :=
   (checkClosed τ r).map fun e => e.eval .nil
 
+/-- Syntactic size of a submitted program: number of `Raw` nodes.
+This is an input-size measure only.  It does *not* bound evaluation
+cost: a small program can `repeat` an enormous literal count, so a
+size bound is a gate on submission size, not an execution budget
+(the execution budget is the VM lane's `budget`; connecting the two
+is not yet done). -/
+def Raw.size : Raw → Nat
+  | .litNat _ => 1
+  | .litInt _ => 1
+  | .litBool _ => 1
+  | .var _ => 1
+  | .lam _ body => body.size + 1
+  | .app f a => f.size + a.size + 1
+  | .ite c t e => c.size + t.size + e.size + 1
+  | .add a b => a.size + b.size + 1
+  | .sub a b => a.size + b.size + 1
+  | .mul a b => a.size + b.size + 1
+  | .lt a b => a.size + b.size + 1
+  | .eqNat a b => a.size + b.size + 1
+  | .repeat count step init => count.size + step.size + init.size + 1
+
+/-- Size-bounded gate: like `checkClosed`, but the gate (not the
+submitter) also fixes a maximum submission size `maxSize`, and an
+oversize program is rejected before type checking.  Exactness is
+proved in `proofs/AxiomProofs/Entry.lean`: acceptance iff closed
+declarative typing at `τ` *and* `r.size ≤ maxSize`. -/
+def checkClosedBounded (maxSize : Nat) (τ : Ty) (r : Raw) :
+    Option (Expr [] τ) :=
+  if r.size ≤ maxSize then checkClosed τ r else none
+
 end AxiomLang
