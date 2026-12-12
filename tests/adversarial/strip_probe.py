@@ -13,11 +13,11 @@ import pathlib, re, sys
 
 root = pathlib.Path(__file__).resolve().parents[2]
 verify = (root / "scripts" / "verify.sh").read_text(encoding="utf-8")
-m = re.search(r"(def strip_comments_and_strings.*?)\nbad = \[\]", verify, re.S)
+m = re.search(r"(CHAR_LITERAL = re\.compile.*?)\nbad = \[\]", verify, re.S)
 if not m:
     print("stripper not found in verify.sh (gate changed?)")
     sys.exit(1)
-ns = {}
+ns = {"re": re}
 exec(m.group(1), ns)
 strip = ns["strip_comments_and_strings"]
 

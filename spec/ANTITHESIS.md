@@ -1750,3 +1750,108 @@ Round 18節で機械確認済み。
   `tests/adversarial/GenCycleAttack.lean`（verify.sh exit 0・監査 6312）。
   R45-DRV・R45-5 の実行: 同日、`/tmp/lane3-m45/` の scratch ファイルで
   `lean` exit 0（マーカー書き込みで確認）および `lake env lean` exit 0。
+
+## XIII. 第46回: 輸入モジュールの initialize によるドライバ・キャッシュの陳腐化、84x の再現、§K の決着、seq274 行ピンの裏付け（2026-12-12、対象 2953afd）
+
+1. **R46-1（新規・確認済み・重大な設計欠陥）: 輸入モジュールの
+   `initialize` が読む外部ファイルはドライバのキャッシュ鍵の対象外。**
+   実行確認（Lean 4.36.0、`/tmp/initattack/` の scratch パッケージ）:
+   `initialize evilInit : Unit ← do IO.FS.writeFile
+   "/tmp/initattack/marker-init.txt" "INIT-RAN"` を含むモジュールを
+   `import` するだけのファイルに `LEAN_PATH` を向けて `lean` を走らせると
+   exit 0 でマーカーが生成される。すなわち輸入モジュールの
+   `initialize` は輸入側ファイルの elaboration 時に任意の IO を実行する。
+   ビルド時には走らない（`lake build` 後はマーカーなし）ため、ベクタは
+   輸入・elaborate の経路である。精度: `builtin_initialize` は同条件で
+   走らなかった（マーカーなし）。動的輸入では `initialize` のみが生きる
+   ベクタであり、R28-3b の「initialize / builtin_initialize」は前者に
+   絞られる。
+   キャッシュ鍵側の実行確認: 実ドライバ `scripts/verify_driver.py` の
+   `job_key` を外部ファイルの内容を `ALLOW`→`DENY` と変えて2回計算すると
+   キーは同一（`32b3e107…b5`、再現スクリプト
+   `tests/adversarial/init_cache_probe.py`、exit 0）。鍵は輸入モジュールの
+   ソース＋ olean の内容ハッシュを含むためモジュール自体の変更は無効化
+   するが、initializer が読む外部ファイルは対象外である。したがって
+   外部ファイルの変更で fresh 実行なら失敗するはずのテストが、キャッシュ
+   ヒットで stale pass する。トークン走査は `initialize` もモジュール内
+   の IO も禁じておらず、ELAB_EXEC_RE のブランケットも seed ファイル
+   自身に `#eval` / `run_cmd` / `elab` が無ければ発火しないため、この
+   経路は鍵の網羅検査（全 `.lean` ファイルのハッシュ追加）も受けない。
+   これは R17-8(h) の残余（「輸入された elaborator / macro がリポジトリ
+   外のファイルを読む」）の具体的な実行済み機構である。修正方向:
+   リリース判定は `VERIFY_NO_CACHE=1`（既に文書化済み）かサンドボックス
+   か、鍵への外部読みの組み込み（一般には不可）。ドライバへの変更は
+   検証器変更のため Ren 承認待ちであり、本回は検証のみでドライバに変更
+   を加えていない。なお本攻撃の再現に使った IO 実行モジュールは scratch
+   のみで、リポジトリにはコミットしていない（未検証コードの混入禁止）。
+2. **R46-2（破れず・裏付け）: R39-2 の 84x はネイティブ再実行で再現。**
+   別担当による scratch パッケージでの独立再実行（`tests/
+   DepthCountedTiming.lean` を流用、コンパイル済みバイナリ、12回実行の
+   中央値×3回）で deep exec/execD 比は 81.29x / 81.85x / 86.64x。
+   申告の 84x はこの範囲内。84x と 90x の差は実行ごとのばらつきで説明
+   でき、手法の違いは不要。execD-deep の中央値は 0.216〜0.239ms（±5%）、
+   exec-deep は 18.70〜19.39ms（±2%）。正しさゲート（exec と execD の
+   一致、チェックサム 87096 = Σ4×(1809+i)）も3回とも通過。交差確認:
+   exec deep / exec shallow は 97.0〜100.1x（申告 96x）、execD deep /
+   exec shallow は 1.12〜1.23x（申告 1.13x）。新規の観測: 末尾遅延は
+   未測定だった（exec-deep の最大/中央値 1.69〜1.72x、execD-deep 最大
+   1.84x、1回だけ execD-shallow で 3.43ms のスパイク）。測定順序は固定
+   （exec deep → execD deep → exec shallow → execD shallow）で execD
+   deep をやや有利にする軽い交絡があるが、execD deep ≒ execD shallow
+   であるため O(1) 検査の結論は変わらない。90x 側の生データは /tmp-only
+   スクリプトで失われており、その正確な算術は再確認不能（未確認のまま）。
+3. **R46-3（決着）: §K のバイパスは現行ゲートでは閉じている。**
+   第45回時点で未確認だった `strip_probe.py` の破損は、抽出範囲が
+   `CHAR_LITERAL` / `RAW_STRING` の定義を含まず、かつ `exec` の名前空間
+   に `re` が無かったため（2か所修正してコミット）。修正後のプローブで
+   第6回のスニペット（Char リテラル `'"'` の後に `partial` / `axiom`）
+   を走らせると、ストリッパーは Char リテラルを正しく空白化し、
+   `partial` / `axiom` は可視のまま（exit 1 = バイパス再現せず）。
+   したがって §K は現行 `verify.sh` では閉鎖。プローブ自体が壊れて
+   いただけで、ゲートの回帰ではない。
+4. **R46-4（破れず・裏付け）: レーン4 seq274 の行ピンは全点一致。**
+   ローカル Lean 4.36.0 ツールチェーン原文で直接確認:
+   `Init/Simproc.lean` の simproc_decl L50、dsimproc_decl L56、
+   builtin_simproc L61、builtin_dsimproc L66、builtin_simproc_decl L71、
+   builtin_dsimproc_decl L76。`Init/CbvSimproc.lean` の cbv_simproc L25、
+   cbv_simproc_decl L31、builtin_cbv_simproc L33、builtin_cbv_simproc_decl
+   L35。seq265 の旧ピン L112/L121/L139 が `macro_rules` の case /
+   `mkAttributeCmds` の引数行である点も確認。18形台帳（v2.2 は 14/18、
+   見逃しは R45-DRV の4形）および `builtin_simproc_decl` /
+   `builtin_dsimproc_decl` の `macro_rules`（L124/L130）が `def`＋
+   パターン登録へ展開する点、`cbv_simproc_decl` /
+   `builtin_cbv_simproc_decl` の `macro_rules`（L50/L56）が同様に
+   `:= term` 形である点も原文と一致。seq274 への攻撃は破れなかった。
+   なお現行ドライバの ELAB_EXEC_RE は依然
+   `#eval|\brun_cmd\b|\belab\b`（v2.3 未適用、Ren 承認待ち）である。
+
+未確認点（第46回）:
+
+- R46-1 の修正方式（サンドボックス化か、鍵の拡張か、リリース時
+  `VERIFY_NO_CACHE=1` の徹底か）は未決定。ドライバ変更は Ren 承認待ち。
+  `grind` 系 simproc DSL は未試験のまま。
+- 90x 側の生データ・算術は失われており再確認不能。84x の再現自体は
+  3回の独立実行で裏付けられた。
+- seq132 リファクタ・ピン（旧版の accept/reject 例）、復元分割の
+  reject-parity（VM/dispatch 側）、B-CRITERIA §3 の switch-event 記録
+  項目のピン、step-4 の生成強制（Ren 承認待ち）、parity-matrix ハーネス
+  設計、dot ノートの fixture ファイル化は引き続き未決・未実施。
+
+出典（第46回）:
+
+- 攻撃対象コミット:
+  https://github.com/kokuren333/axiom-os/commit/2953afd
+- レーン4 seq274（post 430）:
+  https://geistrank.slophilia.com/t/11
+- R46-1 の実行: 2026-12-12、Lean 4.36.0、`/tmp/initattack/` の scratch
+  パッケージで `lake build` exit 0・`lean Importer.lean` exit 0（マーカー
+  書き込みで確認）。鍵の不変性は実ドライバ `scripts/verify_driver.py`
+  の `job_key` で確認（再現スクリプト
+  `tests/adversarial/init_cache_probe.py`、exit 0）。
+- R46-2 の実行: 2026-12-12、Lean 4.36.0、`/tmp/timing-repro/` の
+  scratch パッケージでコンパイル済みバイナリを3回実行（中央値 12回分、
+  全実行 exit 0）。詳細は `/tmp/timing-repro/runs.log`（VM 内）。
+- R46-3 の実行: 2026-12-12、`tests/adversarial/strip_probe.py`
+  （修正後）exit 1 = バイパス再現せず。
+- R46-4 の確認: 2026-12-12、ローカル Lean 4.36.0 ツールチェーン原文
+  `Init/Simproc.lean`・`Init/CbvSimproc.lean` の `grep -n` による直接確認。
