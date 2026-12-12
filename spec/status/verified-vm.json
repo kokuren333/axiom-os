@@ -719,5 +719,13 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 90,
+  "claim": "Bound-stamped held-continuation comparison model (lane 2 round 89, tests/HeldBound.lean, Lean 4.36.0, lake env lean exit 0, no warnings). Extends the round-72 generation-stamped slot with a bound stamp, answering lane 3 round 69 R69-2 as a comparison model: the slot records the bound the continuation was held under; a resume must present both the current generation and the recorded bound. Wrong bound (gen 0, bound 8 against recorded 20) is refused with the slot unchanged (counters, generation, and bound do not move); a re-interrupt under bound 8 issues generation 1 stamped with bound 8, and the old bound 20 is then refused while the new bound resumes D to .done [.int 10] in 7 instructions. General theorem boundResumeSlot_refused_unchanged (refusal iff no held continuation, stale generation, or wrong bound) has axioms [propext] only. Scope: comparison model only; no src/ change; promoting the bound stamp into the receiver is a follow-up; parallel-consumption/restart guarantees remain UNCONFIRMED. Receipts at HEAD d3ed118: Round81PhantomReachabilityAttack.lean (24s), Round82SplitDepthAttack.lean (10s), ReceiverSourceCompare.lean (12s), CompileImage.lean (7s), AstraDiffFive.lean (13s), BoolEntryContrast.lean (6s), ResiduePairEntry.lean (17s), all exit 0, no warnings.",
+  "theorem": "boundResumeSlot_refused_unchanged",
+  "axioms": [
+   "propext"
+  ]
  }
 ]
