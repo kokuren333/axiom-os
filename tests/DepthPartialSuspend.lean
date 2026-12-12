@@ -5,8 +5,9 @@ Concrete checks for the depth-keeping suspension candidate
 (`AxiomVM.DepthPartial`, astra t11 seq 213).  Each example compares
 the candidate quantum with `execPartial` on the same input, at fuel 0,
 fuel 1 with resume from the kept counted stack, the budget boundary,
-and a trap; the last block pins a stale saved depth on which the two
-disagree, which is why every theorem assumes `DStack.WF`.
+a trap and the stack bound; the last block checks that a stale saved
+depth (the case every theorem excludes by assuming `DStack.WF`) cannot
+be forged outside `AxiomVM.DepthCounted`.
 -/
 
 namespace AxiomVM.DepthPartialSuspendTest
@@ -26,10 +27,6 @@ def isTrapped : Partial → Bool
   | .trapped _ _ => true
   | _ => false
 
-def isDone : Partial → Bool
-  | .done _ _ => true
-  | _ => false
-
 /-- 2 + 3. -/
 def code23 : List Instr := [.pushInt 2, .pushInt 3, .add]
 
@@ -46,10 +43,10 @@ example : samePartial (execPartialD 16 [] 0 code23 d0).toPartial
 example : samePartial (execPartialD 16 [] 1 code23 d0).toPartial
     (.suspended [.pushInt 3, .add] [.int 2] 1) = true := by decide
 example : samePartial
-    (execPartialD 16 [] 1 [.pushInt 3, .add] ⟨[.int 2], 1⟩).toPartial
+    (execPartialD 16 [] 1 [.pushInt 3, .add] (DStack.ofList [.int 2])).toPartial
     (execPartial 16 [] 1 [.pushInt 3, .add] [.int 2]) = true := by decide
 example : samePartial
-    (execPartialD 16 [] 1 [.add] ⟨[.int 3, .int 2], 2⟩).toPartial
+    (execPartialD 16 [] 1 [.add] (DStack.ofList [.int 3, .int 2])).toPartial
     (.done [.int 5] 1) = true := by decide
 
 -- the stack the candidate hands back on suspension carries the right depth
@@ -76,19 +73,26 @@ example : samePartial
     (execPartialD 1 [] 4 [.pushNat 1, .pushNat 2] d0).toPartial
     (execPartial 1 [] 4 [.pushNat 1, .pushNat 2] []) = true := by decide
 
-/-- A stale saved depth (not `WF`): one value on the stack, depth
-    recorded as 0.  With `maxStack = 1` the candidate accepts a push
-    that `execPartial` rejects.  This is why the theorems assume
-    `DStack.WF` and why an unchecked saved depth is not trusted
-    (astra seq 213, lane 3 R40-3(b)). -/
-def stale : DStack := ⟨[.nat 0], 0⟩
+/- A stale saved depth (not `WF`), e.g. one value on the stack with
+   depth recorded as 0, is the case the theorems exclude by assuming
+   `DStack.WF`: with `maxStack = 1` the candidate would accept a push
+   that `execPartial` rejects (astra seq 213, lane 3 R40-3(b)).
 
-example : stale.WF → False := by
-  intro h; simp [stale, DStack.WF] at h
-example : isDone (execPartialD 1 [] 1 [.pushNat 1] stale).toPartial
-    = true := by decide
-example : isTrapped (execPartial 1 [] 1 [.pushNat 1] stale.vals)
-    = true := by decide
+   Since b1724ef the `DStack` constructor is private (R39-3), so such a
+   value can no longer be written outside `AxiomVM.DepthCounted`.  The
+   negative control is therefore that both forging routes are refused
+   by the elaborator.  (`open private DStack.mk from ...` is not even
+   accepted by the parser in Lean 4.36.0.)  If the constructor is ever
+   made public again, these two checks fail and the stale-depth case
+   needs a test again. -/
+
+/-- error: Invalid `⟨...⟩` notation: Constructor for `AxiomVM.DStack` is marked as private -/
+#guard_msgs in
+example : DStack := ⟨[.nat 0], 0⟩
+
+/-- error: invalid {...} notation, constructor for `DStack` is marked as private -/
+#guard_msgs in
+example : DStack := { vals := [.nat 0], depth := 0 }
 
 -- statement pins
 example : ∀ {maxStack : Nat} {env : List Value} (fuel : Nat)
