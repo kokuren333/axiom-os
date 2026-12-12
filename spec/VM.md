@@ -243,6 +243,25 @@
 - 逆方向（VM燃料 $F$ で成功したときのソース予算）のループ断片での対応（`repeat 0` はソース4・VM3）
 - `LInstr` の二進符号化、Kernel / `compile` への組み込み（承認待ちの提案事項）
 
+## レーン5: フレーム分割実行（`src/AxiomVM/Resume.lean`、スレッド13 axiom-engine 向け）
+
+ホスト（ゲームエンジン等）は1フレームごとに燃料 $k_i$ を渡して判定コアを進める。`lexec` は燃料切れで `outOfFuel` を返し位置を失うが、`lresume` は `yield code stack`（続きのコードとスタック、すなわち機械状態そのもの）を返す。`lexec` と `lcompile` は変更していない。
+
+### 証明済み（追加公理なし、`#print axioms` は propext / Quot.sound 以下）
+
+- `lresume_toOutcome`: `yield` を `outOfFuel` に忘れると `lexec` と完全に一致。よって正しさ・厳密コスト `lcost`・燃料最小性はそのまま成り立つ。
+- `lresume_add`: 燃料 $a+b$ を1回で渡す実行は、$a$ で走らせて得た結果を $b$ で再開した実行と等しい（完了なら余り燃料に $b$ が加わり、トラップは理由ごと保持）。
+- `runSlices_eq`: 任意のスライス列 $k_1,\dots,k_n$ についてホストのフレームループ `runSlices` は、$\sum k_i$ を1回で渡した `lresume` と同じ `LResult` を返す。最終スタック・残り燃料・トラップ理由・途中の `yield` 状態のいずれも分け方に依存しない。
+- `runSlices_correct`: `lcompile` 済みコードは $\sum k_i \ge$ `lcost e env` なら表示的意味の値を積み、残り燃料 $\sum k_i -$ `lcost e env` で終わる。
+
+テスト `tests/Resume.lean`: `sum5`（コスト33）を [33]・[10,10,13]・1×33・空フレーム混在で同一結果、合計32では分け方によらず同じ `yield` 状態、2ステップ後の状態が `yield [loop …] [nat 5, int 0]`、恒等ループ（コスト31）、トラップ（stackOverflow / typeMismatch / badJump）の素通し。
+
+### 未実装・未証明
+
+- `yield` 状態の二進符号化、ABI（`ae_load` / `ae_step` / `ae_cost`）と axiom-engine 側への組み込み
+- フレームあたりの実時間（燃料はステップ数モデル）
+- 選択式VM（`exec`）・ジャンプVM（`bexec`）の分割実行（ループVMは両者の命令を含む）
+
 ## 未検証・未実装（正直な列挙）
 
 - `lam` / `app` のコンパイル（クロージャ）: 未実装。`repeat` はレーン5の `AxiomVM.Loop` でのみ対応（字面の `lam`、一階の累積値）

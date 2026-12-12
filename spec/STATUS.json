@@ -319,6 +319,14 @@
         "propext",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "lane 5 frame-sliced resumable execution for thread 13 (axiom-engine host frame loop; AxiomVM.Resume, parallel to lexec, which is unchanged): lresume is lexec except that running out of fuel returns yield code stack (the exact machine state) instead of outOfFuel; forgetting that state gives lexec exactly (lresume_toOutcome), so lcompile correctness, the exact cost lcost and fuel minimality carry over; running a+b fuel equals running a then resuming the yielded state with b (lresume_add; finished runs keep the surplus fuel, traps keep their reason); hence for any list of per-frame slices k1..kn, the host loop runSlices gives the identical LResult (final stack, leftover fuel, trap reason, or yielded code and stack) as one call with k1+...+kn (runSlices_eq), and for lcompile d code slices summing to at least lcost e env finish with the denotational value and sum - lcost fuel left (runSlices_correct). Not covered: binary encoding of the yielded state, ABI (ae_load/ae_step/ae_cost) and integration with axiom-engine, wall-clock time per frame, slicing of the select VM (exec) and jump VM (bexec)",
+      "theorem": "AxiomVM.lresume_toOutcome / lresume_add / runSlicesFrom_eq / runSlices_eq / runSlices_correct",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [
