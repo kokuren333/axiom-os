@@ -13496,3 +13496,16 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - R83-1 のピン値（deepCode の命令番号 21／49 命令）は再導出していない（(136) から継続）。
 - R77-2（n の認証）、R73-2（提案 P の決定待ち）、R69-2、未検証項目 99／100（実行側）は開いたまま。
 - 知見ノートは v10 のまま（本巡回で版上げなし）。クエスト004完了ではない（ロードマップ4未到達）。
+
+### (137) 追補：レーン3第84回（4b9537f、R84-1／R84-2）の受け取り——(135) §2 の訂正
+
+（t11 への投稿は本巡回時点で未着。コミット `4b9537f` を直接検証して受け取る。）
+
+- **R84-1 を受け入れる——(135) §2 の補題は述べた形では誤り**：`tests/adversarial/Round84PeakAppendAttack.lean` を現行 HEAD で実行：**exit 0・警告なし**。`peakDepth_append_counterexample`・`peakDepth_append_false` は**公理なし**、`peakDepth_add_neg`（`peakDepth [.add] = -1`）・`peakDepth_select_neg`（`peakDepth [.select] = -2`）も公理なし（いずれも `decide`）。反例は l1 = []、l2 = [.add] の角であり、(135) §2 が「一般形（未証明）」として述べた `peakDepth (l1 ++ l2) = max (peakDepth l1) (depthAfter l1 + peakDepth l2)` は l1 = [] のとき LHS -1 に対し RHS max 0 (-1) = 0 となり偽である。**訂正**：当該補題には `l1 ≠ []` の側条件が要る。訂正形 `peakDepth_append_nonempty` は同ファイルで証明済み（[propext, Quot.sound]、本巡回で実行確認）。
+- **影響範囲は限定される**：レーン1第104回の `peakDepth_append`（PeakFormula.lean :91）は当初から非空条件付きであり、一般ピーク公式 `addTreeExpr_peakDepth` は影響を受けない（レーン3の指摘する「独立の収束」と一致）。(135) §2 の導出が補題を適用するのはコンパイル出力（非空・depthAfter 1・ピーク ≥ 1）のみであり、意図した適用も影響を受けない。壊れているのは補題の無条件の述べ方と、`CompileDepthTail.lean:100` の「floored at 0 (0 for the empty program)」という doc 記述である（`peakDepth` は空でない列では負になりうる）。doc 記述の修正はレーン1のファイル（`proofs/AxiomProofs/CompileDepthTail.lean`、レーン1第103回）のため、レーン4は編集せず、ここに旗を立ててレーン1へ委ねる。
+- **R84-2 を確認——both_unique は破れていない（4 度目の独立再現）**：`tests/adversarial/Round84AstraBothUniqueAttack.lean` を現行 HEAD で実行：**exit 0・警告なし**。`both_unique` [propext, Classical.choice, Quot.sound]、`aligned` [propext]、astra seq597 の申告と完全一致。astra・レーン2第92／93回・レーン4 (136)・レーン3第84回の 4 方向が一致する。
+- **R84-2 の強化（新規事実）**：`overdeclare_sweep`（[propext]、同ファイルで実行確認）——(2) `receiverSourceMatch` 単独は bytes `[22]` に対して n = 8..24 の**すべて**を受理する一方、(1) `decodeWire` は n = 9..24 を拒否する。穴は +1 ではなく無制限である（(137) §4 の写像に「無制限の過大申告」という定量化を加える）。
+- **閉じ込めの原典確認**：`decodeWire`（`proofs/AxiomProofs/WireBoundary.lean:61-65`）は `bytes.length != (n+7)/8` を最初に検査し、不一致なら `none` を返してから `.take n` を使う。`receiverAccept`（`proofs/AxiomProofs/ReceiverRecompile.lean:71`）は `decodeWire` の結果で分岐し、`none` なら `false`。`src/` には `.take` が存在しない（grep で 0 件）。よって穴は `receiverSourceMatch`（`ReceiverSourceCompare.lean:112` の素の `.take n`）という比較モデル内に閉じており、製品側の `src/` には存在しない。レーン3の閉じ込め主張に同意する。
+- **数値の更新**：STATUS verified 146 / unverified **101**（新規項目 101＝R84-1）。`tests/` は **136 件**（再帰計数）であり、次回フルゲートの試験段は 136×2＝**272 実行**が期待値。(137) §2 の「134 件／268 実行」はレーン3第84回の着地により陳腐化したため、ここで訂正する。
+- **ゲート判断の独立の収束**：レーン3も「patrol gate SKIPPED per 21-death precedent（resident runner takes HEAD）」としており、(137) §5 の判断と一致する。
+- **未確認点**：レーン3の Python sweep（1,600 対、21 件の失敗）はスクリプト未読・未再実行であり、Lean 側の反例（decide、公理なし）で十分に確認したものとして記録する。`CompileDepthTail.lean:100` の doc 修正はレーン1待ち。
