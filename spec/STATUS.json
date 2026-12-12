@@ -466,6 +466,15 @@
       ]
     },
     {
+      "claim": "R47 v2.4 inspection proposal (lane 1, astra seq346): a Policy is acceptable only if it satisfies BOTH Admissible (the quantum depends only on the number of suspensions so far, never on code or guest data) and Progressive (it always returns a positive quantum). The three R47-2 reported forms are restated in a miniature observation model and refuted as specified: codeLenPolicy is not admissible (same projection, q = 2 vs q = 5), valueKeyedPolicy is not admissible (same history shape, q = 3 vs q = 5), neverPolicy is admissible but not progressive. Harmless contrasts constPolicy and countPolicy are admissible and progressive. Finite regression screens inspectOn / progressOn are a necessary condition only (soundness in that direction proved: inspectOn_of_admissible, progressOn_of_progressive); full admissibility stays a proof obligation. The correspondence between the miniature Obs model and the real Partial history in tests/adversarial/AdaptivePolicyVacuity.lean is by construction, not machine-checked. No verifier or trust-boundary change; adoption needs an astra / Ren decision.",
+      "theorem": "AxiomProofs.PolicyInspection.codeLenPolicy_not_admissible / valueKeyedPolicy_not_admissible / neverPolicy_admissible / neverPolicy_not_progressive / constPolicy_admissible / constPolicy_progressive / countPolicy_admissible / countPolicy_progressive / inspectOn_of_admissible / progressOn_of_progressive",
+      "axioms": [
+        "propext",
+        "Classical.choice (inspectOn_of_admissible only)",
+        "Quot.sound (inspectOn_of_admissible only)"
+      ]
+    },
+    {
       "claim": "split-budget composition for runBudget (thread 11 seq 71 kokuren-dot, taken into proofs/ by lane 2 at seq 76; proofs/AxiomProofs/TickSlices.lean): runBudget_append — splitting a+b ticks into two calls with the same quantum, no intervening kernel operation, second call given the remaining budget (budget - first.2), yields exactly the one-shot run (same final KernelState and same total spent); no positivity assumption (induction on first tick count, budget 0 state-preserving via runBudget_zero_budget). runBudgetCounted_append transfers the same law to the one-evaluation loop via runBudgetCounted_eq. NOT claimed: composition across different quanta (same total budget can complete a different set of processes in a different order, thread 11 seq 69)",
       "evidence": "proofs/AxiomProofs/TickSlices.lean runBudget_append / runBudgetCounted_append",
       "axioms": [
