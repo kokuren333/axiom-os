@@ -1189,4 +1189,337 @@ theorem zeroPolicyK_not_progressive : ¬ ProgressiveK zeroPolicyK := by
 #print axioms entryLog_distinguishes
 #print axioms zeroPolicyK_not_progressive
 
+/-! ## R47-2 comparison: history scan vs incremental counter (astra seq422)
+
+    Astra seq422 DETERMINED the R47-2 fix direction: build the
+    positive quantum from the suspension count only, as
+    `Nat → {q : Nat // 0 < q}`, and compare the history-scanning
+    version against the incremental-counter version (initial 0,
+    +1 only on suspension). This section is that comparison, in
+    the kind model (`ObsK` / `PolicyK`) only. It changes no
+    verifier and no trust boundary; wiring the counter version
+    into the scheduler / gate still needs an astra / Ren decision.
+
+    The loop model: one run starts from the empty history and
+    consumes a predetermined outcome-kind sequence. At each step
+    the policy is consulted on the history so far; a `.suspended`
+    outcome appends a suspension observation and continues, while
+    a `.done` / `.trapped` outcome appends and ends the run.
+    Hence at every decision point the kind column is a repetition
+    of `.suspended` -- the only kinds that can precede a decision
+    -- and its length is the suspension count. Three consequences
+    are machine-checked here:
+
+    (1) Any `AdmissibleK` policy gives the same answer at any two
+        reachable decision points with the same suspension count
+        (`admissibleK_same_on_suspOnly`, via
+        `decisionHistories_suspOnly`).
+    (2) The scanning version (`loopScan`, count recomputed from the
+        history at each step) and the counter version (`loopCount`,
+        count maintained incrementally) choose the same quantum
+        sequence (`loopScan_loopCount`) and end with the same final
+        history (`loopScan_final_history`) and the same final count
+        (`loopScan_final_count` / `loopCount_final_count`), for
+        every outcome-kind sequence and every count-only policy `f`.
+    (3) Every chosen quantum is positive (`loopScan_quanta_positive`,
+        from `f`'s subtype), so the counter version is progressive
+        in the same sense as `countPolicyK`. Positive quanta alone
+        are NOT claimed to give fairness or a time bound -- that
+        stays unproved, as astra seq422 notes.
+
+    All results executed with Lean 4.36.0 (`lake env lean`).
+-/
+
+/-- One decision-point observation for a suspension at position `i`. -/
+def suspObs (i : Nat) : ObsK := ⟨i, .suspended, 0, none⟩
+
+theorem suspCountK_append (h₁ h₂ : List ObsK) :
+    suspCountK (h₁ ++ h₂) = suspCountK h₁ + suspCountK h₂ := by
+  induction h₁ with
+  | nil => simp [suspCountK]
+  | cons o os ih =>
+    simp only [List.cons_append, suspCountK, ih]
+    omega
+
+theorem suspCountK_singleton (o : ObsK) :
+    suspCountK [o] = if o.kind = .suspended then 1 else 0 := rfl
+
+theorem suspCountK_append_singleton (h : List ObsK) (o : ObsK) :
+    suspCountK (h ++ [o]) = suspCountK h + (if o.kind = .suspended then 1 else 0) := by
+  rw [suspCountK_append, suspCountK_singleton]
+
+/-- Decision-point shape: the kind column is a repetition of
+    `.suspended`, of length the suspension count. -/
+def SuspOnlyShape (h : List ObsK) : Prop :=
+  h.map ObsK.kind = List.replicate (suspCountK h) .suspended
+
+theorem replicate_snoc (n : Nat) (x : OutcomeKind) :
+    List.replicate n x ++ [x] = List.replicate (n + 1) x := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [List.replicate_succ, List.cons_append, ih]
+    exact List.replicate_succ.symm
+
+theorem suspOnlyShape_append_suspObs {h : List ObsK} (hs : SuspOnlyShape h) (i : Nat) :
+    SuspOnlyShape (h ++ [suspObs i]) := by
+  have hk : (suspObs i).kind = .suspended := rfl
+  unfold SuspOnlyShape at hs ⊢
+  rw [List.map_append, hs, suspCountK_append_singleton, hk]
+  simp only [suspObs, List.map_singleton]
+  exact replicate_snoc _ _
+
+/-- An admissible policy agrees on any two decision-shaped
+    histories with the same suspension count: their projections
+    are both `(n, replicate n .suspended)`. -/
+theorem admissibleK_same_on_suspOnly {next : PolicyK} (ha : AdmissibleK next)
+    {h₁ h₂ : List ObsK} (s₁ : SuspOnlyShape h₁) (s₂ : SuspOnlyShape h₂)
+    (hc : suspCountK h₁ = suspCountK h₂) : next h₁ = next h₂ := by
+  apply ha
+  unfold SuspOnlyShape at s₁ s₂
+  simp only [projK, s₁, s₂, hc]
+
+/-- Scan version: the quantum at each step is `f` of the suspension
+    count scanned from the history so far. Returns the chosen
+    quantum list and the final history. -/
+def loopScan (f : Nat → {q : Nat // 0 < q}) :
+    List OutcomeKind → List ObsK → List Nat × List ObsK
+  | [], h => ([], h)
+  | .suspended :: ks, h =>
+    let q := f (suspCountK h)
+    let (qs, h') := loopScan f ks (h ++ [⟨h.length, .suspended, 0, none⟩])
+    (q.val :: qs, h')
+  | .done :: _ks, h => ([(f (suspCountK h)).val], h ++ [⟨h.length, .done, 0, none⟩])
+  | .trapped :: _ks, h => ([(f (suspCountK h)).val], h ++ [⟨h.length, .trapped, 0, none⟩])
+
+/-- Counter version: the count is maintained incrementally
+    (initial value given, +1 only on suspension). Returns the
+    chosen quantum list and the final count. -/
+def loopCount (f : Nat → {q : Nat // 0 < q}) :
+    List OutcomeKind → Nat → List Nat × Nat
+  | [], n => ([], n)
+  | .suspended :: ks, n =>
+    let (qs, n') := loopCount f ks (n + 1)
+    ((f n).val :: qs, n')
+  | .done :: _ks, n => ([(f n).val], n)
+  | .trapped :: _ks, n => ([(f n).val], n)
+
+/-- The scanning and counter versions choose the same quantum
+    sequence, from any decision-shaped starting history and the
+    matching initial count. -/
+theorem loopScan_loopCount (f : Nat → {q : Nat // 0 < q}) :
+    ∀ (ks : List OutcomeKind) (h : List ObsK) (n : Nat),
+      SuspOnlyShape h → n = suspCountK h →
+      (loopScan f ks h).1 = (loopCount f ks n).1 := by
+  intro ks
+  induction ks with
+  | nil => intro h n _ _; rfl
+  | cons k ks ih =>
+    intro h n hs hn
+    cases k with
+    | suspended =>
+      have hs' : SuspOnlyShape (h ++ [⟨h.length, .suspended, 0, none⟩]) :=
+        suspOnlyShape_append_suspObs hs h.length
+      have hn' : suspCountK h + 1 = suspCountK (h ++ [⟨h.length, .suspended, 0, none⟩]) := by
+        rw [suspCountK_append_singleton]
+        simp
+      show (f (suspCountK h)).val :: (loopScan f ks (h ++ [⟨h.length, .suspended, 0, none⟩])).1
+          = (f n).val :: (loopCount f ks (n + 1)).1
+      subst hn
+      exact congrArg ((f (suspCountK h)).val :: ·) (ih _ _ hs' hn')
+    | done =>
+      show [(f (suspCountK h)).val] = [(f n).val]
+      rw [hn]
+    | trapped =>
+      show [(f (suspCountK h)).val] = [(f n).val]
+      rw [hn]
+
+/-- The observations appended by one loop run over `ks`, starting
+    at position `i`: one entry per consumed kind, stopping after
+    the first non-suspended kind (or at the end of the list). -/
+def consumedObs : List OutcomeKind → Nat → List ObsK
+  | [], _ => []
+  | .suspended :: ks, i => ⟨i, .suspended, 0, none⟩ :: consumedObs ks (i + 1)
+  | .done :: _, i => [⟨i, .done, 0, none⟩]
+  | .trapped :: _, i => [⟨i, .trapped, 0, none⟩]
+
+/-- The scan version's final history is the starting history plus
+    exactly the consumed observations. -/
+theorem loopScan_final_history (f : Nat → {q : Nat // 0 < q}) :
+    ∀ (ks : List OutcomeKind) (h : List ObsK),
+      (loopScan f ks h).2 = h ++ consumedObs ks h.length := by
+  intro ks
+  induction ks with
+  | nil => intro h; simp [loopScan, consumedObs]
+  | cons k ks ih =>
+    intro h
+    cases k with
+    | suspended =>
+      show (loopScan f ks (h ++ [⟨h.length, .suspended, 0, none⟩])).2
+          = h ++ (⟨h.length, .suspended, 0, none⟩ :: consumedObs ks (h.length + 1))
+      rw [ih]
+      simp only [List.length_append, List.length_singleton, List.append_assoc,
+        List.singleton_append]
+    | done => rfl
+    | trapped => rfl
+
+/-- Suspensions consumed by one run over `ks`: the run stops after
+    the first non-suspended kind, so only the leading suspended
+    prefix counts. -/
+def consumedSuspCount : List OutcomeKind → Nat
+  | [] => 0
+  | .suspended :: ks => 1 + consumedSuspCount ks
+  | _ :: _ => 0
+
+theorem suspCountK_consumedObs (ks : List OutcomeKind) (i : Nat) :
+    suspCountK (consumedObs ks i) = consumedSuspCount ks := by
+  induction ks generalizing i with
+  | nil => rfl
+  | cons k ks ih =>
+    cases k with
+    | suspended =>
+      simp only [consumedObs, consumedSuspCount, suspCountK, ite_true, ih]
+    | done => rfl
+    | trapped => rfl
+
+/-- The counter version's final count is the initial count plus
+    the consumed suspensions. -/
+theorem loopCount_final_count (f : Nat → {q : Nat // 0 < q}) :
+    ∀ (ks : List OutcomeKind) (n : Nat),
+      (loopCount f ks n).2 = n + consumedSuspCount ks := by
+  intro ks
+  induction ks with
+  | nil => intro n; rfl
+  | cons k ks ih =>
+    intro n
+    cases k with
+    | suspended =>
+      show (loopCount f ks (n + 1)).2 = n + (1 + consumedSuspCount ks)
+      rw [ih]; omega
+    | done => rfl
+    | trapped => rfl
+
+/-- Both versions agree on the final suspension count: the scan
+    version's final history carries the initial count plus the
+    consumed suspensions. -/
+theorem loopScan_final_count (f : Nat → {q : Nat // 0 < q}) (ks : List OutcomeKind)
+    (h : List ObsK) :
+    suspCountK (loopScan f ks h).2 = suspCountK h + consumedSuspCount ks := by
+  rw [loopScan_final_history, suspCountK_append, suspCountK_consumedObs]
+
+/-- Every quantum chosen by the scan version is positive, from
+    `f`'s subtype. -/
+theorem loopScan_quanta_positive (f : Nat → {q : Nat // 0 < q}) :
+    ∀ (ks : List OutcomeKind) (h : List ObsK) (q : Nat),
+      q ∈ (loopScan f ks h).1 → 1 ≤ q := by
+  intro ks
+  induction ks with
+  | nil => intro h q hq; simp [loopScan] at hq
+  | cons k ks ih =>
+    intro h q hq
+    cases k with
+    | suspended =>
+      have hstep : (loopScan f (.suspended :: ks) h).1
+          = (f (suspCountK h)).val :: (loopScan f ks (h ++ [⟨h.length, .suspended, 0, none⟩])).1 := rfl
+      rw [hstep] at hq
+      rcases List.mem_cons.mp hq with rfl | hq'
+      · exact (f (suspCountK h)).property
+      · exact ih _ _ hq'
+    | done =>
+      have hstep : (loopScan f (.done :: ks) h).1 = [(f (suspCountK h)).val] := rfl
+      rw [hstep] at hq
+      simp only [List.mem_singleton] at hq
+      subst hq
+      exact (f (suspCountK h)).property
+    | trapped =>
+      have hstep : (loopScan f (.trapped :: ks) h).1 = [(f (suspCountK h)).val] := rfl
+      rw [hstep] at hq
+      simp only [List.mem_singleton] at hq
+      subst hq
+      exact (f (suspCountK h)).property
+
+/-- The histories at every decision point of one run: the starting
+    history, then one per suspension consumed. A terminal
+    `.done` / `.trapped` outcome ends the run, so it contributes
+    no further decision point. -/
+def decisionHistories : List OutcomeKind → List ObsK → List (List ObsK)
+  | [], h => [h]
+  | .suspended :: ks, h =>
+    h :: decisionHistories ks (h ++ [⟨h.length, .suspended, 0, none⟩])
+  | .done :: _, h => [h]
+  | .trapped :: _, h => [h]
+
+/-- At every decision point of a run from a decision-shaped
+    starting history, the kind column is a repetition of
+    `.suspended` -- astra seq422's static-reading hypothesis,
+    machine-checked. -/
+theorem decisionHistories_suspOnly (ks : List OutcomeKind) (h : List ObsK)
+    (hs : SuspOnlyShape h) :
+    ∀ h' ∈ decisionHistories ks h, SuspOnlyShape h' := by
+  induction ks generalizing h with
+  | nil =>
+    intro h' hh
+    simp only [decisionHistories, List.mem_singleton] at hh
+    subst hh; exact hs
+  | cons k ks ih =>
+    intro h' hh
+    cases k with
+    | suspended =>
+      have hshape : SuspOnlyShape (h ++ [⟨h.length, .suspended, 0, none⟩]) :=
+        suspOnlyShape_append_suspObs hs h.length
+      simp only [decisionHistories, List.mem_cons] at hh
+      rcases hh with rfl | hh
+      · exact hs
+      · exact ih _ hshape _ hh
+    | done =>
+      simp only [decisionHistories, List.mem_singleton] at hh
+      subst hh; exact hs
+    | trapped =>
+      simp only [decisionHistories, List.mem_singleton] at hh
+      subst hh; exact hs
+
+/-- A real history of only `.suspended` entries projects to a
+    decision-shaped kind list: its kind sequence is a repetition
+    of `.suspended` of length the suspension count. -/
+theorem projectHistoryK_suspOnly_of_allSuspended {h : List Partial}
+    (ha : ∀ p ∈ h, ∃ code stack u, p = .suspended code stack u) :
+    SuspOnlyShape (projectHistoryK h) := by
+  unfold SuspOnlyShape
+  rw [kindSeq_projectHistoryK, suspCountK_projectHistoryK]
+  induction h with
+  | nil => rfl
+  | cons p ps ih =>
+    obtain ⟨code, stack, u, rfl⟩ := ha p (List.mem_cons_self)
+    simp only [List.map_cons, partialKind, suspCount]
+    rw [ih (fun q hq => ha q (List.mem_cons_of_mem _ hq))]
+    exact List.replicate_succ.symm
+
+/-- Executed example: three suspensions then a completion, with the
+    count-only policy `fun n => ⟨n + 1, _⟩`. Both versions choose
+    the same quanta `[1, 2, 3, 4]`, and the counter version ends
+    with final count 3. -/
+example : (loopScan (fun n => ⟨n + 1, by omega⟩)
+    [.suspended, .suspended, .suspended, .done] []).1
+    = (loopCount (fun n => ⟨n + 1, by omega⟩)
+    [.suspended, .suspended, .suspended, .done] 0).1 := rfl
+example : (loopScan (fun n => ⟨n + 1, by omega⟩)
+    [.suspended, .suspended, .suspended, .done] []).1 = [1, 2, 3, 4] := rfl
+example : (loopCount (fun n => ⟨n + 1, by omega⟩)
+    [.suspended, .suspended, .suspended, .done] 0).2 = 3 := rfl
+example : decisionHistories [.suspended, .done] [] =
+    [[], [⟨0, .suspended, 0, none⟩]] := rfl
+example : (loopScan (fun n => ⟨n + 1, by omega⟩)
+    [.suspended, .suspended, .suspended, .done] []).2
+    = [⟨0, .suspended, 0, none⟩, ⟨1, .suspended, 0, none⟩,
+       ⟨2, .suspended, 0, none⟩, ⟨3, .done, 0, none⟩] := rfl
+
+#print axioms admissibleK_same_on_suspOnly
+#print axioms decisionHistories_suspOnly
+#print axioms loopScan_loopCount
+#print axioms loopScan_final_history
+#print axioms loopCount_final_count
+#print axioms loopScan_final_count
+#print axioms loopScan_quanta_positive
+#print axioms projectHistoryK_suspOnly_of_allSuspended
+
 end AxiomProofs.PolicyInspection
