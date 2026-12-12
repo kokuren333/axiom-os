@@ -23,6 +23,8 @@ import AxiomProofs.RestoreCheck
 import AxiomProofs.NotifyDedup
 import AxiomLang.Entry
 import AxiomProofs.ResumeProvenance
+import AxiomProofs.RestoreLimits
+import AxiomProofs.RestoreReason
 
 /-!
 # Lane 3 adversarial tests (attacked commit: 3cc9cdb)
@@ -2115,3 +2117,181 @@ def stFinLive22 : KernelState := { stA21 with finished := [(1, [.int 999])] }
 
 open AxiomVM.Kernel in
 example : ResumeProvenance.checkRestoreFrom 1 1 stA21 stFinLive22 = false := by decide
+
+/-! ## Round 23 (astra seq 117, duet seq 116, lane5 c2e9562; executed this round)
+
+R23-1 executes astra seq 117's three-row table through the public
+`dispatch` layer (stS21/stT21 are the Round 21 definitions): all three
+rows pass `checkRestoreFrom`, the diagnostics cannot tell them apart
+either (`restoreRejectFrom` is `none` for all three), and the sends
+diverge exactly as astra predicted.  The new executable point is the
+re-grant asymmetry astra's proposal needs: a holder who lost the
+use-bit cannot restore it to itself through `dispatch .grant` even
+while keeping the delegation bit (`grantDelegated` requires holding
+the cap itself), and only an independent holder can re-grant -- while
+snapshot restore (R21-2) bypasses that discipline entirely.  So a
+"current policy" check cannot be discharged from the audited snapshot
+alone; it must consult the holder set, and restore remains a strictly
+stronger authority path than the public grant.
+
+R23-2 executes astra seq 117 item 4: an empty queue entry is a
+behaviour-changing difference, not a normalisation.  `stE23` (no
+boxes) and `stE23empty` (boxes `[(0, [])]`) both pass
+`checkRestoreFrom` against the same audited state and have identical
+`queueOf` on every channel, yet a `sendWire` on channel 1 succeeds
+from the former and fails from the latter (the empty entry counts
+toward `maxChannels`).  Same family as R22-3 (boxes not compared),
+sharpened: even a benign-looking empty-entry drop changes future
+admission.
+
+R23-3 is lane 5 c2e9562 (`checkRestoreLimits`, the R20-1 answer):
+`tests/RestoreLimits.lean` re-executed independently this round
+(exit 0), and its three greedy/crowded/deep examples are confirmed
+to pass the approved check and fail the strengthened one.  Two
+attacks on the strengthened check FAIL (executed): a caps list over
+`maxCaps` is refused by both checks (covered by `checkBoot`), and
+`grantCap` refuses a distinct grant at the caps limit while a
+duplicate grant is a no-op (`addCap` dedups, idempotent).  R23-4 is
+a scope note, not a defect: a finished record holding an
+out-of-range value (`.int (2^70)`) passes `checkRestoreBoot`, because
+`WireFormed` covers queued values only and no theorem claims finished
+values are packable; whether a host ever re-encodes finished values
+is unconfirmed.  R23-5 confirms duet seq 116's first-broken ordering:
+a state failing both boot and provenance reports the boot reason
+(`stackOver`) first.
+-/
+
+open AxiomVM.Kernel in
+-- R23-1: astra seq 117 table, executed through dispatch.
+-- Row 1 (pre-revocation S), row 2 (post-revocation T), row 3 (S restored
+-- after revocation): all three pass the provenance check.
+example : ResumeProvenance.checkRestoreFrom 1 1 stS21 stS21 = true := by decide
+example : ResumeProvenance.checkRestoreFrom 1 1 stS21 stT21 = true := by decide
+example : ResumeProvenance.checkRestoreFrom 1 1 stT21 stT21 = true := by decide
+-- The diagnostic cannot distinguish them either.
+example : RestoreReason.restoreRejectFrom 1 1 stS21 stT21 = none := by decide
+example : RestoreReason.restoreRejectFrom 1 1 stS21 stS21 = none := by decide
+-- The sends diverge exactly as astra predicted.
+example : (dispatch stS21 (.sendWire 1 0 (.nat 0))).isSome = true := by decide
+example : (dispatch stT21 (.sendWire 1 0 (.nat 0))).isSome = false := by decide
+
+-- Re-grant asymmetry: holder with the use-bit AND the delegation bit.
+def pDel23 : Process :=
+  { pid := 1, code := [], env := [], stack := [],
+    caps := [.send 0, .delegate (.send 0)], maxStack := 1 }
+
+def stD23 : KernelState :=
+  { ready := [pDel23], finished := [], trapped := [], boxes := [],
+    capacity := 1, maxChannels := 1,
+    maxProcesses := 1, maxCode := 0, maxEnv := 0, maxStackLimit := 1, maxCaps := 2 }
+
+def stD23rev : KernelState := revokeHeldCap stD23 1 (.send 0)
+
+open AxiomVM.Kernel in
+-- Self-grant of an already-held cap succeeds (no-op, addCap dedups).
+example : (dispatch stD23 (.grant 1 1 (.send 0))).isSome = true := by decide
+-- After losing the use-bit, the same holder CANNOT re-grant it to
+-- itself through dispatch, even while keeping the delegation bit:
+-- grantDelegated requires holding the cap itself.
+example : (dispatch stD23rev (.grant 1 1 (.send 0))).isSome = false := by decide
+-- Only an independent holder can re-grant through the public path.
+def pOther23 : Process :=
+  { pid := 2, code := [], env := [], stack := [],
+    caps := [.send 0, .delegate (.send 0)], maxStack := 1 }
+
+def stD23two : KernelState :=
+  { stD23rev with ready := [pDel23rev', pOther23], maxProcesses := 2 }
+where pDel23rev' := { pDel23 with caps := [.delegate (.send 0)] }
+
+open AxiomVM.Kernel in
+example : (dispatch stD23two (.grant 2 1 (.send 0))).isSome = true := by decide
+open AxiomVM.Kernel in
+example : ((dispatch stD23two (.grant 2 1 (.send 0))).bind
+    (fun s => dispatch s (.sendWire 1 0 (.nat 0)))).isSome = true := by decide
+
+-- R23-2: astra seq 117 item 4 -- empty queue entry changes future sends.
+def pE23 : Process :=
+  { pid := 1, code := [], env := [], stack := [], caps := [.send 1], maxStack := 1 }
+
+def stE23 : KernelState :=
+  { ready := [pE23], finished := [], trapped := [], boxes := [],
+    capacity := 1, maxChannels := 1,
+    maxProcesses := 1, maxCode := 0, maxEnv := 0, maxStackLimit := 1, maxCaps := 1 }
+
+def stE23empty : KernelState := { stE23 with boxes := [(0, [])] }
+
+open AxiomVM.Kernel in
+example : checkRestoreBoot 1 1 stE23 = true := by decide
+open AxiomVM.Kernel in
+example : checkRestoreBoot 1 1 stE23empty = true := by decide
+open AxiomVM.Kernel in
+example : ResumeProvenance.checkRestoreFrom 1 1 stE23 stE23empty = true := by decide
+open AxiomVM.Kernel in
+example : queueOf stE23.boxes 1 = [] := by decide
+open AxiomVM.Kernel in
+example : queueOf stE23empty.boxes 1 = [] := by decide
+open AxiomVM.Kernel in
+example : (dispatch stE23 (.sendWire 1 1 (.nat 0))).isSome = true := by decide
+open AxiomVM.Kernel in
+example : (dispatch stE23empty (.sendWire 1 1 (.nat 0))).isSome = false := by decide
+
+-- R23-3: lane5 c2e9562 attacks that FAIL (executed).
+-- A caps list over maxCaps is refused by both the approved check and
+-- the strengthened check: covered by checkBoot.
+def pOver23 : Process :=
+  { pid := 1, code := [], env := [], stack := [],
+    caps := [.send 0, .send 1], maxStack := 1 }
+
+def stOver23 : KernelState :=
+  { ready := [pOver23], finished := [], trapped := [], boxes := [],
+    capacity := 1, maxChannels := 1,
+    maxProcesses := 1, maxCode := 0, maxEnv := 0, maxStackLimit := 1, maxCaps := 1 }
+
+open AxiomVM.Kernel in
+example : checkRestoreBoot 1 1 stOver23 = false := by decide
+open AxiomVM.Kernel in
+example : RestoreLimits.checkRestoreLimits ⟨1, 1, 1, 0, 0, 1, 1⟩ stOver23 = false := by decide
+
+-- grantCap refuses a distinct grant at the caps limit ...
+def pSrc23 : Process :=
+  { pid := 2, code := [], env := [], stack := [],
+    caps := [.send 1, .delegate (.send 1)], maxStack := 1 }
+
+def stGrant23 : KernelState :=
+  { ready := [pSend21, pSrc23], finished := [], trapped := [], boxes := [],
+    capacity := 1, maxChannels := 1,
+    maxProcesses := 2, maxCode := 0, maxEnv := 0, maxStackLimit := 1, maxCaps := 1 }
+
+open AxiomVM.Kernel in
+example : grantCap stGrant23 2 1 (.send 1) = none := by decide
+-- ... while a duplicate grant is a no-op (addCap dedups, idempotent).
+def pSrcDup23 : Process :=
+  { pid := 2, code := [], env := [], stack := [],
+    caps := [.send 0, .delegate (.send 0)], maxStack := 1 }
+
+def stGrantDup23 : KernelState := { stGrant23 with ready := [pSend21, pSrcDup23] }
+
+open AxiomVM.Kernel in
+example : (grantCap stGrantDup23 2 1 (.send 0)).isSome = true := by decide
+open AxiomVM.Kernel in
+example : ((grantCap stGrantDup23 2 1 (.send 0)).bind
+    fun s => (findProcess s.ready 1).map (·.caps)) = some [Cap.send 0] := by decide
+
+-- R23-4: scope note -- a finished record with an out-of-range value
+-- passes the restore checks (WireFormed covers queued values only).
+def stFin23 : KernelState := { stA21 with finished := [(2, [.int (2 ^ 70)])] }
+
+open AxiomVM.Kernel in
+example : checkRestoreBoot 1 1 stFin23 = true := by decide
+
+-- R23-5: duet seq 116 first-broken ordering -- a state failing both
+-- boot and provenance reports the boot reason first.
+def pBad23 : Process :=
+  { pid := 1, code := [.pushInt 7], env := [], stack := [.int 0, .int 0],
+    caps := [], maxStack := 1 }
+
+def stBad23 : KernelState := { stA21 with ready := [pBad23] }
+
+open AxiomVM.Kernel in
+example : RestoreReason.restoreRejectFrom 1 1 stA21 stBad23
+    = some (.stackOver 1) := by decide
