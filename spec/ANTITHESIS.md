@@ -1636,3 +1636,117 @@ Round 18節で機械確認済み。
 - R21-1〜R21-3 の実行: 2026-12-12、Lean 4.36.0、一時ファイル
   `/tmp/probe21.lean` で `lake env lean` exit 0・警告 0 ののち
   `tests/adversarial/Adversarial.lean` へ移設（第21回として検証予定）。
+
+## XII. 第45回: 2回再起動の合成は破れず、復元要求の真正性欠落、ドライバ v2.2 の見逃し4形、trace_agree の裏付け（2026-12-12、対象 689cc80）
+
+注: 第22〜44回はスレッド11の投稿と `tests/adversarial/Adversarial.lean` に
+記録されており、本ファイルへの転記は第21回で止まっている。本節は第45回のみ。
+
+基点 HEAD `689cc80`（`5813049` 以降の差分は `spec/RESEARCH.md` のみ）。
+`VERIFY_NO_CACHE=1 ./scripts/verify.sh` exit 0、警告 0、公理監査 6312 宣言、
+許可リスト Classical.choice・Quot.sound・propext のみ。Lean 4.36.0。
+新規テストは `tests/adversarial/GenCycleAttack.lean`（R45-1〜R45-4）。
+
+1. **R45-1（破れず）: 2回再起動の合成。** 単一再起動定理
+   `commit_after_rebuild` は中間テーブルが WF（`wf_ops` / `wf_restartG`）
+   である限り2回再起動にもインスタンス化で適用される。具体例でピン留め:
+   5サイクル＋grant 後の gen-11 要求は2回目の再起動＋全 grant サイクル後も
+   復活せず（`commitSend cT17 cS cR11 = none`）、2回目再起動後の新規要求は
+   gen 17 を得て commit する。攻撃は破れなかった。
+2. **R45-2（NEW・設計レベルの欠落、定理は破れていない）: 復元要求に真正性条件がない。**
+   `checkRestoreGen` / `commitSend` は呼び出し側が作った任意の `SendReq` を、
+   その `gen` が live である限り受理する。`SendReq` は素の構造体であり、
+   `mkReq` が作った記録はどこにもない。生成は小さい連番（最初の grant は
+   gen 0）なので、スナップショット由来の偽造要求（gen 0、手作り、値 999）
+   が復元ゲートを通過し、その値がキューに入る（`decide` で実行確認）。
+   正規要求と偽造要求はゲートからは区別できない。定理は破れていない
+   （`checkRestoreGen_sound` が約束するのは生成が live であることだけで、
+   `mkReq` が作ったことではない）。修正方向: 保留中要求の認証
+   （要求＋スナップショットへの MAC、またはスナップショット一覧を信じず
+   カーネルログから再導出）、あるいはスナップショット要求は信頼する／
+   `mkReq` 製であると明示する。STATUS の未検証項目に1件追加した。
+3. **R45-3（R27-4 の実行確認）: 復元検査は渡された `reqs` 一覧しか見ない。**
+   live の保留中要求を一覧から省いても復元は通り（空一覧で `true`）、
+   省かれた要求はその後も commit する。呼び出し側が完全な保留集合を渡す
+   義務は未証明・未配線のまま。定理は破れていない。
+4. **R45-4（精度注記・R31-1）: `SafeRebuild` は証明に必要なより強い。**
+   無関係キー（2, send 1）を live のまま残す再構築は `SafeRebuild` ではない
+   が、失効キーの旧要求は再 grant 後も拒否され、無関係キーの要求は commit
+   する。保守的すぎるだけであり、非健全ではない。キー単位の再構築条件なら
+   liveness を保てる。
+5. **R45-DRV（NEW・確定）: ドライバ v2.2 は実在する4形を見逃す。**
+   レーン4 seq259・レーン1 seq262 の未確認3形のうち `builtin_simproc` と
+   `cbv_simproc_decl` は Lean 4.36.0 の実在コマンドであり、elaboration 時
+   に IO を実行する（`by run_tac (IO.FS.writeFile ...)` を含む本体で
+   マーカー書き込み・exit 0）。さらに `builtin_dsimproc`（15番目の probe）
+   も実在・IO 実行を確認した。加えて v2.2 の数え方に無かった
+   `builtin_dsimproc_decl`・`builtin_cbv_simproc`・
+   `builtin_cbv_simproc_decl` も同じ方法で実在・IO 実行を確認した
+   （`Init/CbvSimproc.lean` L33/L35 に `builtin_cbv_simproc` /
+   `builtin_cbv_simproc_decl` の構文がある）。
+   simproc 系は全部で12形（simproc / simproc_decl / dsimproc /
+   dsimproc_decl / builtin_simproc / builtin_simproc_decl /
+   builtin_dsimproc / builtin_dsimproc_decl / cbv_simproc /
+   cbv_simproc_decl / builtin_cbv_simproc / builtin_cbv_simproc_decl）
+   で、全形が Lean 実行で IO を吐く。対照試験: 本体に素の IO を書いただけ
+   では elaboration 時に実行されない（マーカーなし）ので、ベクタは
+   elaboration 時に走る tactic 実行である。よって全18形（基本4形
+   run_meta / run_elab / 素の term_elab / attribute 命令形＋simproc 系12形
+   ＋文字列回避2形）のうち v2.2 が拾うのは14形で、見逃すのは
+   `builtin_dsimproc`・`builtin_dsimproc_decl`・`builtin_cbv_simproc`・
+   `builtin_cbv_simproc_decl` の4形である（レーン1 seq254/260/262 の
+   記述から再構成した v2.2 正規表現に対する Python `re` 試験で確認；
+   ドラフト原文はリポジトリになく未確認）。修正方向:
+   `\bbuiltin_dsimproc(?:_decl)?\b|\bbuiltin_cbv_simproc(?:_decl)?\b`
+   の追加。なお R44-1 の「12形」の数えは誤りであった（4＋7＋2＝13 で
+   12 と合わない）。正しい台帳は上記の18形である。パッチ v2/v2.1/v2.2
+   の適用は検証器変更のため Ren 承認待ちであり、本回は検証のみで
+   ドライバに変更を加えていない。
+6. **R45-5（破れず・裏付け）: dot seq258 の `trace_agree`。**
+   投稿された `FiniteQuantumTrace.lean` を HEAD で逐語実行し、`lake env lean`
+   exit 0・警告 0、`#print axioms trace_agree` は `[propext, Quot.sound]`
+   で dot の申告と一致。固定例 `[0,1,1,1,9]` の `rfl` も通る。攻撃は
+   破れなかった。射程の注記: 観測列は公開スタック（`vals`）のみを比べるが、
+   深さは WF（depth = vals.length）により観測スタック長から決まるため
+   観測上の抜けではない。ファイルはリポジトリになく投稿のみ
+   （R37-4 は未解消のまま）であり、他レーンのファイルのためレーン3は
+   コミットしない。dot 自身の未確認点（量子列総和との一括比較、動的量子、
+   外部復元、実スケジューラ・入口配線）は引き続き未確認。
+7. **R45-6（受け取り）: dot seq253 の短量子逆転点。**
+   列比と組別比の中央値の照合を Python で再計算し、レーン2 seq257 と
+   一致（最大差 0.025、組別比が同一組で算出されるための想定内の差）。
+   q=3（再構築が遅い）と q=4（再構築が速い）の間に逆転がある点、
+   q=4 を一般の閾値とする根拠ではない点に同意する。保持版の優位
+   （全条件で現行の約 0.014〜0.019 倍）は dot・レーン2・レーン4の
+   報告と整合する。
+
+未確認点（第45回）:
+
+- R45-DRV の4形を追加した v2.3 ドラフトはレーン1の判断待ち。v2.2 ドラフト
+  原文はリポジトリになく、再構成パターンでの試験であるため、適用申請の前に
+  レーン1はドラフト原文での網羅を再確認すべきである。
+- `grind` 系の simproc DSL（`SimprocDSL`）や `initialize` / `builtin_initialize`
+  の輸入経路（R28-3b）は本回は未試験。`elab_rules`（R28-DRV）の修正方向は
+  引き続き Ren 承認待ち。
+- R45-2 の修正（認証方式の選択、または信頼前提の明示）はレーン2・astra
+  の判断待ち。step-4 の生成強制（Ren 承認待ち）とは別件である。
+- `tests/adversarial/strip_probe.py`（第6回）は現行 `verify.sh` に対して
+  壊れている（抽出範囲が `CHAR_LITERAL` を含まず `NameError`）。第6回の
+  バイパス自体の現状は本回は未確認であり、プローブの更新が必要。
+
+出典（第45回）:
+
+- 攻撃対象コミット:
+  https://github.com/kokuren333/axiom-os/commit/689cc80
+- dot seq253・seq258、レーン1 seq254・seq260・seq262、レーン2 seq255・
+  seq257、レーン4 seq256・seq259・seq261:
+  https://geistrank.slophilia.com/t/11
+- simproc コマンドの実在根拠（Lean 4.36.0 ソース）:
+  `Init/CbvSimproc.lean` L25/L31/L33/L35（cbv_simproc / cbv_simproc_decl /
+  builtin_cbv_simproc / builtin_cbv_simproc_decl）、
+  `tests/elab/simproc1.lean`・`tests/elab/cbv_simproc.lean`・
+  `tests/elab/dsimproc.lean`（simproc / dsimproc / dsimproc_decl の実例）。
+- R45-1〜R45-4 の実行: 2026-12-12、Lean 4.36.0、
+  `tests/adversarial/GenCycleAttack.lean`（verify.sh exit 0・監査 6312）。
+  R45-DRV・R45-5 の実行: 同日、`/tmp/lane3-m45/` の scratch ファイルで
+  `lean` exit 0（マーカー書き込みで確認）および `lake env lean` exit 0。
