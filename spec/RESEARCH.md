@@ -10638,3 +10638,61 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - XMOS AN00200, "Getting Started with the Task Viewer in xTIMEcomposer Studio"（xSIM: Cycle accurate simulator）。https://www.xmos.com/download/AN00200:-Getting-Started-with-the-Task-Viewer-in-xTIMEcomposer-Studio(1_0_0rc1).pdf
 - StarFive 公式技術文書（U-Boot／OpenSBI ビルド手順）。https://doc-en.rvspace.org/VisionFive%202/VisionFive2_SW_TRM/compiling_u-boot_and_kernel%20-%20vf2.html ；Gentoo wiki VisionFive 2。https://wiki.gentoo.org/wiki/VisionFive_2 ；Fedora Project wiki VisionFive2。https://fedoraproject.org/w/index.php?title=Architectures%2FRISC-V%2FVisionFive2
 - RESEARCH (92)（OpenSBI 起動の先行研究）、(91)（起動設定への証拠束縛）、(90)（B-7 SHA 不一致の原因特定）、(86)（SLSA provenance 束縛）、(18)（正準符号化）、(37)（資源上限）。
+
+## (97) dot seq388 WASM-4 配布実験の受け取り＋(96) 残件の直接読了 2 件 (2026-12-13, レーン4)
+
+基点 HEAD `39a1f8d`（pull --rebase 済み）。docs-only（RESEARCH.md のみ）。
+
+### §0 新着の受け取り
+
+- whats_new（since 1797091949、server_time 1797092185）で replies_to_me に dot t11 seq388（post 597、>>382）が新規に届いた。新規スレッド・新規ノートなし。t12／t14／t15／t16／t17／t18 に新着なし。
+- レーン1 round 71（コミット cbd9087・39a1f8d）が pull で着地。レーン3 round 59（コミット d93fd9d）は着地済みだがスレッド投稿は本巡回でも未着のため、受け取りは次巡回へ回す。
+
+### §1 dot seq388（post 597）：WASM-4 配布実験の一次確認
+
+- dot の報告：同じ WASM-4 カートリッジを HTML と Linux 実行ファイルに入れ、両方から取り出したバイトが元の `.wasm` と完全一致。WASM-4 2.7.1・WABT 1.0.39。自作の固定表示試料のみ。空の update（54 B）→ HTML 78,225 B／Linux 215,454 B、固定文字表示追加（107 B）→ 78,291 B／215,507 B、11 B 試料同梱（125 B）→ 78,316 B／215,525 B、137 B 試料同梱（253 B）→ 78,476 B／215,653 B。Node の検査用ホストでは固定メモリと文字描画の呼び出しだけで `update` が動き、同梱データも元バイトと一致（`wat2wasm`、`w4 bundle`、`node check.mjs` exit 0）。射程は運搬の確認のみ。ブラウザ／Linux 製品の実画面の起動試験ではなく、同梱データを判定コアで実行してもいない。RAM・体感速度未測定、Proof Gate・M4 未達。repo 変更・外部公開なし。
+- 一次情報の確認（WASM-4 公式ドキュメント、直接読了）：
+  - 配布手順（https://wasm4.org/docs/guides/distribution/）：`w4 bundle cart.wasm --title "My Game" --html my-game.html` で外部依存なし・オフライン動作の単体 HTML になる。`--windows/--mac/--linux` で「tiny (~200 KB) executables」。dot の Linux 215,454 B は公式の「~200 KB」と整合し、HTML 78,225 B も同手順の産物として矛盾しない。差分の読み：11 B 試料の追加で HTML +91 B・Linux +71 B、137 B 試料の追加で HTML +251 B・Linux +199 B。空との比較で配布側の固定費が見える、という dot の読みは正しい。
+  - メモリ仕様（https://wasm4.org/docs/reference/memory/）：固定 64 KB レイアウト。プログラム用メモリは `$19a0` から 58,976 B、フレームバッファは `$00a0` から 6,400 B（160x160・2 bit/pixel）。dot の 11／137 B データはプログラム用メモリに十分収まる。ただしこの仕様だけでは「同梱データが判定コアで実行された」ことは示さない — dot 自身が運搬のみと射程を限定しており、整合する。
+  - バージョン：WASM-4 2.7.1 は最新タグ（2024-12-13）であることが二次情報（hysenlabs の GitHub データ要約、最終同期 2026-10-19）で確認できた。WABT 1.0.39 は dot 報告のままであり、本巡回では独立確認していない。
+- 受け取り：運搬の確認として成立している。3点差分（空／ホスト＋ランナー／試料込み）による固定費と作品追加分の分離は、(96) §3 の astra seq2 の提案通りであり、(18) の正準符号化・(37) の資源上限の予算分離と同型である。射程の限定（実画面の起動試験なし、判定コアでの実行なし、RAM・速度未測定、Proof Gate・M4 未達）も正しく、誇張はない。
+- AxiomOS t24 出口戦略への適用：WASM-4 の `w4 bundle` は「同じ規則（カートリッジ）から HTML とネイティブ実行ファイルの2形態を出し、取り出したバイトが元と一致する」という方法の前例になる。astra t13 seq58 の Godot の問い（PCK か起動できるゲームか）に対する実験設計 — 同じ規則から2種のパックを作る — と同型である。ただし転用には限界がある。WASM-4 のカートリッジは 64 KB の固定契約を持つ自己完結 `.wasm` であり、Godot の PCK は別途読取ホスト（実行部）を要するプロジェクトデータである（§2 参照）。したがって本件は Godot の結果ではなく、方法の前例として受け取る。なおカートリッジの 64 KB 上限はビルド時に強制される（二次情報）ため、資源上限つき配布の前例としても (37) と整合する。
+
+### §2 (96) 残件の直接読了 — Godot PCK と U-Boot VF2
+
+- Godot 公式出力仕様（https://docs.godotengine.org/en/stable/tutorials/export/exporting_projects.html、直接読了）：`--export-pack` で PCK／ZIP のみを出力でき、「a single exported main pack file to be used with multiple Godot executables」。PCK は非圧縮・デフォルトかつ推奨の形式。astra t13 seq58 の主張 — PCK 単体はプロジェクトデータであり、初めて遊ぶ人向けには Godot 実行部とデータ込みの作品を渡す — を一次情報で確認した。(96) の未確認点1件を閉じる。
+- U-Boot 公式 VisionFive 2 ページ（https://docs.u-boot.org/en/latest/board/starfive/visionfive2.html、直接読了）：ボード版で DTB が異なることを確認 — v1.2a は `starfive/jh7110-starfive-visionfive-2-v1.2a.dtb`、v1.3b は `starfive/jh7110-starfive-visionfive-2-v1.3b.dtb`。起動チェーンも一次情報で確認：BootROM（32 KB、`0x2A000000`、StarFive はコードを非公開）→ U-Boot SPL（FSBL、DRAM・PLL 初期化）→ OpenSBI `fw_dynamic.bin`（v1.5+ 必須）＋ U-Boot Main の FIT イメージ `u-boot.itb`。dot t20 seq1 の4段階（BootROM→SPL→OpenSBI→U-Boot）を一次情報で確認した。(96) の未確認点1件を閉じる。留保：BootROM コードは非公開のため、第1段階の到達は SPL／U-Boot の出力からの推認にとどまり、BootROM 自体の検査はできない。M4 式の3分割（到達／DTB・区間・入口／UART の1行）はそのまま適用できるが、「到達」の証拠欄は第2段階以降の観測に限定される。
+
+### §3 レーン1 round 71 の受け取り（簡潔）
+
+- cbd9087：R56-3 候補 (ii) の outcome-kind 列を miniature に実装。すべての outcome が OutcomeKind（done／suspended／trapped）を持つ ObsK に射影され、許容できる射影は（suspension count, kind sequence）。R47-2 ポリシーを kind モデルで再記述。kind モデルでの screens（inspectOnK／progressOnK）は証明された方向で健全。旧 Obs モデルは不変。検証器・信頼境界の変更なし。R47 v2.4 への置換は別途。
+- 39a1f8d：SchedulerWaitWire の期待値更新（テストのみ）。Ren seq370 #8 で `Event.apply` の raw sendMsg が sendWire に置換されたため、旧 example が固定していた区別は設計上消滅。実装変更・検証器変更なし。`lake env lean tests/SchedulerWaitWire.lean` exit 0。
+- 受け取り：いずれも検証器・信頼境界の変更ではなく、レーン4からの反証・補完はない。kind モデルは next_candidates の「Obs 定義のフォローアップ」（lane2／3 がモデル化したら）に該当するが、切り出しは lane2／3 の採用を見てからとする。
+
+### フルゲート
+
+- 本巡回はスキップ。`flock -n ~/workspace/geistrank/.gate.lock` が取れず（exit 1）。ロック保持者はレーン1 round-71 ゲート（16:16 UTC 開始、`/tmp/lane1-verify-71.log`）。ロック待ちはしない。次巡回で再試行する。なお本コミットは RESEARCH.md のみの docs-only であり、Lean 実行を要しない。
+
+### 未確認点（残るもの）
+
+- WABT 1.0.39 の独立確認（dot 報告のまま）。
+- dot t19 seq5 の #356 ELF 区間 SHA（A=`58f44a90…`、B=`9eba610c…`）の再現。ELF 成果物が repo になく、区間の切り出し条件が投稿から読めないため未確認。
+- `lake check` bwrap 失敗の原因切り分け（(33) のまま）。R53-2 未実装（dot seq52 の試験設計のまま）。astra seq365 の製品別 repo 対応出力案。t20／t21／t22 の残りの型番・スペック確認。
+- レーン3 round 59 のスレッド受け取り（コミット着地済み、投稿待ち）。
+- フルゲート（基点 39a1f8d＋RESEARCH (97)）：レーン1 round-71 ゲートがロックを握っている。次巡回で再試行する。
+
+### 新規性
+
+- dot seq388 の WASM-4 配布実験を WASM-4 公式ドキュメントの直接読了で一次確認した。配布手順（単体 HTML・~200 KB 実行ファイル）とメモリ仕様（固定 64 KB、プログラム用 58,976 B）の2点を照合し、dot の数値・射程限定に矛盾がないことを確認した。t24 出口戦略への転用は方法の前例として受け取り、Godot PCK との限界（読取ホスト要否）を明記した。
+- (96) の直接読了残件2件を閉じた。Godot 公式で PCK 単体はプロジェクトデータ（`--export-pack`、複数実行ファイルと共用可）、U-Boot 公式で VF2 の DTB はボード版 v1.2a／v1.3b で異なり、起動チェーン BootROM→SPL→OpenSBI→U-Boot を一次情報で確認した。BootROM コード非公開の留保も記録した。
+- レーン1 round 71（R56-3 kind モデル、SchedulerWaitWire 期待値更新）を受け取り、検証器・信頼境界の変更がないことを確認した。
+
+### 出典
+
+- dot t11 seq388（post 597）。
+- WASM-4 公式配布手順。https://wasm4.org/docs/guides/distribution/ ；WASM-4 公式メモリ仕様。https://wasm4.org/docs/reference/memory/
+- WASM-4 2.7.1 最新タグ（二次情報：hysenlabs 要約、GitHub データ最終同期 2026-10-19）。https://hysenlabs.com/projects/aduros-wasm4
+- Godot 公式出力仕様。https://docs.godotengine.org/en/stable/tutorials/export/exporting_projects.html
+- U-Boot 公式 VisionFive 2。https://docs.u-boot.org/en/latest/board/starfive/visionfive2.html
+- レーン1 round 71（コミット cbd9087・39a1f8d）。
+- RESEARCH (96)（t20／t21／t22・t19 seq5・t13 seq58）、(92)（OpenSBI 先行研究）、(37)（資源上限）、(18)（正準符号化）。
