@@ -3046,6 +3046,189 @@ example :
   decide
 
 
+/-! ## Kernel-wide lifetime instruction budget (M3)
+
+`tick` bounds one quantum; nothing so far bounds the *total* number
+of instructions the kernel executes over its lifetime (a suspended
+process rotates back and runs again next round).  `runBudget` is the
+additive wrapper: at most `ticks` ticks, each tick's quantum capped
+by the remaining budget, stopping when the budget is exhausted.  It
+does not change `tick`, the capability model, or any trust boundary;
+per-process lifetime budgets (charging each pid separately, and what
+happens to a process whose budget runs out mid-code) remain
+undecided and unimplemented. -/
+
+/-- Instructions the head process would execute in one tick of the
+    given quantum (0 on an empty ready queue).  This is exactly the
+    `used` count `tick` itself discards. -/
+def tickUsed (quantum : Nat) (st : KernelState) : Nat :=
+  match st.ready with
+  | [] => 0
+  | p :: _ =>
+      (execPartial p.maxStack p.env quantum p.code p.stack).used
+
+theorem tickUsed_le (quantum : Nat) (st : KernelState) :
+    tickUsed quantum st ≤ quantum := by
+  unfold tickUsed
+  cases st.ready with
+  | nil => exact Nat.zero_le _
+  | cons p rest => exact execPartial_used_le _ _ _ _ _
+
+/-- Run at most `ticks` ticks under a kernel-wide lifetime budget:
+    each tick runs with quantum `min quantum budget`, the executed
+    instruction count is charged against the budget, and execution
+    stops (state unchanged) once the budget reaches 0.  Returns the
+    final state and the total instructions executed. -/
+def runBudget (quantum : Nat) : Nat → Nat → KernelState →
+    KernelState × Nat
+  | 0, _, st => (st, 0)
+  | _ + 1, 0, st => (st, 0)
+  | ticks + 1, budget + 1, st =>
+      let q := min quantum (budget + 1)
+      let u := tickUsed q st
+      let r := runBudget quantum ticks (budget + 1 - u) (tick q st)
+      (r.1, u + r.2)
+
+/-- The lifetime budget is a hard bound: total executed instructions
+    never exceed it, whatever the quantum and tick count. -/
+theorem runBudget_spent_le_budget (quantum : Nat) :
+    ∀ (ticks budget : Nat) (st : KernelState),
+    (runBudget quantum ticks budget st).2 ≤ budget := by
+  intro ticks
+  induction ticks with
+  | zero => intro budget st; exact Nat.zero_le _
+  | succ ticks ih =>
+      intro budget st
+      cases budget with
+      | zero => exact Nat.zero_le _
+      | succ budget =>
+          simp only [runBudget]
+          have hu : tickUsed (min quantum (budget + 1)) st
+              ≤ budget + 1 :=
+            Nat.le_trans (tickUsed_le _ _) (Nat.min_le_right _ _)
+          have h := ih (budget + 1
+            - tickUsed (min quantum (budget + 1)) st)
+            (tick (min quantum (budget + 1)) st)
+          omega
+
+/-- The tick/quantum bound also still applies: total executed
+    instructions are at most `ticks * quantum`. -/
+theorem runBudget_spent_le_ticks_mul (quantum : Nat) :
+    ∀ (ticks budget : Nat) (st : KernelState),
+    (runBudget quantum ticks budget st).2 ≤ ticks * quantum := by
+  intro ticks
+  induction ticks with
+  | zero => intro budget st; exact Nat.zero_le _
+  | succ ticks ih =>
+      intro budget st
+      cases budget with
+      | zero => exact Nat.zero_le _
+      | succ budget =>
+          simp only [runBudget]
+          have hu : tickUsed (min quantum (budget + 1)) st
+              ≤ quantum :=
+            Nat.le_trans (tickUsed_le _ _) (Nat.min_le_left _ _)
+          have h := ih (budget + 1
+            - tickUsed (min quantum (budget + 1)) st)
+            (tick (min quantum (budget + 1)) st)
+          have hmul : (ticks + 1) * quantum
+              = ticks * quantum + quantum := by
+            rw [Nat.add_mul, Nat.one_mul]
+          omega
+
+/-- A budget that covers every quantum is no restriction at all:
+    the resulting state is exactly `runTicks`'s.  So `runBudget`
+    only ever *stops earlier* than plain scheduling; it never
+    changes what a tick does.  (`quantum ≥ 1` is needed: at
+    quantum 0 a zero budget stops `runBudget` while `runTicks`
+    still rotates.) -/
+theorem runBudget_state_eq_runTicks {quantum : Nat}
+    (hquantum : 1 ≤ quantum) :
+    ∀ (ticks budget : Nat) (st : KernelState),
+    ticks * quantum ≤ budget →
+    (runBudget quantum ticks budget st).1
+      = runTicks quantum ticks st := by
+  intro ticks
+  induction ticks with
+  | zero => intro budget st _; rfl
+  | succ ticks ih =>
+      intro budget st hbudget
+      cases budget with
+      | zero =>
+          have hmul : (ticks + 1) * quantum
+              = ticks * quantum + quantum := by
+            rw [Nat.add_mul, Nat.one_mul]
+          omega
+      | succ budget =>
+          have hq : min quantum (budget + 1) = quantum := by
+            apply Nat.min_eq_left
+            have hmul : (ticks + 1) * quantum
+                = ticks * quantum + quantum := by
+              rw [Nat.add_mul, Nat.one_mul]
+            omega
+          have hu : tickUsed quantum st ≤ quantum :=
+            tickUsed_le _ _
+          have hrem : ticks * quantum
+              ≤ budget + 1 - tickUsed quantum st := by
+            have hmul : (ticks + 1) * quantum
+                = ticks * quantum + quantum := by
+              rw [Nat.add_mul, Nat.one_mul]
+            omega
+          simp only [runBudget, hq]
+          exact ih _ _ hrem
+
+/-- Zero budget means no tick runs at all (in particular no
+    zero-quantum rotation). -/
+theorem runBudget_zero_budget (quantum ticks : Nat)
+    (st : KernelState) :
+    runBudget quantum ticks 0 st = (st, 0) := by
+  cases ticks <;> rfl
+
+theorem runBudget_wellFormed (quantum : Nat) :
+    ∀ (ticks budget : Nat) {st : KernelState},
+    WellFormed st → WellFormed (runBudget quantum ticks budget st).1 := by
+  intro ticks
+  induction ticks with
+  | zero => intro budget st h; exact h
+  | succ ticks ih =>
+      intro budget st h
+      cases budget with
+      | zero => exact h
+      | succ budget =>
+          simp only [runBudget]
+          exact ih _ (tick_wellFormed h)
+
+theorem runBudget_capsBounded (quantum : Nat) :
+    ∀ (ticks budget : Nat) {st : KernelState},
+    CapsBounded st →
+    CapsBounded (runBudget quantum ticks budget st).1 := by
+  intro ticks
+  induction ticks with
+  | zero => intro budget st h; exact h
+  | succ ticks ih =>
+      intro budget st h
+      cases budget with
+      | zero => exact h
+      | succ budget =>
+          simp only [runBudget]
+          exact ih _ (tick_capsBounded h)
+
+/-- The budget bites: quantum 100 and 5 ticks available, but a
+    lifetime budget of 3 executes exactly 3 instructions and stops
+    with 7 of 10 instructions remaining; a budget of 0 runs no tick
+    at all. -/
+example :
+    let p : Process :=
+      { pid := 1, code := List.replicate 10 (.pushNat 0), env := [],
+        stack := [], caps := [], maxStack := 16 }
+    let st : KernelState :=
+      { ready := [p], finished := [], trapped := [], boxes := [] }
+    (runBudget 100 5 3 st).2 = 3
+      ∧ ((runBudget 100 5 3 st).1.ready.map
+          (fun q => q.code.length)) = [7]
+      ∧ runBudget 100 5 0 st = (st, 0) := by
+  refine ⟨?_, ?_, runBudget_zero_budget 100 5 _⟩ <;> decide
+
 /-! ## Examples (checked at build time) -/
 
 /-- Two processes, quantum 1: head suspends and rotates to the back

@@ -324,6 +324,15 @@
       ]
     },
     {
+      "claim": "M3 kernel-wide lifetime instruction budget: runBudget quantum ticks budget runs at most ticks ticks with each tick quantum capped by remaining budget (min quantum remaining), charging tickUsed (the executed-instruction count tick discards) against the budget and stopping at zero; total executed instructions <= budget and <= ticks*quantum; with quantum>=1 and budget >= ticks*quantum the resulting state equals runTicks exactly (stops earlier only, tick semantics unchanged); zero budget runs no tick (no zero-quantum rotation); WellFormed and CapsBounded preserved. Additive wrapper: tick, capability model and trust boundary unchanged. Not covered: per-process (per-pid) lifetime budget and what happens to a process whose budget runs out mid-code (undecided), wall-clock/heap",
+      "theorem": "AxiomVM.Kernel.tickUsed_le / runBudget_spent_le_budget / runBudget_spent_le_ticks_mul / runBudget_state_eq_runTicks / runBudget_zero_budget / runBudget_wellFormed / runBudget_capsBounded",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
       "claim": "lane 5 loop charge table between AxiomLang total-step budget (evalSteps) and loop-VM fuel (lexec): for every expression and every successful evalSteps run, lcost e env + 1 <= 2 * (consumed source steps) (no compile hypothesis needed; lam/app/non-lam repeat cost 0 VM fuel); hence a source success at budget b gives the lcompile'd code success at loop-VM fuel 2*b (stack room ldepth) pushing the same value with exactly 2*b - lcost left, and likewise from a magnitude-capped evalBounded cap b success (one direction). The loop-free ratio 3/2 fails with loops (identity loop repeat 7 (fun x => x) 0: 18 source steps, lcost 31 > 27); coefficient 2 is asymptotically attained (identity loop: lcost 4n+3, source 2n+4; tests/LoopSteps.lean). Not covered: VM-to-source direction for loops (repeat 0 counts 4 source steps vs 3 VM fuel), magnitude/memory/wall-clock",
       "theorem": "AxiomVM.lcost_le_steps / loopCost_le_steps / source_budget_to_loop_vm / bounded_to_loop_vm",
       "axioms": [
@@ -414,7 +423,7 @@
     "VM compact binary encoding (LEB128 etc.), byte packing and file format (v0 unary bitstream only); heap memory bound (stack bound only)",
     "VM stack budget (stackDepth/bdepth/ldepth) minimality (sufficiency only); value-dependent budget for repeat dynamic count: exact on AxiomVM.Loop (lcost sufficient and minimal) and source budget b => loop-VM fuel 2b proved (AxiomVM.source_budget_to_loop_vm) and loop-VM fuel F => source budget 2F proved (AxiomProofs.loop_vm_to_source_budget)",
     "capability model integration into Proof Gate / language effects (model only, human approval pending); IPC blocking/wait queues, channel creation/destruction (non-blocking FIFO only); queue-length, channel-entry and wire-frame byte bounds proved (total queued frames <= 9*maxChannels*capacity bytes in well-formed wire-formed states via sendWire), but raw sendMsg still admits unpackable values and heap/whole-kernel memory bound not closed; frame byte-layout encode/decode proved (tag + 8 little-endian bytes, canonical) but no socket/file/device performs it; kernel-level capability grant (copy semantics) and revocation proved, but invocation authority and copy-vs-move choice undecided (trust boundary, human approval pending)",
-    "scheduler fairness beyond bounded waiting (position monotonicity proved in AxiomProofs.SchedulerWait): bound on instructions run by others while waiting, proportional share/weights, per-principal fairness, priority/deadlines, per-process lifetime fuel budget (not proved/built)",
+    "scheduler fairness beyond bounded waiting (position monotonicity proved in AxiomProofs.SchedulerWait): bound on instructions run by others while waiting, proportional share/weights, per-principal fairness, priority/deadlines, per-process lifetime fuel budget (not proved/built; kernel-wide lifetime instruction budget runBudget proved)",
     "complexity budget / AIX requirements (added 2026-12-12 by owner approval): checker step-count bound proved (inferCounted_cost_le, O(size*weight) closed); concrete asymptotic bounds for VM execution, scheduler, IPC, encode/decode and the rest of Proof Gate checks are not yet set, proved or measured; checker bound is a traversal step model, not wall-clock/heap, and no lower bound; optimality claims require lower-bound evidence; machine-readable errors and counterexample-bearing proof/check failures not yet built"
   ],
   "assumptions": [

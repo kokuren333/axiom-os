@@ -303,6 +303,24 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
     2つ目の異なる Capability の譲渡拒否・保持済み再譲渡成功・
     2 Capability を持ち込む子の spawn 拒否。
 
+25. **カーネル全体の生涯命令予算**（`tickUsed` / `runBudget` /
+    `runBudget_spent_le_budget` / `runBudget_spent_le_ticks_mul` /
+    `runBudget_state_eq_runTicks` / `runBudget_zero_budget` /
+    `runBudget_wellFormed` / `runBudget_capsBounded`）: `tick` の
+    量子上限だけでは、suspend したプロセスが回ってきて再実行する
+    ため総実行命令数は縛れない。`runBudget quantum ticks budget`
+    は最大 `ticks` 回の tick を、各 tick の量子を残予算で頭打ち
+    （`min quantum 残予算`）して実行し、予算到達で停止する加算的
+    ラッパーで、`tick`・Capability モデル・信頼境界は変更しない。
+    総実行命令数は予算以下かつ `ticks * quantum` 以下。予算が全
+    量子を賄う場合（`quantum ≥ 1`）は結果状態が `runTicks` と
+    完全一致する（早く止まるだけで tick の意味は変えない）。
+    予算0では tick を1回も実行しない（量子0の回転も起きない）。
+    WellFormed / CapsBounded は保存される。ビルド時 example:
+    量子100・5 tick・予算3でちょうど3命令実行し残コード7、
+    予算0で無実行。**プロセスごとの生涯予算**（pid 別課金、予算
+    切れプロセスの扱い）は未決定・未実装のまま。
+
 finished / trapped 履歴の増大は、プロセス総数保存
 （`tick_count_preserved`）と spawn 資源上限（21）により
 `maxProcesses` 以下に抑えられるが、履歴の破棄・再利用方針は
@@ -332,7 +350,8 @@ finished / trapped 履歴の増大は、プロセス総数保存
   破棄・再利用方針は未定（終了しても spawn 予算は戻らない）
 - 優先度・期限・実時間スケジューリング: 未実装
 - ヒープ上限、プロセスごとの総燃料予算（生涯予算）: 未実装
-  （quantum あたりの上限のみ証明済み）
+  （quantum あたりの上限と、カーネル全体の生涯命令予算
+  `runBudget`（25）は証明済み。pid 別課金と予算切れ時の扱いは未定）
 - 言語側の効果・Capability 導入（`ite` のジャンプ方式移行を含む）:
   未実装。効果導入前にジャンプ方式へ移行する条件は `spec/VM.md` の
   通りで、本スライスでは未実施

@@ -834,11 +834,13 @@ example (n : Nat) :
     (spawn parent child st).isSome = true
       ∧ child.caps.length = n := by
   intro parent child st
-  have hcap : lengthWithin (n / 128 + 1) n child.caps = true :=
-    (lengthWithin_iff _ _ _).mpr (by simp [child])
+  have hcap : lengthWithin (st.maxCaps / 128 + 1) st.maxCaps
+      child.caps = true :=
+    (lengthWithin_iff _ _ _).mpr (by simp [child, st])
   constructor
   · simp [spawn, capsSubset, parent, child, st, totalProcesses,
-      lengthWithin, lengthLE, hcap]
+      hcap]
+    decide
   · simp [child]
 
 -- Caps closure pinned: over the default `maxCaps = 256`, spawn
