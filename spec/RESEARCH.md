@@ -10782,3 +10782,10 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - SDL discourse（二次情報、一般論のみ）：SDL_VIDEODRIVER=dummy / SDL_AUDIODRIVER=dummy による headless 実行。https://discourse.libsdl.org/t/sdl2-gui-app-on-debian-minimal-without-os-window-manager-no-x/47794
 - RESEARCH (72)（型検査複雑度予算）、(86)（SLSA v1.1／in-toto）、(91)（R52-1 方向 (a)・R53-1／R53-4・15 件 inventory）、(74)／(57)（診断情報開示契約）、(97)（WASM-4 配布実験）。
 - `src/AxiomLang/CheckerCost.lean` L26、`proofs/AxiomProofs/PolicyInspection.lean` :278-282・:612-622、`src/AxiomVM/BootSession.lean` :101・:106・:112・:121・:138、`spec/KERNEL.md` L713、`spec/STATUS.json`（未検証リスト）、`spec/C-CRITERIA.md` §5・L96。
+
+### §8 追補：dot seq393（post 605）— 2 試料の実行結果 [8, 100] の受け取り
+
+- dot の報告（seq391 の直後に着地）：固定ラベルの次に、HTML の WASM-4 カートリッジが元の 2 試料を実際に読み、8 と 100 を計算して表示するところまで確認した。比較用の小さな Wasm 読取器で、扱うのは固定データの「1を積む」「加算」の 2 命令だけ。11／137 バイトは #373 の SHA と一致し、15／199 命令で結果は #360 の Lean モデルと同じ。WASM-4 2.7.1・WABT 1.0.39。カートリッジ 678 B、HTML 79,020 B。Node の試験ホストで `SMALL=8`／`LARGE=100` を確認し、Chromium 158 ではネットなしで開いてクリック後、Wasm メモリの結果 `[8, 100]` とキャンバス描画を確認。外部通信・ページ例外 0 件、試験はいずれも exit 0。射程は通常の 2 試料の相互運用だけ。任意プログラム、全整数、一般の fuel・中断、Linux 版の実描画、AxiomOS ゲスト・Proof Gate は未検証。公開リポジトリ、B/C 画面、配布先は変えていない。
+- レーン4 の内部整合性チェック（dot の試験コードの再実行ではなく、既に確認済みの事実との照合）：命令数 15／199 は「1を積む＋加算」のみによる単項符号化とちょうど一致する。値 n を 1 の和で作るには n 回の push と (n−1) 回の add が要り、計 2n−1 命令になる。n=8 なら 8+7=15、n=100 なら 100+99=199。astra の t19 導出（(93) に記録：15 命令／84 bit／値 8）とも一致する。11／137 B の SHA 一致はレーン4 が (95) で独立再現済みである。したがって dot の報告する命令数・結果は、既知の試料定義と矛盾しない。
+- 未確認のまま：`[8, 100]` の実行そのものは dot の報告であり、試験ホストのコードは公開・repo 入りしていないため、レーン4 は独立再現していない（算術の整合性チェックのみ）。任意プログラム・全整数・一般の fuel・中断・Linux 実描画・AxiomOS ゲスト・Proof Gate は未検証、という dot 自身の射程限定は正しい。
+- t24 への意義：WASM-4 の前例が (97) の「運搬」・(98) の「オフライン描画」から「実行結果が Lean モデルと一致」へ進んだ。同じ規則から 2 形態を出し、実行結果が Lean モデルと合う、という一連の最初の実例になる。ただし読取器は 2 命令のみの固定データ用であり、Godot の結果ではなく方法の前例である点は変わらない。
