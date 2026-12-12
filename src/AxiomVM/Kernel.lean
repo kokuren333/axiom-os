@@ -80,7 +80,8 @@ bytes: one message's `Value` size is still unbounded on the raw
 wire-formed state total queued frame bytes are at most
 `9 * maxChannels * capacity` (`WellFormed.totalWireBytes_le`).
 Not modelled (see `spec/KERNEL.md`): capability grant
-or revocation between running processes, blocking receive, priority/fairness beyond
+between running processes (kernel-level revocation is modelled
+below; who may invoke it is not decided), blocking receive, priority/fairness beyond
 round-robin order, heap bounds, effects in the language, and any
 hardware (M4).  Determinism of `tick` is by construction (it is a
 plain function); no separate determinism theorem is claimed as a
@@ -956,7 +957,8 @@ with no resident process can neither send nor receive (Lane 3
 round 3, §H.2).  There is no operation that creates a
 capability, so IPC cannot amplify authority.  Messages are VM
 `Value`s only -- a message cannot carry a capability in this slice
-(capability grant/revocation remains unmodelled).  Queues are
+(capability grant remains unmodelled; kernel-level
+revocation is added below).  Queues are
 unbounded here; a per-channel bound is future work, stated in
 `spec/KERNEL.md`, not silently assumed. -/
 
@@ -2324,6 +2326,201 @@ theorem decodeWire_encodeWire_pack {v : Value} {w : WireValue}
     decodeWire (encodeWire w) = some w ∧ unpackValue w = v :=
   ⟨decodeWire_encodeWire (packValue_some_valid h),
     unpackValue_packValue h⟩
+
+/-! ## Capability revocation (M3)
+
+Kernel-level revocation: remove every copy of one capability from
+every ready process with the target pid.  This is a kernel state
+transition (like `tick`), not a process syscall: the model still
+has no operation by which a process grants, transfers, or revokes
+another process's capability, and who may invoke revocation in a
+real system (owner, parent, Proof Gate policy) is a trust-boundary
+question left for human approval, not decided here.  Revocation
+only ever removes authority: afterwards the target cannot exercise
+the revoked capability (`revokeCap_sendMsg_none` /
+`revokeCap_recvMsg_none`), no process gains a capability
+(`revokeCap_caps_subset`), other processes are untouched, and
+repeating the revocation is a no-op (`revokeCap_idempotent`).
+Finished/trapped records carry no capabilities, so there is
+nothing to revoke there; a capability already exercised (a queued
+message) is not recalled. -/
+
+/-- Remove every copy of `cap` from every ready process whose pid
+    is `pid`.  Only `ready` changes, and within it only the
+    `caps` field of target processes. -/
+def revokeCap (st : KernelState) (pid : Nat) (cap : Cap) :
+    KernelState :=
+  { st with
+    ready := st.ready.map fun p =>
+      if p.pid = pid then
+        { p with caps := p.caps.filter (fun c => c ≠ cap) }
+      else p }
+
+/-- Membership in the post-revocation ready queue, unfolded. -/
+theorem mem_revokeCap_ready {st : KernelState} {pid : Nat}
+    {cap : Cap} {q : Process} :
+    q ∈ (revokeCap st pid cap).ready ↔
+      ∃ p ∈ st.ready,
+        q = if p.pid = pid then
+              { p with caps := p.caps.filter (fun c => c ≠ cap) }
+            else p := by
+  simp only [revokeCap, List.mem_map]
+  constructor <;> rintro ⟨p, hp, h⟩ <;> exact ⟨p, hp, h.symm⟩
+
+/-- After revocation, no ready process with the target pid holds
+    the revoked capability (all copies are removed, duplicates
+    included). -/
+theorem revokeCap_target_not_mem {st : KernelState} {pid : Nat}
+    {cap : Cap} {q : Process}
+    (hq : q ∈ (revokeCap st pid cap).ready) (hpid : q.pid = pid) :
+    cap ∉ q.caps := by
+  rw [mem_revokeCap_ready] at hq
+  obtain ⟨p, -, rfl⟩ := hq
+  by_cases hp : p.pid = pid
+  · simp [hp]
+  · simp [hp] at hpid
+
+/-- Revocation never amplifies: every process afterwards comes
+    from a process before with the same pid, code, env, stack and
+    stack bound, and a capability subset of it. -/
+theorem revokeCap_caps_subset {st : KernelState} {pid : Nat}
+    {cap : Cap} {q : Process}
+    (hq : q ∈ (revokeCap st pid cap).ready) :
+    ∃ p ∈ st.ready, p.pid = q.pid ∧ CapSubset q.caps p.caps
+      ∧ p.code = q.code ∧ p.env = q.env ∧ p.stack = q.stack
+      ∧ p.maxStack = q.maxStack := by
+  rw [mem_revokeCap_ready] at hq
+  obtain ⟨p, hp, rfl⟩ := hq
+  by_cases hpid : p.pid = pid
+  · refine ⟨p, hp, by simp [hpid], ?_, by simp [hpid],
+      by simp [hpid], by simp [hpid], by simp [hpid]⟩
+    intro c hc
+    simp only [hpid, ↓reduceIte] at hc
+    exact (List.mem_filter.mp hc).1
+  · exact ⟨p, hp, by simp [hpid], by simp [hpid, CapSubset],
+      by simp [hpid], by simp [hpid], by simp [hpid],
+      by simp [hpid]⟩
+
+/-- Processes other than the target are exactly unchanged. -/
+theorem revokeCap_other_unchanged {st : KernelState} {pid : Nat}
+    {cap : Cap} {q : Process}
+    (hq : q ∈ (revokeCap st pid cap).ready) (hpid : q.pid ≠ pid) :
+    q ∈ st.ready := by
+  rw [mem_revokeCap_ready] at hq
+  obtain ⟨p, hp, hq⟩ := hq
+  by_cases hp' : p.pid = pid
+  · simp only [hp', ↓reduceIte] at hq
+    subst hq
+    simp at hpid
+  · simp only [hp', ↓reduceIte] at hq
+    subst hq
+    exact hp
+
+/-- Revocation changes nothing but target caps: ready length,
+    total process records, mailboxes, history and every kernel
+    configuration bound are preserved. -/
+theorem revokeCap_preserves {st : KernelState} {pid : Nat}
+    {cap : Cap} :
+    (revokeCap st pid cap).ready.length = st.ready.length
+      ∧ totalProcesses (revokeCap st pid cap) = totalProcesses st
+      ∧ (revokeCap st pid cap).boxes = st.boxes
+      ∧ (revokeCap st pid cap).finished = st.finished
+      ∧ (revokeCap st pid cap).trapped = st.trapped
+      ∧ (revokeCap st pid cap).capacity = st.capacity
+      ∧ (revokeCap st pid cap).maxChannels = st.maxChannels
+      ∧ (revokeCap st pid cap).maxProcesses = st.maxProcesses
+      ∧ (revokeCap st pid cap).maxCode = st.maxCode
+      ∧ (revokeCap st pid cap).maxEnv = st.maxEnv
+      ∧ (revokeCap st pid cap).maxStackLimit
+        = st.maxStackLimit := by
+  refine ⟨?_, ?_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  · simp [revokeCap]
+  · simp [totalProcesses, revokeCap]
+
+/-- Revoking twice is the same as revoking once. -/
+theorem revokeCap_idempotent (st : KernelState) (pid : Nat)
+    (cap : Cap) :
+    revokeCap (revokeCap st pid cap) pid cap
+      = revokeCap st pid cap := by
+  cases st
+  simp only [revokeCap, KernelState.mk.injEq, true_and]
+  rw [List.map_map]
+  refine ⟨?_, trivial⟩
+  apply List.map_congr_left
+  intro p _
+  by_cases hp : p.pid = pid <;> simp [hp, List.filter_filter]
+
+/-- Well-formedness is preserved: pids, stack bounds and queues
+    are untouched. -/
+theorem revokeCap_wellFormed {st : KernelState} {pid : Nat}
+    {cap : Cap} (h : WellFormed st) :
+    WellFormed (revokeCap st pid cap) := by
+  obtain ⟨hnodup, hboxes, hstack, hcap⟩ := h
+  refine ⟨?_, hboxes, ?_, hcap⟩
+  · have : ((revokeCap st pid cap).ready.map Process.pid)
+        = st.ready.map Process.pid := by
+      simp only [revokeCap]
+      rw [List.map_map]
+      apply List.map_congr_left
+      intro p _
+      by_cases hp : p.pid = pid <;> simp [hp]
+    rwa [this]
+  · intro q hq
+    obtain ⟨p, hp, -, -, -, -, hst, hms⟩ :=
+      revokeCap_caps_subset hq
+    rw [← hst, ← hms]
+    exact hstack p hp
+
+/-- Consequence: after `Cap.send chan` is revoked from `pid`,
+    that pid can no longer send on `chan`, whatever the queue
+    state.  Already-queued messages are not recalled. -/
+theorem revokeCap_sendMsg_none (st : KernelState) (pid chan : Nat)
+    (v : Value) :
+    sendMsg (revokeCap st pid (Cap.send chan)) pid chan v
+      = none := by
+  unfold sendMsg
+  cases hfind : findProcess (revokeCap st pid (Cap.send chan)).ready
+      pid with
+  | none => rfl
+  | some p =>
+      have hmem := (findProcess_some_mem hfind).1
+      have hpid := (findProcess_some_mem hfind).2
+      have hnot := revokeCap_target_not_mem hmem hpid
+      simp [hnot]
+
+/-- Consequence: after `Cap.recv chan` is revoked from `pid`,
+    that pid can no longer receive on `chan`, even if messages
+    are queued. -/
+theorem revokeCap_recvMsg_none (st : KernelState) (pid chan : Nat) :
+    recvMsg (revokeCap st pid (Cap.recv chan)) pid chan = none := by
+  unfold recvMsg
+  cases hfind : findProcess (revokeCap st pid (Cap.recv chan)).ready
+      pid with
+  | none => rfl
+  | some p =>
+      have hmem := (findProcess_some_mem hfind).1
+      have hpid := (findProcess_some_mem hfind).2
+      have hnot := revokeCap_target_not_mem hmem hpid
+      simp [hnot]
+
+/-- Revocation example: duplicate copies are all removed, the
+    other process is untouched, and the revoked sender can no
+    longer send. -/
+example :
+    let p₁ : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.send 0, .emitLog, .send 0], maxStack := 4 }
+    let p₂ : Process :=
+      { pid := 2, code := [], env := [], stack := [],
+        caps := [.send 0], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [p₁, p₂], finished := [], trapped := [],
+        boxes := [] }
+    (revokeCap st 1 (.send 0)).ready.map Process.caps
+        = [[.emitLog], [.send 0]]
+      ∧ sendMsg (revokeCap st 1 (.send 0)) 1 0 (.nat 7) = none
+      ∧ (sendMsg st 1 0 (.nat 7)).isSome = true := by
+  decide
 
 /-! ## Examples (checked at build time) -/
 

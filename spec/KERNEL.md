@@ -57,7 +57,7 @@
   非ブロッキング）。重複したチャネルエントリは `queueOf` が
   連結として読み、`setQueue` が単一エントリへ正規化するため、
   メッセージの影隠れ・喪失は起きない。メッセージは `Value` のみで
-  Capability を運べない（譲渡は未モデル化）。
+  Capability を運べない（譲渡は未モデル化、失効は22）。
 - IPC キュー上限（レーン4調査(8) `spec/RESEARCH.md` の選択肢 (a)
   容量付きキュー＋満杯時失敗）: `KernelState.capacity` は状態生成時に
   固定されるカーネル設定で、どの操作も変更しない。`sendMsg` は
@@ -245,6 +245,23 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
     `maxStackLimit = 4` で申告 `maxStack = 1000000` の子を拒否、
     全上限内の子は受理。
 
+22. **Capability 失効**（`revokeCap` / `revokeCap_target_not_mem` /
+    `revokeCap_caps_subset` / `revokeCap_other_unchanged` /
+    `revokeCap_preserves` / `revokeCap_idempotent` /
+    `revokeCap_wellFormed` / `revokeCap_sendMsg_none` /
+    `revokeCap_recvMsg_none`）: カーネルレベルの状態遷移として、
+    対象 pid の ready プロセス全てから指定 Capability の全コピー
+    （重複含む）を除去する。失効後は対象 pid が当該チャネルへ
+    送受信できず（キュー状態によらない）、どのプロセスも権限を
+    増やさず、対象外プロセス・boxes・履歴・全カーネル設定上限は
+    不変、WellFormed は保存され、二重失効は冪等。ただしこれは
+    プロセスが他プロセスの権限を失効させる syscall ではなく、
+    誰が失効を起動できるか（所有者・親・Proof Gate 方針）は信頼
+    境界の判断として未決定・人間承認待ち。プロセス間の譲渡
+    （grant）は未実装のまま。既にキューへ入ったメッセージは
+    回収されない。ビルド時 example: 重複コピーの全除去、他
+    プロセス不変、失効後の送信拒否。
+
 finished / trapped 履歴の増大は、プロセス総数保存
 （`tick_count_preserved`）と spawn 資源上限（21）により
 `maxProcesses` 以下に抑えられるが、履歴の破棄・再利用方針は
@@ -260,7 +277,9 @@ finished / trapped 履歴の増大は、プロセス総数保存
   無制限であり、ヒープ／カーネル全体のメモリ境界は未閉鎖。
   フレームのバイト列エンコード／デコードは証明済み（20）だが、
   実デバイス／ソケットへの接続は未実装
-- 実行中プロセス間の Capability 譲渡・失効（revocation）: 未実装
+- 実行中プロセス間の Capability 譲渡（grant）: 未実装。失効は
+  カーネルレベル遷移として証明済み（22）だが、起動権限の帰属は
+  未決定（信頼境界、人間承認待ち）
 - 公平性（ラウンドロビン順序以上の保証、飢餓回避の定理）: 未証明
   （quantum ≥ 1 の進行・最終的な ready 空化は証明済み。quantum 0 の
   無進捗は保証外として明示）

@@ -261,6 +261,14 @@
         "Classical.choice",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "M3 capability revocation (kernel-level): revokeCap removes every copy of a capability from every ready process with target pid; afterwards target holds it no longer and sendMsg/recvMsg by that pid on the revoked channel are none regardless of queue state, no process gains authority (caps subset of a same-pid predecessor, code/env/stack/maxStack unchanged), non-target processes exactly unchanged, ready length/totalProcesses/boxes/history/all kernel config bounds preserved, WellFormed preserved, revocation idempotent. Not a process syscall: who may invoke revocation (owner/parent/Proof Gate policy) undecided trust-boundary question for human approval; capability grant/transfer still not modelled; already-queued messages not recalled",
+      "theorem": "AxiomVM.Kernel.revokeCap_target_not_mem / revokeCap_caps_subset / revokeCap_other_unchanged / revokeCap_preserves / revokeCap_idempotent / revokeCap_wellFormed / revokeCap_sendMsg_none / revokeCap_recvMsg_none",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [
@@ -271,7 +279,7 @@
     "VM compile of lam/app/repeat (closures/loops not built); jump instructions (ite uses both-branch select, pure fragment only)",
     "VM compact binary encoding (LEB128 etc.), byte packing and file format (v0 unary bitstream only); heap memory bound (stack bound only)",
     "VM stack budget (stackDepth) minimality (sufficiency only); value-dependent budget for repeat dynamic count (loops not built)",
-    "capability model integration into Proof Gate / language effects (model only, human approval pending); IPC blocking/wait queues, channel creation/destruction (non-blocking FIFO only); queue-length, channel-entry and wire-frame byte bounds proved (total queued frames <= 9*maxChannels*capacity bytes in well-formed wire-formed states via sendWire), but raw sendMsg still admits unpackable values and heap/whole-kernel memory bound not closed; frame byte-layout encode/decode proved (tag + 8 little-endian bytes, canonical) but no socket/file/device performs it; capability grant/revocation (not built)",
+    "capability model integration into Proof Gate / language effects (model only, human approval pending); IPC blocking/wait queues, channel creation/destruction (non-blocking FIFO only); queue-length, channel-entry and wire-frame byte bounds proved (total queued frames <= 9*maxChannels*capacity bytes in well-formed wire-formed states via sendWire), but raw sendMsg still admits unpackable values and heap/whole-kernel memory bound not closed; frame byte-layout encode/decode proved (tag + 8 little-endian bytes, canonical) but no socket/file/device performs it; capability grant (not built); kernel-level revocation proved but invocation authority undecided (trust boundary, human approval pending)",
     "scheduler fairness beyond round-robin order, priority/deadlines, per-process lifetime fuel budget (not proved/built)",
     "complexity budget / AIX requirements (added 2026-12-12 by owner approval): concrete asymptotic bounds for type checking, VM execution, scheduler, IPC, encode/decode and Proof Gate checks are not yet set, proved or measured; optimality claims require lower-bound evidence; machine-readable errors and counterexample-bearing proof/check failures not yet built"
   ],
