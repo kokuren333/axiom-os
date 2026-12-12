@@ -885,6 +885,11 @@ example : projectHistoryKV [.suspended [.pushInt 3, .add] [.bool true] 1] ≠
 example : projectHistoryKV [.suspended [.pushInt 3, .add] [.bool false] 1] ≠
     projectHistoryKV [.suspended [.pushInt 3, .add] [] 1] := by decide
 
+/-- R59-3 (B') closed in the KV projection: `.nat 0` vs `.int 0`
+    (astra seq397: the fourth comparison pair). -/
+example : projectHistoryKV [.suspended [.pushInt 3, .add] [.nat 0] 1] ≠
+    projectHistoryKV [.suspended [.pushInt 3, .add] [.int 0] 1] := by decide
+
 /-- General closure: equal KV projections of two suspended
     entries with the same code imply equal head values. -/
 theorem projectHistoryKV_head_injective (code : List Instr) (v w : Value) (u : Nat) :
