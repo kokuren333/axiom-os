@@ -22,6 +22,7 @@ import AxiomProofs.SchedulerWaitWire
 import AxiomProofs.RestoreCheck
 import AxiomProofs.NotifyDedup
 import AxiomLang.Entry
+import AxiomProofs.ResumeProvenance
 
 /-!
 # Lane 3 adversarial tests (attacked commit: 3cc9cdb)
@@ -2019,3 +2020,98 @@ example : checkClosedWeighted 20 .int (ones21 99) = none := by
 example : checkBoot stGate21 = true := by decide
 set_option maxRecDepth 10000 in
 example : (tick 200 stGate21).finished = [(1, [.int 100])] := by decide
+
+/-! ## Round 22 (duet seq 213 ResumeProvenance, lane2 798a55f checked
+entry, lane5 c4963e4 restore reasons; executed this round)
+
+`checkRestoreFrom` answers astra seq 103 item 1 with a real
+provenance check (`checkRunFrom` replays the audited process and
+compares code and stack).  R22-1: it CLOSES R21-1 -- the forged
+continuation B is refused, and a genuine suspension is accepted.
+R22-2: it does NOT cover capabilities -- a process can gain a
+capability out of nowhere relative to the audited set and still
+pass (the file says so; this is Ren's decision, not a broken
+theorem).  R22-3: mailboxes and finished/trapped records are not
+compared to the audited set either -- a forged queued message and
+a forged finished record for a never-existent pid both pass.
+R22-4: macro-generated `import` cannot smuggle a dependency past
+the verify driver (Lean 4.36.0, scratch files in /tmp/macrotest):
+syntax quotation of `import` fails to parse, and a hand-built
+`Lean.Parser.Command.import` node is rejected by the elaborator
+("must be used in the beginning of the file") even when the macro
+comes from an imported module and is the first command after the
+header imports.  So the driver's literal-`import` closure is safe
+against this smuggling direction; `run_cmd`/elaboration IO (R17-8
+(g)(h)) remains the open family.
+-/
+
+open AxiomVM.Kernel in
+-- R22-1: provenance closes the R21-1 forgery (executed).
+-- stA21/stB21 are the Round 21 definitions above.
+example : ResumeProvenance.checkRestoreFrom 1 1 stA21 stB21 = false := by decide
+example : ResumeProvenance.checkRestoreFrom 1 1 stA21 stA21 = true := by decide
+
+-- Genuine suspension: one instruction of a 3-instruction program.
+def pC22 : Process :=
+  { pid := 1, code := [.pushInt 1, .pushInt 2, .add], env := [], stack := [],
+    caps := [], maxStack := 2 }
+
+def pC22susp : Process :=
+  { pid := 1, code := [.pushInt 2, .add], env := [], stack := [.int 1],
+    caps := [], maxStack := 2 }
+
+def stC22 : KernelState :=
+  { ready := [pC22], finished := [], trapped := [], boxes := [],
+    capacity := 1, maxChannels := 1,
+    maxProcesses := 1, maxCode := 3, maxEnv := 0, maxStackLimit := 2, maxCaps := 0 }
+
+def stC22susp : KernelState := { stC22 with ready := [pC22susp] }
+
+def pC22forged : Process := { pC22susp with stack := [.int 99] }
+
+def stC22forged : KernelState := { stC22 with ready := [pC22forged] }
+
+open AxiomVM.Kernel in
+example : ResumeProvenance.checkRestoreFrom 1 1 stC22 stC22susp = true := by decide
+open AxiomVM.Kernel in
+example : ResumeProvenance.checkRestoreFrom 1 1 stC22 stC22forged = false := by decide
+
+-- R22-2: provenance does not cover capabilities (executed).
+-- pA21 has no caps; the candidate gains `.send 0` out of nowhere.
+def pCap22 : Process := { pA21 with caps := [.send 0] }
+
+def stCap22 : KernelState :=
+  { ready := [pCap22], finished := [], trapped := [], boxes := [],
+    capacity := 1, maxChannels := 1,
+    maxProcesses := 1, maxCode := 1, maxEnv := 0, maxStackLimit := 1, maxCaps := 1 }
+
+open AxiomVM.Kernel in
+example : ResumeProvenance.checkRestoreFrom 1 1 stA21 stCap22 = true := by decide
+-- And the gained capability is usable: the candidate can send.
+open AxiomVM.Kernel in
+example : (sendMsg stCap22 1 0 (.nat 0)).isSome = true := by decide
+-- R21-2 rollback also still passes provenance: the pre-revocation
+-- state S is a perfect provenance match for itself.
+open AxiomVM.Kernel in
+example : ResumeProvenance.checkRestoreFrom 1 1 stS21 stS21 = true := by decide
+
+-- R22-3: mailboxes and history are not compared to the audited set.
+-- A queued message that was never sent passes restore.
+def stBox22 : KernelState := { stA21 with boxes := [(0, [.nat 99])] }
+
+open AxiomVM.Kernel in
+example : ResumeProvenance.checkRestoreFrom 1 1 stA21 stBox22 = true := by decide
+open AxiomVM.Kernel in
+example : queueOf stBox22.boxes 0 = [.nat 99] := by decide
+-- A finished record for a never-existent pid passes too (HistoryFresh
+-- only asks for Nodup; ready/finished disjointness is the only link).
+def stFin22 : KernelState := { stA21 with finished := [(2, [.int 999])] }
+
+open AxiomVM.Kernel in
+example : ResumeProvenance.checkRestoreFrom 1 1 stA21 stFin22 = true := by decide
+-- Forging a finished record for a LIVE pid is refused by checkBoot
+-- (attack fails here: PidDisjoint is inside checkBoot).
+def stFinLive22 : KernelState := { stA21 with finished := [(1, [.int 999])] }
+
+open AxiomVM.Kernel in
+example : ResumeProvenance.checkRestoreFrom 1 1 stA21 stFinLive22 = false := by decide
