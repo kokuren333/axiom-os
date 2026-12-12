@@ -236,11 +236,18 @@
   `bounded_to_loop_vm` は大きさ上限付き `evalBounded` からの同じ片方向。
 - ループなしの比 $3/2$ はループでは成り立たない（恒等ループ `repeat 7 (fun x => x) 0`: ソース18、`lcost` 31 > 27）。係数2は漸近的に到達する（恒等ループで `lcost` $= 4n+3$、ソース $2n+4$、`tests/LoopSteps.lean`）。
 
+### 逆方向: ループVM燃料 ⇒ ソース予算（`proofs/AxiomProofs/LoopVMToSource.lean`）
+
+- `lsteps`: `lcompile` が受理する断片について、実際にたどる経路のソース総ステップ数（分岐は選ばれた側だけ、ループは反復ごとに本体＋1）。
+- `evalSteps_lsteps`: `lcompile` 済みの式と対応する環境では、予算 $\mathrm{lsteps} + d$ の `evalSteps` が成功し、残りはちょうど $d$。
+- `lsteps_le_lcost`: どの式でも $\mathrm{lsteps} \le 2\,\mathrm{lcost}$。`lcost_lsteps_bounds` と合わせて $\mathrm{lcost} + 1 \le 2\,\mathrm{lsteps}$ かつ $\mathrm{lsteps} \le 2\,\mathrm{lcost}$。
+- `loop_vm_to_source_budget`: コンパイル済みコードがループVM燃料 $F$（スタック余裕 `ldepth`）で続行するなら、ソースは総ステップ予算 $2F$ で成功する。
+- 係数2がこの向きで最適かは未証明（`repeat 0 (fun x => x) 0` はソース4・VM3）。`tests/LoopVMToSource.lean` で恒等ループ・`sum5`（ソース24・VM33）・分岐入りループ（ソース26・VM33）の厳密値と、1少ない予算での失敗を確認。
+
 ### 未実装・未証明
 
 - `lam` / `app` 一般、矢印型の累積値、ステップ関数が変数や式である `repeat`（すべて `none`）
 - スタック予算 `ldepth` の最小性: 未証明（十分性のみ）
-- 逆方向（VM燃料 $F$ で成功したときのソース予算）のループ断片での対応（`repeat 0` はソース4・VM3）
 - `LInstr` の二進符号化、Kernel / `compile` への組み込み（承認待ちの提案事項）
 
 ## レーン5: フレーム分割実行（`src/AxiomVM/Resume.lean`、スレッド13 axiom-engine 向け）
