@@ -2,3 +2,4 @@ import AxiomVM.VM
 import AxiomVM.Encoding
 import AxiomVM.Kernel
 import AxiomVM.Branch
+import AxiomVM.Loop

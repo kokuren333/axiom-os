@@ -182,7 +182,7 @@
 
 ### 未実装
 
-- `lam` / `app` / `repeat` のコンパイル（`bcompile` も `none` を返す）
+- `lam` / `app` のコンパイル（`bcompile` も `none` を返す。`repeat` は下記 `AxiomVM.Loop` で対応）
 - `BInstr` の二進符号化（`Encoding.lean` は `Instr` のみ）
 - Kernel / `compile` のジャンプ方式への切り替え（承認待ちの提案事項）
 
@@ -198,11 +198,46 @@
 
 対象外: `lam`/`app`/`repeat`、select方式の `AxiomVM.compile`（両枝を実行するので経路ノード数では上から抑えられない）、値の大きさ・メモリ・実時間。
 
+## レーン5: 有限ループ `repeat`（`src/AxiomVM/Loop.lean`）
+
+`compile`（select方式）も `bcompile`（ジャンプ方式）も `repeat` を拒否する。`AxiomVM.Loop` はジャンプVMに構造化ループ命令を足した並置VMで、
+ステップ関数が字面の `lam` で累積値の型が一階（`firstOrder`）の `repeat` をコンパイルする。`compile`・Kernel・`Instr` は変更していない（信頼境界は触らない）。
+
+### 命令と実行
+
+`LInstr` = `op (i : Instr)` / `jmp k` / `jmpIfFalse k` / `pick d` / `nip` / `loop (body : List LInstr)`。
+`lexec maxStack env fuel code s` は燃料に関する構造的再帰で、どの命令も燃料1。
+
+- `pick d`: スタックの深さ $d$ の値を複製（範囲外は `stackUnderflow`、溢れは `stackOverflow`）。ループ変数の読み出しに使う。
+- `nip`: `a :: _ :: s` を `a :: s` に（足りなければ `stackUnderflow`）。
+- `loop body`: スタック先頭が回数 `.nat 0` なら抜け、`.nat (n+1)` なら `body ++ [nip, pushNat n, loop body]` を前置して続ける。
+  回数以外の値は `typeMismatch`、空スタックは `stackUnderflow`。コード番地を持たず、カウンタの減少で停止する
+  （レーン4調査(18)の「構造化ループ・番地なし・カウンタ停止」に沿う形）。ジャンプはループ本体の外へ出られない（`lcontained`）。
+
+コード長は回数に依存しない（`repeat 5` と `repeat 500` で同じ、`tests/Loop.lean`）。回数に比例するのは燃料だけ。
+
+### 証明済み（追加公理なし、`#print axioms` は propext / Quot.sound のみ）
+
+- `lexec_append`: 閉じたブロック（`lcontained`）の後ろに任意のコードを連結しても、前半の実行はそのまま。
+- `lcompile_spec`: `lcompile e ρ = some code` かつ `valueOf τ (e.eval env) = some val` なら、`code` は閉じていて、
+  変数の置き場所 `ρ`（環境の `load i` かスタックの `pick d`）が正しくスタック余裕 `ldepth e` があるとき
+  `lexec … (lcost e env + fuel) code s = .cont (val :: s) fuel`。ループの場合は回数に関する帰納法。
+- `lrun_correct` / `lcompile_correct`: 最上位・後続コード付きの形。消費燃料はちょうど `lcost e env`。
+- `lcost` は通った経路と実際の回数で決まる値依存の式（`loopCost`: 1 回の反復ごとに本体のコスト + 3）。
+  `tests/Loop.lean` で `lcost` ちょうどなら成功、1 少なければ `outOfFuel` を確認（入れ子ループを含む）。
+
+### 未実装・未証明
+
+- `lam` / `app` 一般、矢印型の累積値、ステップ関数が変数や式である `repeat`（すべて `none`）
+- 燃料の最小性（`lcost - 1` で必ず `outOfFuel` になること）とスタック予算の最小性: テストで例示のみ、一般には未証明
+- 総ステップ予算 `evalSteps` との課金対応表のループへの拡張（`BranchSteps` はループなしの断片のみ）
+- `LInstr` の二進符号化、Kernel / `compile` への組み込み（承認待ちの提案事項）
+
 ## 未検証・未実装（正直な列挙）
 
-- `lam` / `app` / `repeat` のコンパイル（クロージャ、ループ）: 未実装
+- `lam` / `app` のコンパイル（クロージャ）: 未実装。`repeat` はレーン5の `AxiomVM.Loop` でのみ対応（字面の `lam`、一階の累積値）
 - ジャンプ命令: `src/AxiomVM/Branch.lean` に並置実装・証明済み（上記レーン5節）。ただし
-  `compile` と Kernel は `select` 方式のまま（移行は承認待ち）。ループ命令: 未実装
+  `compile` と Kernel は `select` 方式のまま（移行は承認待ち）。ループ命令: `AxiomVM.Loop` に並置実装・証明済み
 - コンパクトな二進符号化（LEB128 等）・バイト詰め・ファイル形式: 未実装
   （現状は単進即値のビット列 v0 のみ。大きな即値に不適であることは上記の通り）
 - スタック以外のメモリ（ヒープ）上限: 未実装
@@ -212,7 +247,7 @@
 - QEMU RISC-V ベアメタル起動: 未実装（M4）
 - 環境に矢印型値を含む場合: 未対応
 - スタック予算 `stackDepth` の最小性: 未証明（十分性のみ証明済み）
-- 値依存の資源上限（`repeat` の動的回数に対する予算式）: 未実装
+- 値依存の資源上限（`repeat` の動的回数に対する予算式）: `AxiomVM.Loop` の `lcost` で十分性のみ証明済み（最小性と `evalSteps` との対応は未証明）
 
 ## インターフェース固定と未確定事項
 
