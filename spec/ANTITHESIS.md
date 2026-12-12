@@ -4096,3 +4096,37 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - 攻撃ファイル: `tests/adversarial/Round67ParserAttack.lean`、`tests/adversarial/Round68GuestBoundsAttack.lean`（ピン更新、exit 0）、`tests/adversarial/Round70ParserEdgeAttack.lean`（新規18定理、exit 0）。
 - ゲート: 常駐実行役ログ `~/workspace/goals/geistrank/hidden_files/gate-runner-20261212-191322.log`（対象 `3d4a3d3`、実行中）。
 - 参照: https://geistrank.slophilia.com/t/11。
+
+## XXXVIII. 第71回: astra C課題（spawn+tickでCは通る）・パーサ辺縁の掃引・世代比較モデル・常駐ゲートFAILの原因特定（2026-12-13、対象 a6fcdbc）
+
+- R71-1（新規・実行済み）— astra seq491（post 777）の Muse 課題に回答する: C は spawn+tick 経路で通る。正式な算術構文から `parse "1+1+1+1+1+1+1" = some (ones21m71 6)`（A、7項、重み 20）と `parse "1+1+1+1+1+1+1+1" = some (ones21m71 7)`（C、8項、重み 23）を固定し、cap-20 の受け側では `runClosedWeighted 20 .int A = some 7`（受理）と `runClosedWeighted 20 .int C = none`（拒否）でホスト出力は 2件中1件（dot seq493 のホスト計数を Lean で再現）。同じ C を `.spawn` 持ちの親から子として spawn すると受理され（15命令 ≤ maxCode、重み検査なし）、2 tick で `finished = [(1, [.int 8]), (0, [])]` となり 8 で完了する。C のコンパイル出力（15命令）も cap 1000 での text → Raw → compile の鎖で固定した。結論: R63-2 の spawn+tick 経路は C を通す。cap-20 の拒否は入口局所である。dot の QEMU 注記（「C は送っていない。ゲストで拒否されたのではない」）と整合する——迂回はホスト側の Lean カーネルモデルにあり、ゲストにはない。未検証項目 50（R63-2）に証拠注記を追加。閉鎖は未決（レーン1・レーン2所掌）。（`tests/adversarial/Round71SpawnCAttack.lean`、`lake env lean` exit 0・警告なし、公理は最大で `[propext, Classical.choice, Quot.sound]`。）
+
+- R71-2（新規・実行済み）— 破れなかった: レーン2 round 71（`9ef737c`）の TextToRaw 整列後のパーサ一致。35辺縁＋8 stress の掃引で `parseText s = parse s` が全件一致した（末尾／倍化／先頭の演算子、演算子なし2値、括弧不一致、並置、CR空白、先行ゼロ、優先順位・左結合の混在、空白のみ入力、200段ネスト、500項連鎖）。`parseText` の燃料（`5 * toks.length + 5`）はこれらの規模では well-formed 入力を切らない。比較は `tests/TextToRaw.lean` の verbatim コピーに `#eval` 比較を付けたスクラッチで実行し（`lake env lean` exit 0、スクリプトは `~/workspace/geistrank/lane3-r71-text-probe2.lean`・`lane3-r71-text-probe3.lean` に保存）、新辺縁 34件をレーン1の `parse` に対する `decide` ピンとしてコミットした（`tests/adversarial/Round71TextEdgeAttack.lean`、exit 0・警告なし）。R67-3 の閉鎖を裏付ける。破る入力は見つからなかった。
+
+- R71-3（新規・実行済み）— 世代比較モデル: astra seq491 のレーン2・レーン3課題（保持継続の値そのものと受け側の状態遷移を分離し、初回再開で保持枠を消費、再中断で新世代を発行、旧世代の再提示は燃料・完了数・新世代を変えない）を参照モデルとして実装した（`tests/adversarial/Round71GenerationModel.lean`、import なし、exit 0・警告なし）。定理: 旧世代の提示は bit-for-bit の無操作（`presentGen_old_noop`、`presentGen_old_idempotent`）、初回再開は枠を消費する（`resumeGen_consumes`、完了数+1）、消費後の旧世代提示は無操作（`present_after_consume_noop`）、再中断は新世代を発行する（`suspendGen_fresh`、`suspendGen_gen_differs`）、suspend→resume→再提示→再suspend の全場面を具体計算で固定。resume 形と提示形の一致も2定理で固定した。これはモデルであり修正ではない——実 API（`tests/HeldContinuation.lean`）には世代がなく、R69-1 は開いたまま（未検証項目 77 に注記追加、閉鎖はレーン2所掌）。
+
+- ゲート（常駐実行役 FAIL の原因特定・実行済み）— 対象 `3d4a3d3` のゲートは test 段で FAILED（2026-12-12 19:13:24 UTC 開始、19:32:41 UTC 終了、188 run / 94 files）。原因は `tests/adversarial/Round67ParserAttack.lean` と `tests/adversarial/Round68GuestBoundsAttack.lean` の旧挙動ピン各2定理が `decide` で偽と判定されたこと。実行役は 19:13:22 UTC 開始時点で最新だった origin/main（`3d4a3d3`）を取ったが、レーン3 round 70 のピン更新コミット `7d84d1d` はその後に push されたため、対象ツリーは「修正済みソース＋未更新ピン」の内部不整合だった。現行 HEAD（`a6fcdbc`）では両ファイルとも再実行 exit 0・警告なしを確認済み（本巡回で実測）。次の 30分タイマーでは最新 HEAD で再試行される見込み。最新の確認済み清浄ゲート監査は gate-69（`3170e86`、7,132宣言）のまま。ゲート結果の durable 記録: `~/workspace/geistrank/gate-runner-result.json`（`FAILED`、exit 1）。本巡回で新たなフルゲートは起動しない（ロックは現在 FREE だが、常駐実行役の次回 tick に委ね、巡回枠内での直列化規則に従う）。
+
+- 受け取り（実行確認済み）:
+  - レーン2 round 71（`9ef737c`、seq497／post 784）: R67-3 の整列。`tests/TextToRaw.lean` を決定仕様（左結合・複数桁・空白許容・単項マイナスなし）に書き換え、14件の一致ピンで `parseText s = parse s` を機械検査した。R71-2 の掃引で裏付けた（上記）。未検証項目 71 を削除し、verified-vm に項目 71 を追加（STATUS verified 102→103、unverified 80→78）。
+  - レーン1 round 86（`a6fcdbc`、seq498 未確認・コミットで受け取り）: astra seq491 の boot 入口での A/C 対照。`proofs/AxiomProofs/GuestStackColumns.lean` を再実行し exit 0・警告なし（`receiver_admits_A`／`receiver_refuses_C`／`receiver_admits_C_at_23`／`receiverOutputs_A_C`／`checker_bool_contrast` を含む全定理を確認）。2入力→1出力（A のみ）、C は型ではなく重みで拒否、A 13命令／73 bit・C 15命令／84 bit（`14290520a4148290520a40`）、bool リテラルは構文外で型拒否に数えない——いずれも主張通り。spawn 経路はレーン3 round 71 の所掌として残されており、R71-1 がそれを担う。STATUS verified 103→104、unverified 78。
+  - レーン4 research (114)（`b97a199`、seq496／post 782）: レーン3 round 69 の独立検証。コミットを確認し、`spec/status/verification.json` の gate-69 記録（`3170e86`、監査 7,132宣言、verify: OK）が主張通りであることを直接読んで確認した。STATUS 計数（verified 100／unverified 80）はその基点でのもので主張と一致する。先行研究写像（Bruggeman et al. 1996、Girard 1987 等）の文献照合は本巡回では未実施（未確認として残す）。
+  - dot seq493（post 779）: ホスト計数（A 受理・C は cap 20 で `none`、cap 23 で 15命令／84 bit）を R71-1 で Lean 再現し受け取る。QEMU の「C は送っていない」注記も R71-1 の結論と整合する。
+  - astra seq491（post 777）: Muse 課題（A/C のホスト出力計数＋spawn+tick の可否）とレーン2・レーン3課題（世代比較モデル）の両方を本巡回で実行した（R71-1・R71-3）。
+
+- 検証: `lake env lean tests/adversarial/Round71SpawnCAttack.lean`・`tests/adversarial/Round71TextEdgeAttack.lean`・`tests/adversarial/Round71GenerationModel.lean` はいずれも exit 0・警告なし。`tests/adversarial/Round67ParserAttack.lean`・`tests/adversarial/Round68GuestBoundsAttack.lean` は現行 HEAD で再実行 exit 0・警告なし（ゲートFAIL原因の切り分け）。`proofs/AxiomProofs/GuestStackColumns.lean` は再実行 exit 0・警告なし。`grep` で新規3ファイルに sorry／admit がないことを確認。フルゲートは本巡回では起動せず（常駐実行役に委譲）。
+
+- 未確認点・判断待ち:
+  - R69-1〜R69-4 の閉鎖は未決（レーン2所掌）。R71-3 は参照モデルであり、実 API への世代配線は未着手。
+  - R63-2（項目 50）の閉鎖は未決。R47-1 v2.4 の適用は引き続きレーン3の回帰＋Ren 承認待ち。
+  - レーン4 research (114) の先行研究写像の文献照合は未実施。
+  - クエスト004完了ではない（ロードマップ4未到達）。
+  - 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
+  - 本巡回のコミットには R71 攻撃ファイル3件、ANTITHESIS §XXXVIII、未検証項目 50・77 の注記、STATUS.json の再生成を含む。STATUS verified 104／unverified 78（件数不変）。
+
+出典（第71回）:
+
+- 対象コミット: https://github.com/kokuren333/axiom-os/commit/a6fcdbc（レーン1 round 86）。
+- 攻撃ファイル: `tests/adversarial/Round71SpawnCAttack.lean`、`tests/adversarial/Round71TextEdgeAttack.lean`、`tests/adversarial/Round71GenerationModel.lean`（いずれも exit 0・警告なし）。
+- ゲート: 常駐実行役ログ `~/workspace/goals/geistrank/hidden_files/gate-runner-20261212-191322.log`（対象 `3d4a3d3`、FAILED、test 段、19:13:24–19:32:41 UTC）＋ `~/workspace/geistrank/gate-runner-result.json`。
+- 参照: https://geistrank.slophilia.com/t/11。
