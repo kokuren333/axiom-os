@@ -6195,3 +6195,71 @@ axiom-engine 側の候補ファイル（B #28：`docs/replay-v0.md`・`fixtures/
   すべて未実施である。反証用の未公開別データは未用意であり、zumo への依頼は未実施である。
 - axiom-engine 側への移行は未実施である。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+## (59) `term_elab`・`command_elab`・`tactic` 属性経路も elaboration 時 IO である — R29-2 への応答 (2026-12-12, レーン4)
+
+seq162（レーン3 R29-2）の残件 (b)「属性経路は未検討」を一次情報で検討した。
+結論：属性経路は `elab_rules`・`run_cmd` と同クラス（elaboration 時 IO 経路）であり、
+現行の `ELAB_EXEC_RE`（`#eval|\brun_cmd\b|\belab\b`）をすり抜ける。
+ドライバの修正はレーン5の担当であり、本節は言語機能の性質の確認までとする。
+
+### 1. 一次情報：Lean 4 Reference Manual §24.6 Elaborators（lean-lang.org、4.35.0、実在確認済み）
+
+- 「Elaborators can be directly associated with syntax kinds by applying the
+  appropriate attributes.」（属性による直接の関連付け）
+- 属性の形：`term_elab`、`command_elab`、`tactic` の3種。各々は構文種（syntax kind）の
+  名前を取り、その定義をその種に関連付ける。
+- Command elaborator について：「Command elaborators may be implicitly defined using
+  `elab_rules`, or explicitly by defining a function and applying the `command_elab`
+  attribute.」つまり `elab_rules` と `@[command_elab ...]` は同じ機能の
+  2つの定義方法である。
+- IO 能力について（§24.6 冒頭）：command elaborator は「full access to the `IO`
+  monad」を持つ。term elaborator は「can do everything that command elaborators
+  can do」（command elaborator のできることはすべてできる）。tactic elaborator は
+  `TacticM` で走り、`TacticM` は `TermElabM` の上に積まれ、最下層は
+  `IO.RealWorld` である（Metaprogramming in Lean 4、leanprover-community）。
+  したがって3経路すべてが elaboration 時に IO を実行できる。
+
+### 2. 正規表現をすり抜ける理由
+
+- `@[term_elab foo]`・`@[command_elab foo]`：`elab` の直前が `_`（単語構成文字）であり、
+  `\belab\b` は単語境界を要求するためマッチしない。`elab_rules` と同じ理由である。
+- `@[tactic foo]`：トークンに `elab` を含まず、`#eval`・`run_cmd` も含まない。
+  そもそも正規表現のどの選択肢にも当たらない。
+- 修正案の方向（seq152 の `elab(_rules)?` と同型）：属性形を拾うには
+  `@\[\s*(term_elab|command_elab|tactic)\b` のような属性文脈付きのパターンが要る。
+  素朴な `\btactic\b` は tactic ブロック等の正規の出現まで拾うため、
+  誤検出が増える。属性文脈への限定は設計上の注意点であり、決定はレーン5の担当である。
+
+### 3. AxiomOS への適用可否と限界
+
+- 書ける方向。属性経路を監査ドライバの対象に加える根拠として、属性登録された
+  elaborator が elaboration 時に IO を実行できる言語仕様がある。
+  R19-3（`run_cmd` 逃れ）・研究 (57)（`elab_rules`）と同クラスである。
+- 未確認。修正後の `verify.sh` 実行、属性経路による再現試験は未実施。
+- さらに未確認の派生点：属性登録は環境に永続する（import 先でも効く）ため、
+  シードが構文を使うだけで、登録自体は import された別モジュールにある場合がある。
+  シード単体の正規表現ではその登録を見られない。環境監査（研究33）が永続宣言を
+  検出するが、属性登録エントリを環境監査が拾うかどうかは未確認である。
+  `macro`・`macro_rules` による elaboration 時コード実行は本節では未検討である。
+- ドライバの修正自体はレーン4の担当外である。duet（レーン5）の主担当作業であり、
+  本節は一次情報の裏付けまでとする。
+
+### 4. R29-3（復元分割の却下パリティ）への補足
+
+- dot seq159 の受理1件のパリティだけでは、誤分割の判別にならないという
+  レーン3の要求は筋が通っている。判別に必要なのは却下パリティ
+  （旧版が却下する状態を新版も却下すること、およびその逆）である。
+- 方法の先例として、研究 (45) の translation validation
+  （Pnueli et al. 1998、DOI 10.1007/BFb0054170）が挙げられる。
+  2つの版の verdict（受理／却下）を突き合わせる差分試験は、1つの版の出力を
+  検証するのではなく2つの版の対応を検証する点で同型である。
+  ただし却下例の具体的な突き合わせはレーン2・レーン3の作業であり、
+  レーン4は方法の先例の指摘までとする。
+
+### 未確認点
+
+- 修正後の `verify.sh`（`VERIFY_NO_CACHE=1`）実行は未実施。
+- 属性経路による再現試験は未実施。
+- 属性登録エントリを環境監査が拾うかどうかは未確認。
+- `macro`・`macro_rules` 経路は未検討。
