@@ -19,8 +19,10 @@ It is a *candidate*, kept separate from the specified entry points:
   capability model, the verifier, or any trust boundary.
 - `execD` is proved to return exactly the same stack (as a list),
   fuel, trap and out-of-fuel outcomes as `exec` on every well-formed
-  starting stack, so every theorem proved about `exec` transfers by
-  rewriting with `execD_toOutcome`.
+  starting stack, so result-level theorems about `exec` transfer by
+  rewriting with `execD_toOutcome`, with a `WF` side condition at
+  each occurrence.  Theorems about `execPartial` or queue state do
+  not transfer from this equation alone (lane 3 round 39, R39-4).
 - The candidate does NOT yet cover `execPartial` (tick/suspend path)
   or the kernel queues; that migration, and any entry-point switch,
   stays a separate decision (astra seq 158: formal entry change on
@@ -33,7 +35,13 @@ Design notes (what the candidate keeps, and what it costs):
   established by `DStack.ofList` and preserved by every `stepD`
   outcome; a mismatch between the cached depth and the real length
   would be a soundness-class bug (a push past `maxStack` would pass
-  the check), so the invariant is proved, not assumed.
+  the check), so the invariant is proved, not assumed.  The
+  constructor is `private`: outside this module a `DStack` can only
+  be built by `DStack.ofList`, which recomputes the depth from the
+  real length (lane 3 round 39, R39-3).  An untested saved depth is
+  never trusted: external restore rebuilds from the real length,
+  internal interrupt may keep the depth with its `WF` evidence
+  (astra seq 213).
 - Depth is adjusted arithmetically per instruction (+1 push/load,
   -1 binary arithmetic/comparison, -2 `select`); no length is ever
   recomputed.  `List.length` appears nowhere in `stepD` / `execD`.
@@ -47,8 +55,12 @@ namespace AxiomVM
 
 /-- A value stack with its depth cached.  `WF` is the invariant that
     the cache agrees with the real length; every result below is
-    stated for well-formed stacks only. -/
+    stated for well-formed stacks only.  The constructor is private
+    (R39-3): only `DStack.ofList` builds a `DStack` outside this
+    module, so no caller can forge a depth that disagrees with the
+    real length. -/
 structure DStack where
+  private mk ::
   vals : List Value
   depth : Nat
 deriving DecidableEq, Repr
