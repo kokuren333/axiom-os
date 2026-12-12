@@ -239,23 +239,43 @@ example : ((sessionRunRaw 2 16 16 balancedPrimeRaw).map (fun p => p.1.finished))
 
 /-- One request's verdict at the single receiver: a refusal
     carries its reason, an acceptance carries the finished list
-    and the consumed instruction count. -/
+    and the consumed instruction count. Refusal reasons (lane 3
+    round 64, R64-2): too heavy, ill-typed at `.int`, or
+    well-typed but uncompilable. -/
 inductive ReceiverVerdict where
   | refusedWeight : ReceiverVerdict
   | refusedType : ReceiverVerdict
+  | refusedUncompilable : ReceiverVerdict
   | accepted : List (Nat × List Value) → Nat → ReceiverVerdict
   deriving DecidableEq, Repr
 
 /-- Serve one request at the single receiver: weight is checked
     first, independently of the checker, so a weight refusal is
-    not inferred from `none`; otherwise the Raw goes through the
-    fixed-cap entry, and a `none` there is a type refusal. -/
+    not inferred from `none`. Otherwise the Raw goes through the
+    fixed-cap entry; a `none` there is classified by re-running
+    the gate, not inferred from `none` alone. The last arm
+    (gate and compile both succeed, yet the entry refuses) is
+    dead by `sessionBootRawAt_some_of_accepted` (proved as
+    `receive_accepted_of_compilable` in `SessionEntryRaw.lean`)
+    and is only a total-function placeholder. -/
 def receive (raw : Raw) : ReceiverVerdict :=
   if sessionCap < raw.weight then .refusedWeight
   else match sessionBootRaw raw with
-    | none => .refusedType
     | some s => let (st, used) := runBootSession 2 16 16 s
                 .accepted st.finished used
+    | none =>
+        match checkClosedWeighted sessionCap .int raw with
+        | none => .refusedType
+        | some e => match compile e with
+          | none => .refusedUncompilable
+          | some _ => .refusedType
+
+/-- The R64-2 witness (lane 3 round 64): well-typed at `.int`,
+    weight 8, evaluates to 1 — but uncompilable, so refused as
+    `.refusedUncompilable`, never mislabelled as a type refusal. -/
+def appRaw : Raw := .app (.lam .int (.litInt 1)) (.litInt 2)
+
+example : receive appRaw = .refusedUncompilable := by decide
 
 /-- The four requests of the round-64 acceptance run, in order. -/
 def acceptanceRequests : List (Nat × Raw) :=

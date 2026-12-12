@@ -353,23 +353,42 @@ def boolRaw : Raw := .litBool true
 /-- One request's verdict at the single receiver: a refusal
     carries its reason, an acceptance carries the finished list
     and the consumed instruction count (`runBudget`'s second
-    component). -/
+    component). Refusal reasons (lane 3 round 64, R64-2): a Raw
+    can be refused because it is too heavy, because it is
+    ill-typed at the entry's expected type `.int`, or because it
+    is well-typed but uncompilable (`.lam` / `.app` / `.repeat`
+    have no compile output). The third reason was missing in
+    round 64, so well-typed uncompilable Raws were mislabelled
+    as type refusals; it is distinguished here. -/
 inductive ReceiverVerdict where
   | refusedWeight : ReceiverVerdict
   | refusedType : ReceiverVerdict
+  | refusedUncompilable : ReceiverVerdict
   | accepted : List (Nat × List Value) → Nat → ReceiverVerdict
   deriving DecidableEq, Repr
 
 /-- Serve one request at the single receiver: weight is checked
     first, independently of the checker, so a weight refusal is
-    not inferred from `none`; otherwise the Raw goes through the
-    fixed-cap entry, and a `none` there is a type refusal. -/
+    not inferred from `none`. Otherwise the Raw goes through the
+    fixed-cap entry; a `none` there is classified by re-running
+    the gate, not inferred from `none` alone: ill-typed at
+    `.int` is a type refusal, well-typed but uncompilable is a
+    separate refusal. The last arm (gate and compile both
+    succeed, yet the entry refuses) is dead by
+    `sessionBootRawAt_some_of_accepted` — proved as
+    `receive_accepted_of_compilable` below — and is only a
+    total-function placeholder. -/
 def receive (raw : Raw) : ReceiverVerdict :=
   if sessionCap < raw.weight then .refusedWeight
   else match sessionBootRaw raw with
-    | none => .refusedType
     | some s => let (st, used) := runBootSession 2 16 16 s
                 .accepted st.finished used
+    | none =>
+        match checkClosedWeighted sessionCap .int raw with
+        | none => .refusedType
+        | some e => match compile e with
+          | none => .refusedUncompilable
+          | some _ => .refusedType
 
 /-- The four requests, in order, each with its id. -/
 def acceptanceRequests : List (Nat × Raw) :=
@@ -406,6 +425,59 @@ example : receive (ones21 6) = .accepted [(1, [.int 7])] 13 := by decide
 example : receive boolRaw = .refusedType := by decide
 example : receive (ones21 7) = .refusedWeight := by decide
 example : receive balancedRaw = .accepted [(1, [.int 10])] 7 := by decide
+
+/-! ## The third refusal reason (lane 3 round 64, R64-2)
+
+    The identity applied to 1: well-typed at `.int`, weight 8,
+    evaluates to 1 — but `compile` returns `none` for `.app` /
+    `.lam`, so the product entry refuses it. Round 64 labelled
+    this `.refusedType`; the label was wrong. It is now
+    `.refusedUncompilable`, and the theorem below says no
+    well-typed, compilable Raw is ever refused at all. -/
+
+/-- The R64-2 witness (copied from lane 3's
+    `tests/adversarial/SameReceiverRefusalAttack.lean`). -/
+def appRaw : Raw := .app (.lam .int (.litInt 1)) (.litInt 2)
+
+example : Raw.weight appRaw = 8 := by decide
+example : (checkClosedWeighted 20 .int appRaw).isSome = true := by decide
+example : runClosedWeighted 20 .int appRaw = some 1 := by decide
+example : ((checkClosedWeighted 20 .int appRaw).bind compile).isSome
+    = false := by decide
+example : sessionBootRaw appRaw = none := by decide
+example : receive appRaw = .refusedUncompilable := by decide
+
+/-- A well-typed, compilable Raw is never refused: the gate's
+    success bounds its weight by the cap, and the accepted
+    entry then admits it, so `receive` returns an acceptance.
+    In particular no such Raw can be mislabelled as a type (or
+    any other) refusal. The dead arm of `receive` never fires. -/
+theorem receive_accepted_of_compilable {raw : Raw} {e : Expr [] .int}
+    {code : List AxiomVM.Instr}
+    (h1 : checkClosedWeighted sessionCap .int raw = some e)
+    (h2 : compile e = some code) :
+    ∃ f u, receive raw = .accepted f u := by
+  have hw : raw.weight ≤ sessionCap := by
+    unfold checkClosedWeighted at h1
+    by_cases hle : raw.weight ≤ sessionCap
+    · exact hle
+    · rw [ite_eq_right hle] at h1
+      simp at h1
+  have hboot : sessionBootRaw raw
+      = bootSession (artifactState code) := by
+    simp [sessionBootRaw, sessionBootRawAt, h1, h2]
+  have hsome : (bootSession (artifactState code)).isSome = true :=
+    bootSession_some_of_check (artifactState_restoreCheck code)
+  obtain ⟨s, hs⟩ : ∃ s, bootSession (artifactState code) = some s := by
+    cases hb : bootSession (artifactState code) with
+    | none => simp [hb] at hsome
+    | some s => exact ⟨s, rfl⟩
+  refine ⟨(runBootSession 2 16 16 s).1.finished,
+          (runBootSession 2 16 16 s).2, ?_⟩
+  unfold receive
+  rw [ite_eq_right (Nat.not_lt.mpr hw), hboot, hs]
+
+#print axioms receive_accepted_of_compilable
 
 /-- The full acceptance run, ID-inclusive whole-sequence match:
     A accepts to 7, B is refused by type, C is refused by
