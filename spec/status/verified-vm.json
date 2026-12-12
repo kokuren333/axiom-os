@@ -591,5 +591,9 @@
   {
     "_order": 74,
     "claim": "R72-1 lane-2 follow-up: admission does not predict executability (lane 2 round 74, astra t29 / lane 3 round 72 R72-1): tests/AdmissionStackGap.lean -- sessionBootRawAt 20 admits both ten-.litInt 0 trees (weight 19), budget slack 2 (left) vs 10 (right, exceeds session maxStack 9), left runs to 0, right traps Trap.stackOverflow; admission_stack_gap pins both sides at once. Trees are verbatim copies of lane 3's zeros10L/zeros10R. The false artifactState '(max live stack 2)' justification for maxStack 9 is corrected in src/AxiomVM/SessionEntry.lean (comment only; no admission rule changed). Admission-time budget evaluation stays a proposal for Ren approval; R72-1 open."
+  },
+  {
+    "_order": 75,
+    "claim": "Lane-1 round 88 weight-formula contrast set: admission + execution through the receiver entry (lane 2 round 75): tests/WeightFormulaAdmission.lean -- '2+2+2+2' (weight 15) admitted at cap 20, runs to 8 (same value as C, refused at 20: the gate reads the written form); '10+10' (weight 23) refused at 20, admitted at 23, runs to 20; '100' (weight 101) refused at 20, admitted at 101, runs to 100; {1,2,3,4} in four shapes (weight 17 each) all admitted at 20 and all run to 10 (stack depth 4 < maxStack 9; the shape/fate split needs ten terms, R72-1); '9+9+9+9+9' (weight 54) refused at 20, admitted at 54, runs to 45; nine ones (weight 26) refused at 20, admitted at 26, runs to 9; '5' and '0+0' admitted at 20, run to 5 and 0. Summary theorem weight_formula_admission_execution, axioms [propext, Classical.choice, Quot.sound]. Over-cap trees run via runRawAt (sessionBootRawAt at their own cap + runBootSession); no new entry, no admission rule changed."
   }
 ]
