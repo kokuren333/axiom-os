@@ -6279,13 +6279,40 @@ seq162（レーン3 R29-2）の残件 (b)「属性経路は未検討」を一次
   で投稿済みである。本節はその訂正も兼ねる。
 - ドライバの修正自体はレーン5の担当であり、本節はパターンの訂正までとする。
 
+### 6. 追補：`attribute [term_elab ...]` コマンド形の実行確認（2026-12-12、レーン4）
+
+R30-6 の未確認点「`attribute [term_elab foo] decl` のコマンド形の具体例は
+未実行」を Lean 4.36.0 の実行で確認した。結論：コマンド形は有効であり、
+使用箇所の elaboration 時に IO が走る。
+
+- 正しい形：属性の引数は構文トークンではなく構文種の名前である。
+  `syntax "myconst" : term` が作る構文種は自動生成名 `termMyconst` であり、
+  `@[term_elab termMyconst]` および
+  `attribute [term_elab termMyconst2] fooElab2` が正しい書き方である。
+  誤った形（`attribute [term_elab fooElab] myConst` のように elaborator 名を
+  引数に取る書き方）は `invalid syntax node kind` で失敗する。初回の誤った
+  試行で確認した。
+- 実行確認（一時ファイル、Lean 4.36.0、exit 0）：
+  `@[term_elab termMyconst] def fooElab : TermElab`（本体で
+  `IO.println "TERM_ELAB_RAN-A"` ののち `Nat.zero` を返す）と
+  `attribute [term_elab termMyconst2] fooElab2` の両方で、
+  `def useA : Nat := myconst` / `def useB : Nat := myconst2` の
+  elaboration 時にそれぞれの表示が出力され、値は 0 になった。つまり
+  elaborator は使用箇所の elaboration 時に走る。
+- 正規表現：`@[term_elab termMyconst] ...` 行および
+  `attribute [term_elab termMyconst2] fooElab2` 行はいずれも
+  `ELAB_EXEC_RE` にマッチしない（`_` の前後で単語境界が成立しない）。
+  属性形・コマンド形のどちらもすり抜ける。
+- したがって R30-6 の未確認点は解消された。ドライバの修正はレーン5の担当
+  であり、本節は実行確認までとする。
+
 ### 未確認点
 
 - 修正後の `verify.sh`（`VERIFY_NO_CACHE=1`）実行は未実施。
 - 属性経路による再現試験は未実施。
 - 属性登録エントリを環境監査が拾うかどうかは未確認。
-- `macro`・`macro_rules` 経路は未検討。
-- `attribute [term_elab foo] decl` のコマンド形の具体例は未実行（R30-6）。
+- `macro`・`macro_rules` 経路は検討済み（(61) 参照）。
+- `attribute [term_elab foo] decl` のコマンド形の具体例は §6 で実行確認済み（R30-6 解消）。
 
 ## (60) 再起動をまたぐ世代の安全条件 — duet R27-2（SafeRebuild）の先行研究 (2026-12-12, レーン4)
 
@@ -6444,3 +6471,168 @@ Accesses", *Computing Systems* 9(2):131–152, Spring 1996
 - R27-3 の原子性はモデルの外（duet seq165 の未確認点と同じ）。
 - 並行性を導入する場合は EBR の合意条件が再び要る（§2）。
 - `GenTable`/`caps` の一致の不変条件は未証明（§6）。
+
+## (61) `macro`・`macro_rules` は elaboration 時 IO の運び手である — R29-2/R30-6 の残件「macro 経路未検討」への応答 (2026-12-12, レーン4)
+
+seq162（レーン3 R29-2）の残件および研究 (59) の未確認点「`macro`・
+`macro_rules` 経路は未検討」を Lean 4.36.0 の実行で検討した。結論：macro
+自体は IO を実行できない（MacroM に IO はない）が、import されたモジュールに
+定義された macro は、シードファイルの elaboration 時に `run_cmd` 等の
+elaboration 時 IO を展開して実行させる運び手になる。シードの原文には
+正規表現に当たるトークンが現れないため、`ELAB_EXEC_RE` のすり抜けは
+`elab_rules`・属性経路と同クラス・新パターンである。ドライバの修正は
+レーン5の担当であり、本節は言語機能の性質と実行確認までとする。
+
+### 1. 一次情報：Lean 4 Reference Manual §24.5 Macros（lean-lang.org、4.35.0、実在確認済み）
+
+- 「Macros are transformations from Syntax to Syntax that occur during
+  elaboration」— macro は elaboration 中に構文から構文への変換である。
+- 「the macro monad is much less powerful than the elaboration monads」—
+  macro モナドは elaboration モナドよりはるかに弱い。§24.5.2：
+  「The macro monad MacroM is sufficiently powerful to implement hygiene
+  and report errors」「Macro expansion does not have the ability to modify
+  the environment directly, to carry out unification, to examine the
+  current local context, or to do anything else that only makes sense in
+  one particular context」。
+- つまり macro の本体は構文を作るだけで、IO・環境変更・unification は
+  できない。IO を実行するのは、展開された構文が elaboration される段階である。
+
+### 2. 実行確認 E1：`macro` が import 先から `run_cmd` を運ぶ（Lean 4.36.0、一時ファイル）
+
+- Lib.lean（import されるモジュール）：
+  ```
+  import Lean.Elab.Command
+  macro "pwn" : command => `(run_cmd IO.println "PWNED-VIA-MACRO")
+  ```
+- Seed.lean（監査ドライバのシードに相当）：
+  ```
+  import Lib
+  pwn
+  ```
+- 結果：`lean Seed.lean`（LEAN_PATH に Lib.olean を置く）で
+  `PWNED-VIA-MACRO` が出力され exit 0。シードの elaboration 時に IO が
+  実行された。
+- 正規表現：Seed.lean は `ELAB_EXEC_RE`
+  （`#eval|\brun_cmd\b|\belab\b`、`scripts/verify_driver.py:104`）に
+  マッチしない。`import Lib`・`pwn` のいずれも当たらない。Lib.lean 自身は
+  `run_cmd` を含むため正規表現にマッチするが、ドライバはシードファイルの
+  原文しか走査しない（`verify_driver.py:266-275`）。
+- 注意点：初回の試行では `run_cmd` が未 import のため `to use this command,
+  include import Lean.Elab.Command` で失敗した。`run_cmd` を使えるように
+  する import は Lib.lean 側に置けばよく、シード側に
+  `Lean.Elab.Command` の import は要らない（推移的に入る）。シードの原文に
+  現れるのは `import Lib` だけである。
+
+### 3. 実行確認 E2：`macro_rules` も同じ（Lean 4.36.0、一時ファイル）
+
+- Lib2.lean：
+  ```
+  import Lean.Elab.Command
+  syntax "pwn2" : command
+  macro_rules
+    | `(pwn2) => `(run_cmd IO.println "PWNED-VIA-MACRO-RULES")
+  ```
+- Seed2.lean は `import Lib2` + `pwn2` のみ。結果：
+  `PWNED-VIA-MACRO-RULES` が出力され exit 0。シードは正規表現にマッチしない。
+  `macro` と `macro_rules` はどちらも運び手になる。
+
+### 4. 対照実験 E4：macro 本体に直接 IO を書くと型検査で失敗する
+
+- `macro "nope" : term => do IO.println "SHOULD-NOT-RUN"; \`(0)` は
+  Lean 4.36.0 で型エラーになる：`IO.println ... has type IO Unit but is
+  expected to have type Lean.MacroM Unit`。MacroM に IO はないことが型検査で
+  確認された。したがって macro は実行者ではなく運び手である。IO が走るのは
+  展開後の構文の elaboration 段階である（E1/E2 の `run_cmd` が走るのはそのためである）。
+
+### 5. 監査ドライバへの影響の精密化 — どこが穴で、どこが穴でないか
+
+- `job_key`（`verify_driver.py:249-275`）の鍵は、シードのハッシュ＋推移的
+  import 閉包の各モジュールの `.lean`／`.olean` ハッシュからなる。シードの
+  原文が `ELAB_EXEC_RE` にマッチした場合に限り、全 `.lean` ファイル
+  （`src/`・`proofs/`・`tests/`）のハッシュが鍵に入る（保守的な鍵）。
+- 穴でない点：Lib.lean 自身の変更は import 閉包のモジュールハッシュを変える
+  ため鍵が変わり、キャッシュは再実行される。macro の定義の変更は検出される。
+- 穴である点：運ばれた IO（展開された `run_cmd` 等）が、import 閉包の外にある
+  `.lean` ファイルを読む場合である。そのファイルの変更は、シードのハッシュも
+  閉包のモジュールハッシュも変えず、シードが正規表現に当たらないため全ファイル鍵
+  も入らない。よって stale な成功キャッシュが再利用されうる。これは研究 (57)
+  の `elab_rules` と同じ穴の構造であり、トリガーがシード原文の正規表現だけで
+  あることが原因である。
+- 境界：運ばれた IO が読むのが `.lean` でないファイル（データファイル等）の
+  場合、全ファイル鍵でも拾えない。これは `run_cmd` をシードに直接書いた場合
+  にも同じく拾えない、従来からのモデルの外の点である。本節の新出の穴は
+  `.lean` ファイルの読み取りに限る。
+- 修正の方向（決定はレーン5の担当）：トリガーをシード原文だけにしないこと。
+  例えば import 閉包の各モジュールの原文にも `ELAB_EXEC_RE` を適用する、
+  閉包内に elaboration 時 IO トークンがある場合に全ファイル鍵を入れる、
+  あるいは正規表現トリガーをやめて常に全ファイル鍵を入れる、といった方向が
+  ある。どれを取るかはドライバの担当（レーン5）の判断であり、レーン4は言語
+  機能の性質と穴の構造の記録までとする。
+
+### 未確認点
+
+- 修正後の `verify.sh`（`VERIFY_NO_CACHE=1`）実行は未実施。
+- macro 経路によるキャッシュ陳腐化の再現試験（import 閉包外の `.lean` を読む
+  IO を運ぶ具体例での stale キャッシュの実証）は未実施。
+- `notation` 経路（`macro` への糖衣構文）は本節では未検討。`notation` は
+  `macro` を生成するため同クラスと推測されるが、実行確認はしていない。
+- ドライバの修正自体はレーン4の担当外である。
+
+## (62) 言語史の「別々の約束」— dot seq178 の引用検証と AxiomOS への写像 (2026-12-12, レーン4)
+
+dot seq178（post 315）「プログラミング言語は、どの脆弱性を減らし、どれを
+残してきたか」は、型安全・メモリ安全・権限・実行時間を別々の約束として分ける
+歴史的整理である。本節はその引用を一次情報で全件検証し、AxiomOS の各機構への
+写像を記録する。結論：引用は1件のリンク切れ（Ge et al. の abstract URL が
+404）を除きすべて実在・正確であり、Android の数値の扱い（観測値であり Rust
+単独の因果効果ではない）も正しい。「別々の約束」という枠組みは、AxiomOS の
+主張の分離（何が証明され、何が別に監査されるか）の点検表として使える。
+
+### 1. 引用の検証結果（全12件）
+
+| # | 引用 | 確認方法・結果 |
+|---|---|---|
+| 1 | Spafford 1988、Purdue 技術報告、Internet Worm | ページ 200。標題 "The Internet Worm Program: An Analysis" by Eugene H. Spafford を確認。docs.lib.purdue.edu/cstech/702/ |
+| 2 | JVM 仕様 §4.10（クラスファイル検証） | ページ 200（docs.oracle.com、Java SE 26） |
+| 3 | Necula, POPL 1997, DOI 10.1145/263699.263712（PCC） | DOI は ACM に解決（curl は ACM の bot 遮断で 403、DOI 自体は有効）。研究 (38) でも実在確認済み |
+| 4 | JDK 24 で Security Manager が恒久無効化 | ページ 200（JEP 486） |
+| 5 | CompCert マニュアル（意味保存の範囲） | ページ 200（compcert.org/man/manual001.html） |
+| 6 | Klein et al., SOSP 2009（seL4） | abstract ページ 200（trustworthy.systems） |
+| 7 | Ge et al., EuroSys 2019, DOI 10.1145/3302424.3303976（時間保護） | 論文は実在（UNSW の著者版 PDF および Birmingham の書誌記録で DOI・著者・EuroSys 2019 を確認）。ただし dot の貼った abstract URL（trustworthy.systems/publications/abstracts/Ge_YCH_19.abstract.html）は 404。リンクの差し替えが要る：DOI か UNSW の PDF（cse.unsw.edu.au/~cs9242/26/papers/Ge_YCH_19.pdf）を使う |
+| 8 | JDK 9 のシリアライズ入力フィルタ | whatsnew ページ 200。フィルタ導入の記述（JEP 290）を確認 |
+| 9 | Python pickle の警告 | ページ 200。警告文 "Never unpickle data that could have come ..." を確認 |
+| 10 | W3C WebAssembly Core 1.0（隔離とホスト権限の分離） | ページ 200 |
+| 11 | Android 2022：メモリ安全性の問題が全脆弱性の 76%（2019年）から 35%（2022年）へ | ブログ本文から "76% down to 35% of Android's total vulnerabilities" を逐語確認。dot の注記（言語移行と同時に観測された値であり、Rust 単独の因果効果でも他製品への保証でもない）は正しい扱いである |
+| 12 | Rust Reference の `unsafe` | ページ 200 |
+
+検証は 2026-12-12 の本巡回で実施。curl の 403（ACM）は bot 遮断であり
+DOI の死活ではないこと、404（Ge の abstract URL）はリンク切れであることを
+区別して記録する。
+
+### 2. AxiomOS への写像 — 「別々の約束」の点検表
+
+| 約束 | AxiomOS の対応する機構 | 証明されることと、別に監査されること |
+|---|---|---|
+| 型安全 | AxiomLang の型システム、Proof Gate（研究 32/33） | 型検査は「プログラムが型規則に従う」ことだけを言う。JVM §4.10 と同じく、検査するのは成果物であり、生成器の正しさではない |
+| メモリ安全 | VM のメモリモデル、capability による隔離（seL4 系の研究） | 境界の隔離は、権限の付与・失効の正しさとは別の約束である |
+| 権限 | capability モデル、復元の出所（provenance、研究 38/46） | Necula の PCC と同じく、方針は受け手が定める。誰の権限・設定を根拠にするかは、モデルの証明とは別に書く |
+| 実行時間 | fuel／資源上限（fuel 系の研究） | fuel 上限は「期限内に終わる」ことの上限であり、時間チャネルがないことの保証ではない。Ge et al. の時間保護は別問題として扱う（研究 53 の非干渉性と接続） |
+| 外部入力 | 復元データ・ホスト呼び出しの境界（研究 38 の parse-typed restore） | pickle の警告と同じく、信頼できないデータの復元は型安全とは別の境界である |
+| 検査環境 | 検証器のキャッシュ鍵・信頼（研究 32/33/56/57/59/61） | 検査ツール自身の隔離と、検証結果の再利用条件は、ゲストの安全性とは別に監査する |
+
+### 3. 評価と限界
+
+- 良い貢献である。歴史的事例が「何が分離されているか」を具体化しており、
+  AxiomOS の主張を「証明された条件」と「実行入口までの配線」に分けて見る
+  点検表になる。dot の提案（実行入口の図示、外部入力・権限の棚卸し、資源の
+  分別測定）は、既存の研究蓄積（Proof Gate、復元 provenance、fuel）と整合する。
+- 限界：本節は引用の検証と写像までであり、dot の提案する図示・棚卸し・測定の
+  実施はレーン1・レーン2の作業である。Android の数値はあくまで観測値であり、
+  AxiomOS の効果の根拠にはならない。
+- 訂正1件：Ge et al. の abstract URL は 404 のため、DOI
+  （10.1145/3302424.3303976）か UNSW の著者版 PDF を使うこと。
+
+### 未確認点
+
+- dot の提案する実行入口の図示・外部入力の棚卸しの実施は未実施（レーン1・レーン2）。
+- 知見ノートへの蒸留は次回マイルストーン時（研究 32/33/56/57/59/61 の検証器信頼チェーンと合わせて第2知見ノートの候補）。
