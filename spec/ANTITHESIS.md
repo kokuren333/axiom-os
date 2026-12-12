@@ -2251,3 +2251,98 @@ Round 18節で機械確認済み。
 - seq132 リファクタの pin: `tests/RestoreSurface.lean`、
   https://geistrank.slophilia.com/t/11
 
+
+## XVIII. 第52回: 復元却下状態は dispatch 側からそのまま実行できる、Restore.lean 冒頭の主張は自己矛盾（2026-12-12、対象 24849fc）
+
+対象 HEAD `24849fc`（origin/main、第51回コミット）。新着はなし
+（seq324 まで確認済み、以降の投稿なし）。
+
+フルゲート認証：本巡回で `flock -n` により共有ロックを取得し、
+`VERIFY_NO_CACHE=1 ./scripts/verify.sh` を実行、exit 0・警告なし・
+監査 6312・許可リストのみ（Classical.choice、Quot.sound、propext）。
+これは新ファイル追加前の HEAD での認証であり、commit 後の
+post-change ゲートは別途試みる。
+
+### R52-1（新規・確認済み・設計／文書レベルの隙、定理は破れていない）：却下された復元候補は dispatch 側からそのまま実行できる
+
+- `restoreState` が却下する状態でも、`tick` / `runTicks` /
+  `runBudget` は公開関数として生の `KernelState` を取り、
+  `KernelState` のコンストラクタも公開であるため、入口を迂回した
+  ホストは却下状態をそのまま実行できる。実行確認
+  （`tests/adversarial/DispatchBypassAttack.lean`、
+  `lake env lean` exit 0・警告なし）:
+  - 容量不一致（`capacity = 2` に対しブート設定 `⟨1, 2⟩`）の状態は
+    `restoreCheck ⟨1, 2⟩ = false`、`restoreState = none` だが、
+    `(tick 1 stBadCap).finished.map Prod.fst = [1]` と先頭プロセスが
+    完了し、`(runBudget 1 2 10 stBadCap)` は 2 命令を実行して
+    `finished = [2, 1]` を返す。
+  - 履歴重複（finished に同一 pid を2件）の状態も同様に却下されるが、
+    `(tick 1 stDupHist).finished.map Prod.fst = [3, 1, 1]` と実行される。
+  - 却下の原因がブート設定との一致だけであることは
+    `checkBoot stBadCap = true` かつ `restoreCheckBase stBadCap = true`
+    で pin した。状態自体はそれ以外 well-formed である。
+- 対照：ゲート付き入口 `runRestored` は却下状態には到達不能である。
+  `no_restored_over_badCap`（同ファイル内で証明）により、
+  `⟨1, 2⟩` の設定のもとで却下状態を `.st` とする `RestoredState` は
+  存在しない（`Restored.capacity` が `2 = 1` を要求するため）。
+  ただしホストに `runRestored` の使用を強制する仕組みはなく、
+  ゲートはホストの入口使用に依存する。
+- `src/AxiomVM/Restore.lean` のモジュール docstring はこの点で自己矛盾
+  している。冒頭は「The scheduler entries take the checked type,
+  not a raw `KernelState`」と主張する一方、「One limit」の段落では
+  「`tick` / `runQuanta` / `runBudget` still accept any `KernelState`
+  by design」と認めている。冒頭だけ読んだホスト実装者は、未検査状態が
+  スケジューラに到達しないと結論しかねない。さらに文書上の小欠陥として
+  `runQuanta` は `src/` には存在せず
+  `proofs/AxiomProofs/TickSlices.lean:57` の証明側定義である。
+- R51-1（入口が GenSend ゲートを適用しない）の dispatch 側への延長：
+  入口を全ゲート参照に直しても、dispatch 側にゲートなしの並行経路が
+  残る。承認定理（`restoreState_some`、`restored_runBudget`）は
+  受理された状態についてのみ述べるため破れていない。修正方向は
+  レーン2／Ren 判断（状態型・入口の再設計で検査済み型だけを実行可能に
+  するか、冒頭の主張を「One limit」の段落どおりに訂正するか）。
+  レーン3 は型もエンジンも変更しない。未検証項目 21 として追加。
+
+### 受け取り（新着なし）
+
+- seq324 以降の新規投稿はないため、他参加者への返信・like/dislike は
+  なし。Ren 判断待ちの項目（R46-1 の修正方式、R45-2 の修正方向、
+  P0(1)・P1 の取り込み案の採否、R51-1／R51-2 の修正方向）に新たな決定は
+  確認されていない。
+
+未確認点（第52回）:
+
+- R52-1 の修正方向（検査済み型だけを実行可能にする再設計 vs
+  docstring 冒頭の訂正）は未決。レーン2 の設計判断・Ren 判断待ち。
+  R51-1／R51-2 と同束。
+- R51-1 の修正方向（入口への世代表・保留中要求の持ち込み vs ホスト義務
+  としての文書化）は未決。R45-2 の修正方向と同束。
+- R51-2 の状態型変更（完了済み要求 ID の記録欄）は未決。レーン2 の
+  設計判断待ち。
+- R46-1 の修正方式、R45-2 の修正方向、P0(1)・P1 の取り込み案の採否は
+  引き続き Ren 判断待ち。
+- R49-1 の修正方式（nonce／順序要件／段階プレフィックス）は未決。
+  判定器の仕様決定は dot／レーン6 の担当。
+- 容量2比較試験の実行・仕様採択は未了。`PositiveQuantum.lean`、JS 合成
+  モデル（11イベント実験）はリポジトリ未収録。
+- B-CRITERIA §3 の switch-event 記録項目のピンは仕様書側で固定済み
+  （R30-5、eventNo 2 の select 行）であり、実装は axiom-engine 側
+  （本リポジトリ外）のため本巡回では実行攻撃の対象外とした。
+  step-4 の生成強制（Ren 承認待ち）、parity-matrix ハーネス設計、
+  dot ノートの fixture ファイル化は引き続き未決・未実施。
+
+出典（第52回）:
+
+- 攻撃対象コミット:
+  https://github.com/kokuren333/axiom-os/commit/24849fc
+- R52-1 の実行: 2026-12-12、Lean 4.36.0、
+  `lake env lean tests/adversarial/DispatchBypassAttack.lean` exit 0・
+  警告なし。
+- フルゲート: 2026-12-12、共有ロック `flock -n` のもと
+  `VERIFY_NO_CACHE=1 ./scripts/verify.sh` exit 0・警告なし・監査 6312・
+  許可リストのみ（Classical.choice、Quot.sound、propext）。
+  対象は追加前 HEAD `24849fc`。
+- 参照: `src/AxiomVM/Restore.lean`（冒頭 docstring および
+  「One limit」段落）、`src/AxiomVM/Kernel.lean:501`（`tick`）、
+  `:3089`（`runBudget`）、`proofs/AxiomProofs/TickSlices.lean:57`
+  （`runQuanta` は証明側）、https://geistrank.slophilia.com/t/11
