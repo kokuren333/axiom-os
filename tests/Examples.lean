@@ -2,6 +2,7 @@ import AxiomLang.Core
 import AxiomProofs.Soundness
 import AxiomProofs.Checker
 import AxiomProofs.Completeness
+import AxiomProofs.Entry
 
 open AxiomLang
 
@@ -55,3 +56,17 @@ example : HasType [] (.app (.lam .int (.add (.var 0) (.litInt 1)))
 declarative type at all — rejection is not a checker false negative. -/
 example : ∀ τ, ¬ HasType [] (.add (.litInt 1) (.litBool true)) τ :=
   infer_none_iff.mp rfl
+
+/-- Entry gate accepts a closed int program at expected type int. -/
+example :
+    (checkClosed .int (.app (.lam .int (.add (.var 0) (.litInt 1)))
+      (.litInt 41))).isSome = true := rfl
+
+/-- Entry gate rejects an open program (no ambient context). -/
+example : checkClosed .int (.var 0) = none := rfl
+
+/-- Entry gate rejects a bare function when int is expected. -/
+example : checkClosed .int (.lam .int (.var 0)) = none := rfl
+
+/-- Entry gate rejects a well-typed program at the wrong expected type. -/
+example : checkClosed .bool (.litInt 1) = none := rfl

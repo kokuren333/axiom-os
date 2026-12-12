@@ -91,6 +91,14 @@
         "propext",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "closed-program entry gate: checkClosed fixes empty context + expected type; acceptance iff declarative typing at that type (soundness, fidelity, completeness, exact rejection)",
+      "theorem": "AxiomLang.checkClosed_hasType / checkClosed_erase / hasType_checkClosed / checkClosed_none_iff",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [
