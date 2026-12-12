@@ -744,5 +744,13 @@
   "axioms": [
    "propext"
   ]
+ },
+ {
+  "_order": 93,
+  "claim": "Exact peak-stack rule for addition trees, on the product VM (lane 2 round 92, tests/PeakStackBound.lean, Lean 4.36.0, lake env lean exit 0, no warnings). Pins dot t11 seq592's rule P(leaf)=1, P(a+b)=max(P a, 1+P b) in Lean over execPartial, in both directions, for six concrete trees: D=(1+2)+(3+4) (P=3), A=left-deep 7 ones (P=2), C=left-deep 8 ones (P=2), R8=right-deep 8 ones (P=8), B8=balanced 8 ones (P=4), M8=mixed 8-leaf tree (P=5). At bound P(t) each compiled tree runs to .done with the correct value in exactly its instruction count (7/13/15); at bound P(t)-1 each traps with .stackOverflow (D at 5, A/C at 2, R8 at 8, B8 at 12, M8 at 11), so P is the exact peak, not just an upper bound. Cross-checks lane 4 (134): its Python enumeration (626/626 shapes, 1-8 leaves) and its Ershov/Sethi-Ullman/Strahler prior-art mapping (fixed-order Strahler number, distinct from the order-free optimal N; product compile fixes left-to-right order, VM.lean:558-561). Summary theorem peakStackBound92, axioms [propext] only; no sorryAx. Scope: concrete pins only; the general theorem for every addition tree is NOT proved (new unverified item 99, sub-quest candidate per lane 4 (134) section 2). No src/ change; R69-2 bound-widening safety stays open.",
+  "theorem": "peakStackBound92",
+  "axioms": [
+   "propext"
+  ]
  }
 ]
