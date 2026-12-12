@@ -57,3 +57,39 @@ example : restoreState ⟨1, 1⟩ restoreCandidateB = none := by decide
 -- still bounds the run
 example : ∀ rs : RestoredState, (runRestored 1 2 3 rs).2 ≤ 3 :=
   fun rs => runBudget_spent_le_budget 1 2 3 rs.st
+
+-- preservation across ticks (KERNEL.md item 27, proved in
+-- src/AxiomVM/Restore.lean): a process that finishes in one tick.
+-- The admitted state stays admitted after the tick and after a
+-- budget-capped run, at the entry level and at the theorem level.
+def reProc : Process :=
+  { pid := 5, code := [.pushInt 1], env := [], stack := [], caps := [],
+    maxStack := 4 }
+
+def reRun : KernelState :=
+  { ready := [reProc], finished := [], trapped := [],
+    boxes := [(0, [.nat 0])], capacity := 2, maxChannels := 2 }
+
+example : (tick 1 reRun).finished = [(5, [.int 1])] := rfl
+example : (restoreState boot22 reRun).isSome = true := by decide
+example : (restoreState boot22 (tick 1 reRun)).isSome = true := by decide
+example : (restoreState boot22 (runBudget 1 2 3 reRun).1).isSome = true := by
+  decide
+example : Restored boot22 (tick 1 reRun) :=
+  restored_tick 1 (restoreCheck_sound (by decide))
+example : Restored boot22 (runBudget 1 2 3 reRun).1 :=
+  restored_runBudget 1 2 3 (restoreCheck_sound (by decide))
+example : ∀ rs : RestoredState, Restored rs.cfg (runRestored 1 2 3 rs).1 :=
+  fun rs => runRestored_restored (rs := rs)
+
+-- an empty mailbox entry: no values to pack, so it is accepted, and
+-- it contributes 0 bytes (the "empty-entry" case of the save/load
+-- round-trip; the pack/unpack round-trip itself is already proved in
+-- Kernel.lean as `sendWire_queue`, `unpackValue (pack) = id`)
+def reEmpty : KernelState :=
+  reCfg 2 2 [(0, []), (1, [.nat 0])]
+
+example : totalWireBytes reEmpty.boxes = 9 := by decide
+example : (restoreState boot22 reEmpty).isSome = true := by decide
+example : Restored boot22 (tick 1 reEmpty) :=
+  restored_tick 1 (restoreCheck_sound (by decide))

@@ -18,25 +18,25 @@ returns `none` on any mismatch or failed check, and the only way to
 obtain a `RestoredState` is through `restoreState`.  The scheduler
 entries take the checked type, not a raw `KernelState`.
 
-Two limits are stated, not hidden.  First, the proof-side
+One limit is stated, not hidden.  `restoreState` is the designed
+admission point for saved states, but `tick` / `runQuanta` /
+`runBudget` still accept any `KernelState` by design (they are the
+execution engine, not an admission boundary), and `KernelState`'s
+constructor is public, so a host that bypasses the entry can still
+feed an unchecked state to the engine; the gate is the host's use of
+the entry, and the unchecked paths are enumerated in
+`spec/KERNEL.md`.  What is proved here is that a state admitted by
+the entry stays admitted while it runs: `Restored` is preserved by
+`tick` (`restored_tick`), hence by any number of ticks
+(`restored_runTicks`) and by a budget-capped run (`restored_runBudget`),
+so `runRestored` never leaves the checked class.  The proof-side
 predicates (`checkRestore`, `checkRestoreBoot`) state the same
 conjuncts as `restoreCheck` here, in the same order; their
 definitional link to this function (`restoreCheck cfg st =
 checkRestoreBoot cfg.capacity cfg.maxChannels st`, expected by `rfl`)
-is a one-line follow-up for the proofs side, not proved here, so
-this module does not reuse those theorems and the duplication is
-flagged in `spec/KERNEL.md` for lane 5 to close.  Second,
-`restoreState` is the designed admission point for saved states, but
-`tick` / `runQuanta` / `runBudget` still accept any `KernelState` by
-design (they are the execution engine, not an admission boundary),
-and `KernelState`'s constructor is public, so a host that bypasses
-the entry can still feed an unchecked state to the engine; the gate
-is the host's use of the entry, and the unchecked paths are
-enumerated in `spec/KERNEL.md`.  Preservation of `Restored` across
-ticks is likewise not proved here (the pieces exist:
-`tick_wellFormed`, `tick_wireFormed`, `tick_capsBounded`,
-`tick_capacity`, `tick_maxChannels`, `tick_boxes`, and
-`historyFresh_tick` in `proofs/AxiomProofs/RestoreCheck.lean`).
+is closed by lane 5 in `proofs/AxiomProofs/RestoreReason.lean`
+(`restoreCheck_eq_checkRestoreBoot`), so this module does not reuse
+those theorems and the duplication is flagged in `spec/KERNEL.md`.
 -/
 
 namespace AxiomVM.Kernel
@@ -166,5 +166,145 @@ theorem admitRestored_restored {rs : RestoredState} :
 def runRestored (quantum ticks budget : Nat) (rs : RestoredState) :
     KernelState × Nat :=
   runBudget quantum ticks budget rs.st
+
+/-! ## Preservation of `Restored` across ticks -/
+
+/-- A tick keeps ready pids disjoint from history: the head pid was
+    already disjoint before the tick, and every other ready pid is
+    untouched.  Ready uniqueness (`WellFormed`) is needed for the
+    done/trapped cases, where the head pid joins history. -/
+theorem tick_pidDisjoint {quantum : Nat} {st : KernelState}
+    (hwf : WellFormed st) (hd : PidDisjoint st) :
+    PidDisjoint (tick quantum st) := by
+  obtain ⟨hnodup, -, -, -⟩ := hwf
+  unfold tick
+  cases hready : st.ready with
+  | nil => exact hd
+  | cons p rest =>
+      have hp : p ∈ st.ready := by rw [hready]; exact List.mem_cons_self ..
+      have hpf := hd p hp
+      have hrestnodup : (rest.map Process.pid).Nodup := by
+        rw [hready] at hnodup
+        simp only [List.map_cons, List.nodup_cons] at hnodup
+        exact hnodup.2
+      have hprest : p.pid ∉ rest.map Process.pid := by
+        rw [hready] at hnodup
+        simp only [List.map_cons, List.nodup_cons] at hnodup
+        exact hnodup.1
+      cases hrun : execPartial p.maxStack p.env quantum p.code p.stack with
+      | done s u =>
+          simp only [hrun]
+          intro q hq
+          have hqready : q ∈ st.ready := by
+            rw [hready]; exact List.mem_cons_of_mem _ hq
+          have hqdis := hd q hqready
+          have hqne : q.pid ≠ p.pid := by
+            intro hcontra
+            exact hprest (hcontra ▸ List.mem_map.mpr ⟨q, hq, rfl⟩)
+          refine ⟨?_, hqdis.2⟩
+          simp only [List.map_cons, List.mem_cons, not_or]
+          exact ⟨hqne, hqdis.1⟩
+      | trapped t u =>
+          simp only [hrun]
+          intro q hq
+          have hqready : q ∈ st.ready := by
+            rw [hready]; exact List.mem_cons_of_mem _ hq
+          have hqdis := hd q hqready
+          have hqne : q.pid ≠ p.pid := by
+            intro hcontra
+            exact hprest (hcontra ▸ List.mem_map.mpr ⟨q, hq, rfl⟩)
+          refine ⟨hqdis.1, ?_⟩
+          simp only [List.map_cons, List.mem_cons, not_or]
+          exact ⟨hqne, hqdis.2⟩
+      | suspended code s u =>
+          simp only [hrun]
+          intro q hq
+          rw [List.mem_append, List.mem_singleton] at hq
+          rcases hq with hq | hq
+          · have hqready : q ∈ st.ready := by
+              rw [hready]; exact List.mem_cons_of_mem _ hq
+            exact hd q hqready
+          · have hpid : q.pid = p.pid := by
+              rw [hq]
+            rw [hpid]
+            exact hpf
+
+/-- A tick keeps history unique: the only pid that can join history
+    is the head pid, which `PidDisjoint` already keeps out of it.
+    This mirrors `historyFresh_tick` in
+    `proofs/AxiomProofs/RestoreCheck.lean`, but from the admission
+    invariant (`WellFormed` + `PidDisjoint`) instead of `PidsFresh`,
+    so it lives on the src side. -/
+theorem restored_history_tick {quantum : Nat} {st : KernelState}
+    (hwf : WellFormed st) (hd : PidDisjoint st)
+    (h : (st.finished.map Prod.fst ++ st.trapped.map Prod.fst).Nodup) :
+    ((tick quantum st).finished.map Prod.fst
+      ++ (tick quantum st).trapped.map Prod.fst).Nodup := by
+  obtain ⟨hnodup, -, -, -⟩ := hwf
+  unfold tick
+  cases hready : st.ready with
+  | nil => exact h
+  | cons p rest =>
+      have hp : p ∈ st.ready := by rw [hready]; exact List.mem_cons_self ..
+      have hpf := hd p hp
+      cases hrun : execPartial p.maxStack p.env quantum p.code p.stack with
+      | done s u =>
+          simp only [hrun, List.map_cons, List.cons_append, List.nodup_cons,
+            List.mem_append, not_or]
+          exact ⟨⟨hpf.1, hpf.2⟩, h⟩
+      | trapped t u =>
+          simp only [hrun, List.map_cons]
+          refine (List.perm_middle).nodup_iff.mpr ?_
+          rw [List.nodup_cons, List.mem_append, not_or]
+          exact ⟨⟨hpf.1, hpf.2⟩, h⟩
+      | suspended code s u =>
+          simp only [hrun]
+          exact h
+
+/-- A restored state stays restored after one tick: the boot
+    invariant, wire-formedness and history uniqueness are all
+    preserved, and the limits never change under the scheduler. -/
+theorem restored_tick {cfg : BootConfig} {st : KernelState} (k : Nat)
+    (h : Restored cfg st) : Restored cfg (tick k st) := by
+  refine ⟨⟨tick_wellFormed h.boot.1,
+    tick_pidDisjoint h.boot.1 h.boot.2.1,
+    tick_capsBounded h.boot.2.2⟩,
+    tick_wireFormed k h.wire,
+    restored_history_tick h.boot.1 h.boot.2.1 h.history, ?_, ?_, ?_⟩
+  · rw [tick_boxes]; exact h.channels
+  · rw [tick_capacity]; exact h.capacity
+  · rw [tick_maxChannels]; exact h.maxChannels
+
+/-- A restored state stays restored after any number of ticks. -/
+theorem restored_runTicks {cfg : BootConfig} (quantum : Nat) :
+    ∀ (n : Nat) {st : KernelState},
+      Restored cfg st → Restored cfg (runTicks quantum n st)
+  | 0, _, h => h
+  | n + 1, _, h => restored_runTicks quantum n (restored_tick quantum h)
+
+/-- A restored state stays restored after a budget-capped run. -/
+theorem restored_runBudget {cfg : BootConfig} (quantum : Nat) :
+    ∀ (ticks budget : Nat) {st : KernelState}, Restored cfg st →
+      Restored cfg (runBudget quantum ticks budget st).1 := by
+  intro ticks
+  induction ticks with
+  | zero => intro budget st h; exact h
+  | succ ticks ih =>
+      intro budget st h
+      cases budget with
+      | zero => exact h
+      | succ budget =>
+          have h' := ih (budget + 1
+              - tickUsed (min quantum (budget + 1)) st)
+            (restored_tick (min quantum (budget + 1)) h)
+          simpa [runBudget] using h'
+
+/-- The scheduler handoff never leaves the checked class: the state
+    a `runRestored` run ends in still satisfies the restored-state
+    guarantees, so it can be re-admitted without a fresh scan. -/
+theorem runRestored_restored {quantum ticks budget : Nat}
+    {rs : RestoredState} :
+    Restored rs.cfg (runRestored quantum ticks budget rs).1 :=
+  restored_runBudget quantum ticks budget rs.checked
 
 end AxiomVM.Kernel

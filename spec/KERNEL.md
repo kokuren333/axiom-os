@@ -410,10 +410,16 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
     渡すことは型では防げない。ゲートはホストが入口を使う規律で
     あり、型による強制ではない。`spawn` / `sendMsg` / `sendWire` /
     `recvMsg` は受理済みの状態に対する操作であり、保存状態の
-    受理点ではない。`Restored` の tick 越し保存は未証明（部品は
-    揃う: `tick_wellFormed`・`tick_wireFormed`・`tick_capsBounded`・
-    `tick_capacity`・`tick_maxChannels`・`tick_boxes` と、履歴側の
-    `historyFresh_tick`）。
+    受理点ではない。`Restored` の tick 越し保存は証明済み
+    （`restored_tick`・`restored_runTicks`・`restored_runBudget`・
+    `runRestored_restored`、`src/AxiomVM/Restore.lean`。部品は
+    `tick_wellFormed`・`tick_wireFormed`・`tick_capsBounded`・
+    `tick_capacity`・`tick_maxChannels`・`tick_boxes` と、新規の
+    `tick_pidDisjoint`・`restored_history_tick`。履歴側は
+    `historyFresh_tick` の証明側の対応物。`runRestored` で終わる
+    状態も `Restored` を満たすため、再受理に新たな走査は要らない）。
+    空のメールボックス項目 `(chan, [])` は受理され 0 バイトを
+    寄与する（`tests/Restore.lean` の `reEmpty`）。
 
     **重複の注記**: 証明側の述語（`checkRestore` /
     `checkRestoreBoot`、`proofs/AxiomProofs/RestoreCheck.lean`）と
