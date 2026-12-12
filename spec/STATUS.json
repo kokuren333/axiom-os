@@ -108,6 +108,22 @@
         "Classical.choice",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "loop algebra: iterate (m+n) splits into m then n iterations; step commutes with its iteration; repeat with literal m+n count equals two consecutive repeats",
+      "theorem": "AxiomLang.iterate_add / iterate_succ_right / repeat_add",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "claim": "execution entry point runClosed: value produced iff closed declarative typing at expected type; produced value is eval of accepted program which erases to submitted Raw; rejection exact (no rejected program evaluated)",
+      "theorem": "AxiomLang.runClosed_some / hasType_runClosed / runClosed_none_iff",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [

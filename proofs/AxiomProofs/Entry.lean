@@ -58,9 +58,52 @@ theorem checkClosed_none_iff {τ : Ty} {r : Raw} :
     | none => rfl
     | some e => exact absurd (checkClosed_hasType h) hnot
 
+/-- Execution entry point, soundness direction: if `runClosed`
+produces a value, the gate accepted the program (the value is the
+evaluation of the accepted typed program, which erases back to the
+submitted `r`) and the program declaratively has type `τ` in the
+empty context.  No rejected program is ever evaluated. -/
+theorem runClosed_some {τ : Ty} {r : Raw} {v : τ.denote}
+    (h : runClosed τ r = some v) :
+    ∃ e : Expr [] τ, checkClosed τ r = some e ∧ e.eval .nil = v ∧
+      e.erase = r ∧ HasType [] r τ := by
+  unfold runClosed at h
+  cases hc : checkClosed τ r with
+  | none => simp [hc] at h
+  | some e =>
+      simp [hc] at h
+      exact ⟨e, rfl, h, checkClosed_erase hc, checkClosed_hasType hc⟩
+
+/-- Execution entry point, completeness direction: every closed
+program with declarative type `τ` runs to some value. -/
+theorem hasType_runClosed {τ : Ty} {r : Raw}
+    (h : HasType [] r τ) : ∃ v : τ.denote, runClosed τ r = some v := by
+  obtain ⟨e, he⟩ := hasType_checkClosed h
+  exact ⟨e.eval .nil, by simp [runClosed, he]⟩
+
+/-- Rejection at the execution entry point is exact: `runClosed`
+refuses iff the program has no declarative typing at `τ` in the
+empty context (open programs and wrong-type programs included). -/
+theorem runClosed_none_iff {τ : Ty} {r : Raw} :
+    runClosed τ r = none ↔ ¬ HasType [] r τ := by
+  constructor
+  · intro hnone htype
+    obtain ⟨v, hv⟩ := hasType_runClosed htype
+    rw [hnone] at hv
+    cases hv
+  · intro hnot
+    cases h : runClosed τ r with
+    | none => rfl
+    | some v =>
+        obtain ⟨_, _, _, _, htype⟩ := runClosed_some h
+        exact absurd htype hnot
+
 end AxiomLang
 
 #print axioms AxiomLang.checkClosed_hasType
 #print axioms AxiomLang.checkClosed_erase
 #print axioms AxiomLang.hasType_checkClosed
 #print axioms AxiomLang.checkClosed_none_iff
+#print axioms AxiomLang.runClosed_some
+#print axioms AxiomLang.hasType_runClosed
+#print axioms AxiomLang.runClosed_none_iff

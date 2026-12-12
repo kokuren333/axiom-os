@@ -33,4 +33,13 @@ namespace AxiomLang
 def checkClosed (τ : Ty) (r : Raw) : Option (Expr [] τ) :=
   expect τ (infer [] r)
 
+/-- Run a submitted closed program through the gate: evaluate it in
+the empty environment iff `checkClosed` accepts it at type `τ`,
+otherwise reject (`none`).  This is the only execution entry point
+for untrusted `Raw` programs in this slice; there is no path that
+evaluates a program the gate rejected.  Acceptance still does not
+imply a resource budget (see the module note above). -/
+def runClosed (τ : Ty) (r : Raw) : Option τ.denote :=
+  (checkClosed τ r).map fun e => e.eval .nil
+
 end AxiomLang
