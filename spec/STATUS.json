@@ -252,6 +252,15 @@
         "propext",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "M3 spawn resource bounds: KernelState.maxProcesses/maxCode/maxEnv/maxStackLimit are kernel configuration fixed at state creation and changed by no operation (tick/spawn/send/recv preservation); spawn succeeds only if resulting total process-record count (ready+finished+trapped, history included) <= maxProcesses and child code length <= maxCode, env length <= maxEnv, declared maxStack <= maxStackLimit, so at-limit spawn and over-bound code/env/maxStack children are rejected regardless of capability and successful spawn leaves totalProcesses <= maxProcesses (closes Lane3 round5 section J self-declared/unchecked spawn bounds for configured values). Literal defaults (1024/65536/65536/1048576) only keep existing state literals elaborating and are not a recommended configuration; single Value size inside env/stack unbounded, history reclamation policy undecided (finishing does not refund spawn budget)",
+      "theorem": "AxiomVM.Kernel.lengthWithin_iff / AxiomVM.Kernel.spawn_requires / spawn_at_process_limit / spawn_code_over / spawn_env_over / spawn_maxStack_over / spawn_totalProcesses_le / tick_spawnBounds / spawn_spawnBounds / sendMsg_spawnBounds / recvMsg_spawnBounds",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [

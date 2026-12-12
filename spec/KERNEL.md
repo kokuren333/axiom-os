@@ -40,9 +40,12 @@
   trapped のいずれとも重複せず、子の初期スタック長が自身の
   `maxStack` 以内である場合のみ、子を ready 末尾に追加する
   （レーン3第3回攻撃 `spec/ANTITHESIS.md` §H への界面強化。
-  捏造した親の値・重複 pid・上限超過スタックの子は拒否される。
-  子の code / env 長への上限は、モデルに予算パラメータが無いため
-  未検査であり、残課題として明記する）。
+  捏造した親の値・重複 pid・上限超過スタックの子は拒否される）。
+  さらに資源上限として、spawn 後の総プロセス記録数（ready +
+  finished + trapped、履歴込み）がカーネル固定の `maxProcesses`
+  以内であり、子の code 長・env 長・申告 `maxStack` がカーネル
+  固定の `maxCode` / `maxEnv` / `maxStackLimit` 以内である場合
+  のみ成功する（21、レーン3第5回 §J への応答）。
 - `attenuate`: 既存プロセスの Capability を部分集合へ落とす操作。
   増やす操作はモデル内に存在しない。
 - IPC（M3第二スライス、§H後に強化）: `Mailboxes` はチャネル→
@@ -213,9 +216,39 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
     バイト256の拒否、`int64 (-1)` の全255ペイロード、
     `nat64 258` の little-endian 配置。
 
+21. **spawn 資源上限**（`totalProcesses` / `lengthWithin` /
+    `lengthWithin_iff` / `spawn_requires` の
+    資源条件 / `spawn_at_process_limit` / `spawn_code_over` /
+    `spawn_env_over` / `spawn_maxStack_over` /
+    `spawn_totalProcesses_le` / `tick_spawnBounds` /
+    `spawn_spawnBounds` / `sendMsg_spawnBounds` /
+    `recvMsg_spawnBounds`）: レーン3第5回 §J（spawn の資源上限が
+    Capability 形か子の自己申告のみで、code/env 長は無検査、
+    プロセス数予算なし）への応答。`maxProcesses` / `maxCode` /
+    `maxEnv` / `maxStackLimit` は状態生成時に固定されるカーネル
+    設定で、tick / spawn / 送受信のいずれも変更しない。spawn は
+    履歴（finished / trapped）込みの総記録数が上限を超える場合、
+    子の code / env 長や申告 `maxStack` が上限を超える場合に
+    Capability の有無によらず拒否され、成功時は総記録数が
+    `maxProcesses` 以内に収まる。ただしリテラル既定値
+    （1024 / 65536 / 65536 / 1048576）は既存の状態リテラルを
+    elaboration 可能に保つためのもので推奨設定ではなく、実
+    カーネル初期化が明示設定する前提である。env / stack 内の
+    単一 `Value` のサイズ、履歴の破棄・再利用方針（現モデルでは
+    終了しても spawn 予算は戻らない）は未閉鎖・未定である。
+    code/env 長検査は128要素ずつ消費する `lengthWithin` で行い、
+    意味は通常の長さ上限と正確に一致する（`lengthWithin_iff`、
+    燃料によらない）。素朴な `code.length ≤ bound` 検査では
+    1000命令の子に対する `decide` が再帰深度上限を超えたため
+    （2026-12-12実測、レーン3の既存exampleが該当）。
+    ビルド時 example: `maxProcesses = 1` で spawn 拒否、
+    `maxStackLimit = 4` で申告 `maxStack = 1000000` の子を拒否、
+    全上限内の子は受理。
+
 finished / trapped 履歴の増大は、プロセス総数保存
-（`tick_count_preserved`）により spawn 済み総数以下に抑えられるが、
-履歴自体への独立した上限・破棄方針は未定である。
+（`tick_count_preserved`）と spawn 資源上限（21）により
+`maxProcesses` 以下に抑えられるが、履歴の破棄・再利用方針は
+未定である（終了しても spawn 予算は戻らない）。
 
 ## 未検証・未実装（正直な列挙）
 
@@ -231,8 +264,10 @@ finished / trapped 履歴の増大は、プロセス総数保存
 - 公平性（ラウンドロビン順序以上の保証、飢餓回避の定理）: 未証明
   （quantum ≥ 1 の進行・最終的な ready 空化は証明済み。quantum 0 の
   無進捗は保証外として明示）
-- 子プロセスの code / env 長への資源上限、finished / trapped
-  履歴の上限・破棄方針: 未実装・未定
+- 子プロセスの code / env 長・申告 `maxStack`・総プロセス記録数
+  への上限は証明済み（21）だが、リテラル既定値は推奨設定では
+  なく実初期化での明示設定が前提。finished / trapped 履歴の
+  破棄・再利用方針は未定（終了しても spawn 予算は戻らない）
 - 優先度・期限・実時間スケジューリング: 未実装
 - ヒープ上限、プロセスごとの総燃料予算（生涯予算）: 未実装
   （quantum あたりの上限のみ証明済み）

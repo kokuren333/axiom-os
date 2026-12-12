@@ -241,7 +241,31 @@ structure KernelState where
       still unbounded.  The literal default only keeps existing
       state literals elaborating. -/
   maxChannels : Nat := 256
+  /-- Spawn resource bounds: kernel configuration fixed when the
+      state is created, changed by no operation
+      (`tick_spawnBounds` / `spawn_spawnBounds` /
+      `sendMsg_spawnBounds` / `recvMsg_spawnBounds`).  `spawn`
+      succeeds only if the resulting total process-record count
+      (ready + finished + trapped, so history counts too) stays
+      within `maxProcesses`, and the child's code length, env
+      length, and self-declared `maxStack` stay within
+      `maxCode` / `maxEnv` / `maxStackLimit` -- the child's own
+      declared stack bound is no longer the only word (Lane 3
+      round 5, `spec/ANTITHESIS.md` §J).  The literal defaults
+      only keep existing state literals elaborating; they are
+      not a recommended configuration, and a real kernel
+      initialisation sets them explicitly. -/
+  maxProcesses : Nat := 1024
+  maxCode : Nat := 65536
+  maxEnv : Nat := 65536
+  maxStackLimit : Nat := 1048576
 deriving Repr
+
+/-- Total process records, counting finished/trapped history:
+    the quantity `maxProcesses` bounds, so spawn cannot grow
+    kernel memory without limit even as processes finish. -/
+def totalProcesses (st : KernelState) : Nat :=
+  st.ready.length + st.finished.length + st.trapped.length
 
 /-- Outcome of running a bounded quantum.  `used` counts executed
     instructions. -/
@@ -626,6 +650,56 @@ theorem runTicks_ready_empty_of_measure_le {quantum : Nat}
         have := tick_measure_lt hq hne
         omega
 
+/-- Bounded-length check: `lengthLE n xs` is true iff
+    `xs.length ≤ n` (`lengthLE_iff`), and it stops after `n + 1`
+    elements rather than traversing an over-long list. -/
+def lengthLE : Nat → List α → Bool
+  | _, [] => true
+  | 0, _ :: _ => false
+  | n + 1, _ :: xs => lengthLE n xs
+
+theorem lengthLE_iff {n : Nat} {xs : List α} :
+    lengthLE n xs = true ↔ xs.length ≤ n := by
+  induction xs generalizing n with
+  | nil => simp [lengthLE]
+  | cons x xs ih =>
+      cases n with
+      | zero => simp [lengthLE]
+      | succ n => simp [lengthLE, ih]
+
+/-- Chunked bounded-length check used by `spawn` for code/env:
+    exactly the same semantics as `lengthLE`
+    (`lengthWithin_iff`, for every fuel), but consumes the list
+    128 elements at a time so kernel `decide` evaluation on a
+    large child stays within recursion depth (a plain
+    `child.code.length ≤ bound` check makes `decide` on a
+    1000-instruction child exceed `maxRecDepth`; measured
+    2026-12-12).  On fuel exhaustion it falls back to the exact
+    `lengthLE`, so no fuel choice can weaken the bound. -/
+def lengthWithin : Nat → Nat → List α → Bool
+  | 0, n, xs => lengthLE n xs
+  | fuel + 1, n, xs =>
+      if lengthLE 128 xs then lengthLE n xs
+      else if n < 128 then false
+      else lengthWithin fuel (n - 128) (xs.drop 128)
+
+theorem lengthWithin_iff : ∀ (fuel n : Nat) (xs : List α),
+    lengthWithin fuel n xs = true ↔ xs.length ≤ n := by
+  intro fuel
+  induction fuel with
+  | zero => intro n xs; exact lengthLE_iff
+  | succ fuel ih =>
+      intro n xs
+      by_cases h128 : lengthLE 128 xs = true
+      · simp [lengthWithin, h128, lengthLE_iff]
+      · have hlen : 128 < xs.length :=
+          Nat.lt_of_not_ge (fun hle => h128 (lengthLE_iff.mpr hle))
+        by_cases hn : n < 128
+        · simp [lengthWithin, h128, hn]
+          omega
+        · simp [lengthWithin, h128, hn, ih, List.length_drop]
+          omega
+
 /-- Spawn a child process.  Succeeds only if all of the following
     hold (Lane 3 round 3, §H.1/3/4 interface strengthening):
     the parent value is *resident* in `st.ready` (a fabricated
@@ -634,10 +708,17 @@ theorem runTicks_ready_empty_of_measure_le {quantum : Nat}
     parent's (attenuation only), the child's pid is fresh against
     ready, finished, and trapped records, and the child's initial
     stack is within its own `maxStack` (establishing the premise
-    of `execPartial_stack_bound`).  The child is appended to the
-    ready queue; nothing else changes.  No bound on child code/env
-    length is checked: the model has no such budget parameter yet
-    (recorded in `spec/KERNEL.md`, not silently assumed). -/
+    of `execPartial_stack_bound`), the resulting total
+    process-record count stays within the kernel-fixed
+    `maxProcesses`, and the child's code length, env length, and
+    declared `maxStack` stay within the kernel-fixed `maxCode` /
+    `maxEnv` / `maxStackLimit` (Lane 3 round 5, §J: previously
+    every resource bound was capability-shaped or self-declared
+    by the child value, and code/env length was unchecked).
+    The child is appended to the ready queue; nothing else
+    changes.  What remains unbounded here: a single `Value`'s
+    size inside env/stack, and the bounds' literal defaults
+    (see the field docstring) -- recorded in `spec/KERNEL.md`. -/
 def spawn (parent child : Process) (st : KernelState) :
     Option KernelState :=
   if st.ready.contains parent
@@ -646,7 +727,11 @@ def spawn (parent child : Process) (st : KernelState) :
       && !(st.ready.map Process.pid).contains child.pid
       && !(st.finished.map Prod.fst).contains child.pid
       && !(st.trapped.map Prod.fst).contains child.pid
-      && child.stack.length ≤ child.maxStack then
+      && child.stack.length ≤ child.maxStack
+      && totalProcesses st + 1 ≤ st.maxProcesses
+      && lengthWithin (st.maxCode / 128 + 1) st.maxCode child.code
+      && lengthWithin (st.maxEnv / 128 + 1) st.maxEnv child.env
+      && child.maxStack ≤ st.maxStackLimit then
     some { st with ready := st.ready ++ [child] }
   else
     none
@@ -662,18 +747,24 @@ theorem spawn_requires {parent child : Process} {st st' : KernelState}
       ∧ child.pid ∉ st.ready.map Process.pid
       ∧ child.pid ∉ st.finished.map Prod.fst
       ∧ child.pid ∉ st.trapped.map Prod.fst
-      ∧ child.stack.length ≤ child.maxStack := by
+      ∧ child.stack.length ≤ child.maxStack
+      ∧ totalProcesses st + 1 ≤ st.maxProcesses
+      ∧ child.code.length ≤ st.maxCode
+      ∧ child.env.length ≤ st.maxEnv
+      ∧ child.maxStack ≤ st.maxStackLimit := by
   unfold spawn at h
   split at h
   · rename_i hcond
     simp only [Bool.and_eq_true, List.contains_iff_mem,
       decide_eq_true_eq] at hcond
-    obtain ⟨⟨⟨⟨⟨⟨hres, hsub⟩, hspawn⟩, hready⟩, hfin⟩, htrap⟩, hstack⟩ :=
-      hcond
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hres, hsub⟩, hspawn⟩, hready⟩, hfin⟩, htrap⟩,
+      hstack⟩, htotal⟩, hcode⟩, henv⟩, hmaxstack⟩ := hcond
     exact ⟨hres, capsSubset_iff.mp hsub, hspawn,
       fun hm => by simp [hm] at hready,
       fun hm => by simp [hm] at hfin,
-      fun hm => by simp [hm] at htrap, hstack⟩
+      fun hm => by simp [hm] at htrap, hstack, htotal,
+      (lengthWithin_iff _ _ _).mp hcode,
+      (lengthWithin_iff _ _ _).mp henv, hmaxstack⟩
   · simp at h
 
 /-- A successful spawn implies the child's capabilities are a subset
@@ -689,6 +780,7 @@ theorem spawn_no_amplify {parent child : Process} {st st' : KernelState}
     (h : spawn parent child st = some st') :
     ∀ q ∈ st'.ready,
       q ∈ st.ready ∨ (q = child ∧ CapSubset q.caps parent.caps) := by
+  have hsub := (spawn_requires h).2.1
   unfold spawn at h
   split at h
   · rename_i hcond
@@ -699,7 +791,7 @@ theorem spawn_no_amplify {parent child : Process} {st st' : KernelState}
     simp at hq
     rcases hq with hq | rfl
     · exact Or.inl hq
-    · exact Or.inr ⟨rfl, capsSubset_iff.mp hcond.1.1.1.1.1.2⟩
+    · exact Or.inr ⟨rfl, hsub⟩
   · simp at h
 
 /-- A non-resident (fabricated) parent cannot spawn, whatever
@@ -723,6 +815,118 @@ theorem spawn_stack_over {parent child : Process} {st : KernelState}
     spawn parent child st = none := by
   unfold spawn
   simp [Nat.not_le.mpr h]
+
+/-- At the kernel-fixed process-record limit, spawn is rejected
+    whatever capabilities the parent holds: history counts, so
+    finishing processes does not free spawn budget in this model
+    (a history reclamation policy is future work, not assumed). -/
+theorem spawn_at_process_limit {parent child : Process}
+    {st : KernelState} (h : st.maxProcesses ≤ totalProcesses st) :
+    spawn parent child st = none := by
+  unfold spawn
+  simp [Nat.not_le.mpr (Nat.lt_succ_of_le h)]
+
+/-- A child whose code exceeds the kernel-fixed `maxCode` is
+    rejected, however the child value declares itself. -/
+theorem spawn_code_over {parent child : Process} {st : KernelState}
+    (h : st.maxCode < child.code.length) :
+    spawn parent child st = none := by
+  unfold spawn
+  have hnot : lengthWithin (st.maxCode / 128 + 1) st.maxCode
+      child.code ≠ true := by
+    intro hcontra
+    exact Nat.not_le.mpr h ((lengthWithin_iff _ _ _).mp hcontra)
+  simp [hnot]
+
+/-- A child whose environment exceeds the kernel-fixed `maxEnv`
+    is rejected. -/
+theorem spawn_env_over {parent child : Process} {st : KernelState}
+    (h : st.maxEnv < child.env.length) :
+    spawn parent child st = none := by
+  unfold spawn
+  have hnot : lengthWithin (st.maxEnv / 128 + 1) st.maxEnv
+      child.env ≠ true := by
+    intro hcontra
+    exact Nat.not_le.mpr h ((lengthWithin_iff _ _ _).mp hcontra)
+  simp [hnot]
+
+/-- A child declaring a `maxStack` above the kernel-fixed
+    `maxStackLimit` is rejected: the stack bound is no longer
+    purely self-declared (Lane 3 round 5, §J). -/
+theorem spawn_maxStack_over {parent child : Process}
+    {st : KernelState} (h : st.maxStackLimit < child.maxStack) :
+    spawn parent child st = none := by
+  unfold spawn
+  simp [Nat.not_le.mpr h]
+
+/-- A successful spawn leaves the total process-record count
+    within the kernel-fixed `maxProcesses`: the count grows by
+    exactly the one child and the check was on the result. -/
+theorem spawn_totalProcesses_le {parent child : Process}
+    {st st' : KernelState} (h : spawn parent child st = some st') :
+    totalProcesses st' ≤ st.maxProcesses := by
+  have htotal := (spawn_requires h).2.2.2.2.2.2.2.1
+  unfold spawn at h
+  split at h
+  · injection h with h
+    subst h
+    unfold totalProcesses at htotal ⊢
+    simp only [List.length_append, List.length_cons, List.length_nil]
+    omega
+  · simp at h
+
+/-- The spawn resource bounds are kernel configuration: no
+    operation changes them, so a process cannot raise its own
+    spawn budget by scheduling, spawning, or sending/receiving. -/
+theorem tick_spawnBounds (quantum : Nat) (st : KernelState) :
+    (tick quantum st).maxProcesses = st.maxProcesses
+      ∧ (tick quantum st).maxCode = st.maxCode
+      ∧ (tick quantum st).maxEnv = st.maxEnv
+      ∧ (tick quantum st).maxStackLimit = st.maxStackLimit := by
+  unfold tick
+  split
+  · exact ⟨rfl, rfl, rfl, rfl⟩
+  · split <;> exact ⟨rfl, rfl, rfl, rfl⟩
+
+theorem spawn_spawnBounds {parent child : Process}
+    {st st' : KernelState} (h : spawn parent child st = some st') :
+    st'.maxProcesses = st.maxProcesses
+      ∧ st'.maxCode = st.maxCode
+      ∧ st'.maxEnv = st.maxEnv
+      ∧ st'.maxStackLimit = st.maxStackLimit := by
+  unfold spawn at h
+  split at h
+  · injection h with h
+    subst h
+    exact ⟨rfl, rfl, rfl, rfl⟩
+  · simp at h
+
+/-- Tight configured bounds bite: with `maxProcesses = 1` the
+    resident parent cannot spawn at all, and with
+    `maxStackLimit = 4` a child declaring `maxStack = 1000000`
+    (the Lane 3 round 5 shape) is rejected, while a child within
+    every bound is accepted. -/
+example :
+    let parent : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.spawn], maxStack := 4 }
+    let greedy : Process :=
+      { pid := 2, code := List.replicate 100 (.pushNat 0),
+        env := List.replicate 100 (.nat 0),
+        stack := List.replicate 10 (.nat 0),
+        caps := [], maxStack := 1000000 }
+    let modest : Process :=
+      { pid := 3, code := [], env := [], stack := [],
+        caps := [], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [parent], finished := [], trapped := [], boxes := [],
+        maxProcesses := 2, maxCode := 16, maxEnv := 16,
+        maxStackLimit := 4 }
+    (spawn parent greedy st).isNone = true
+      ∧ (spawn parent modest st).isSome = true
+      ∧ (spawn parent modest { st with maxProcesses := 1 }).isNone
+        = true := by
+  decide
 
 /-- Attenuation: a process may drop capabilities, never gain them.
     This is the only capability-changing operation on an existing
@@ -1118,6 +1322,44 @@ theorem recvMsg_maxChannels {st st' : KernelState} {pid chan : Nat}
             rfl
       · simp at h
 
+theorem sendMsg_spawnBounds {st st' : KernelState} {pid chan : Nat}
+    {v : Value} (h : sendMsg st pid chan v = some st') :
+    st'.maxProcesses = st.maxProcesses
+      ∧ st'.maxCode = st.maxCode
+      ∧ st'.maxEnv = st.maxEnv
+      ∧ st'.maxStackLimit = st.maxStackLimit := by
+  unfold sendMsg at h
+  cases hfind : findProcess st.ready pid with
+  | none => simp [hfind] at h
+  | some p =>
+      simp only [hfind] at h
+      split at h
+      · injection h with h
+        subst h
+        exact ⟨rfl, rfl, rfl, rfl⟩
+      · simp at h
+
+theorem recvMsg_spawnBounds {st st' : KernelState} {pid chan : Nat}
+    {v : Value} (h : recvMsg st pid chan = some (v, st')) :
+    st'.maxProcesses = st.maxProcesses
+      ∧ st'.maxCode = st.maxCode
+      ∧ st'.maxEnv = st.maxEnv
+      ∧ st'.maxStackLimit = st.maxStackLimit := by
+  unfold recvMsg at h
+  cases hfind : findProcess st.ready pid with
+  | none => simp [hfind] at h
+  | some p =>
+      simp only [hfind] at h
+      split at h
+      · cases hq : queueOf st.boxes chan with
+        | nil => simp [hq] at h
+        | cons w rest =>
+            simp [hq] at h
+            obtain ⟨-, h'⟩ := h
+            subst h'
+            exact ⟨rfl, rfl, rfl, rfl⟩
+      · simp at h
+
 theorem recvMsg_empty {st : KernelState} {pid chan : Nat}
     (h : queueOf st.boxes chan = []) :
     recvMsg st pid chan = none := by
@@ -1375,7 +1617,8 @@ theorem spawn_wellFormed {parent child : Process}
     {st st' : KernelState} (hwf : WellFormed st)
     (h : spawn parent child st = some st') : WellFormed st' := by
   obtain ⟨hnodup, hchan, hstack, hqueue⟩ := hwf
-  obtain ⟨-, -, -, hfresh, -, -, hchildstack⟩ := spawn_requires h
+  obtain ⟨-, -, -, hfresh, -, -, hchildstack, -, -, -, -⟩ :=
+    spawn_requires h
   unfold spawn at h
   split at h
   · injection h with h
