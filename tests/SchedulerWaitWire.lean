@@ -28,8 +28,12 @@ example (es : List Event) : applyAllW 1 (es.map Event.toW) swSt = applyAll 1 es 
 def swOld : List Event := [.send 1 0 (.nat 5), .send 1 0 (.nat (2 ^ 64)), .tick]
 -- the out-of-range send is refused, and the refusal is visible with its reason
 example : rejectsW (swOld.map Event.toWire) = [.outOfRange] := by decide
--- the old run queued it, the replaced run did not
-example : queueOf (applyAll 1 swOld swSt).boxes 0 = [.nat 5, .nat (2 ^ 64)] := rfl
+-- Ren seq370 #8 (lane 1 round 70): Event.apply .send now goes through
+-- sendWire, so the old run refuses the out-of-range send too -- the
+-- distinction this example used to pin (old run queued it, replaced
+-- run did not) is gone by design. Both runs now queue only the
+-- in-range value; the refusal is visible as [.outOfRange] above.
+example : queueOf (applyAll 1 swOld swSt).boxes 0 = [.nat 5] := rfl
 example : queueOf (applyAllW 1 (swOld.map Event.toWire) swSt).boxes 0 = [.nat 5] := rfl
 -- with only packable values there is no refusal, and the runs are equal
 def swPackable : List Event := [.send 1 0 (.nat 5), .tick, .send 1 0 (.int (-7)), .tick]
