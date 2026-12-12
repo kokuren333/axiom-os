@@ -24,13 +24,18 @@ when anything it captured exceeds `cap`.
 Honest limits, unchanged: this is a maximum-base-magnitude measure,
 not a heap-size, environment-length, or body-size bound (a closure
 capturing many small values, or a huge body, still measures small).
-Wiring the deep check into `evalBounded`'s `lam` case is not done
-here; the existing bounded-run theorems are untouched, and the
-captured values of closures created inside a bounded run remain
-checked at production/lookup time as before.  Proved properties
-are in `proofs/AxiomProofs/DeepMagnitude.lean`, including a
-counterexample showing the shallow check passes a closure that
-the deep check refuses.
+No extra check at `evalBounded`'s `lam` node is needed: the
+deep-magnitude invariant (`evalBounded_deepMagnitude_le`, proved in
+`proofs/AxiomProofs/DeepMagnitude.lean`) shows that from an
+environment within `cap` every produced value is within `cap`
+deep, closures included, so a closure created inside a bounded run
+captures only an already-within-`cap` environment; for closed
+programs `runClosedStepsBoundedDeep` therefore agrees exactly with
+`runClosedStepsBounded` (proved).  The deep check remains the gate
+for closures supplied from outside a run, whose captured
+environment was never checked.  The same proof file contains a
+counterexample showing the shallow check passes such a closure
+that the deep check refuses.
 -/
 
 namespace AxiomLang
