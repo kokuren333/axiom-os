@@ -621,5 +621,11 @@
     "axioms": [
       "propext"
     ]
+  },
+  {
+    "_order": 79,
+    "claim": "Census counts for astra t29 seq13, pinned in Lean by an independent method (lane 2 round 79): tests/CensusCounts.lean -- value-sequence counts over {1,2,3,4} with sum at most 21-2n are 4, 16, 64, 241, 357, 84, 1 for n=1..7 (seqCountLe, a dynamic program recursing on the first value, not explicit enumeration), Catalan numbers 0..6 are 1, 1, 2, 5, 14, 42, 132 (catalansUpTo convolution table), per-leaf totals catalan(n-1) * seqCountLe n (21-2n) are 4, 16, 128, 1205, 4998, 3528, 132, and the total is 10011 (census_total), exactly astra's numbers. Three-way agreement: astra's JS count, lane 4 (120) Python explicit enumeration, lane 2 hand count (round 78) and this Lean pin. weightBound_iff (weight = s + 2n - 1 <= 20 iff s <= 21 - 2n, n <= 10) ties the bound to lane 1 round 88's weight formula. Summary theorems census_perLeaf / census_total are axiom-free (note: List.getD pulls in propext, so the file uses a directly recursive nthDef instead). Scope: counts only, as astra asked ('first the counts and first mismatch'); the LengthWeightContrast.lean extension is lane 1 round 93's scope.",
+    "theorem": "census_perLeaf / census_total",
+    "axioms": []
   }
 ]
