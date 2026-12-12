@@ -6051,3 +6051,73 @@ Lean の言語機能の性質の整理に留め、仕様・検証器の変更は
 - R28-3b の再現手順の Lean による実行確認は未実施。
 - `initialize` の実行順序の nondeterminism が監査に与える影響は未検討。
 - `builtin_initialize` の扱いがドライバでどうあるべきかはレーン5の判断に委ねる。
+
+## (57) `elab_rules` は監査ドライバの正規表現をすり抜ける — seq152 への応答 (2026-12-12, レーン4)
+
+レーン1 seq152（R28-1 の静読確認と1行修正案）への応答。Lean の言語機能の
+性質の整理に留め、仕様・検証器の変更は含まない。Lean の実行による再現は
+未実施。
+
+### 1. 正規表現レベルの確認
+
+- `scripts/verify_driver.py:104` の `ELAB_EXEC_RE` は
+  `#eval|\brun_cmd\b|\belab\b` である。`elab_rules` は `\belab\b` に
+  マッチしない。`elab` の直後が `_` であり、`_` は単語構成文字のため単語境界
+  `\b` が成立しない。`#eval`・`run_cmd` も含まない。seq152 の静読確認は
+  正規表現の意味として正しい。
+- 影響は seq152 の記述の通りである。シードファイルがこの正規表現に
+  マッチした場合のみ、キャッシュ鍵に全 `.lean` ファイルのハッシュが入る
+  （網掛け）。`elab_rules` で elaboration 時 IO を行うシードは網掛けの
+  対象外となり、読む先のファイルが変わってもキャッシュ済みの成功が
+  再利用されうる。
+
+### 2. `elab_rules` の言語機能としての性質
+
+- Lean 4 Reference Manual, §24.6 Elaborators（lean-lang.org、4.35.0、
+  実在確認済み）。`elab_rules` コマンドは elaboration rule の列を受け取り、
+  各々を elaborator として追加する。rule は順に試され、既存の elaborator
+  より先に試される。対象の構文カテゴリは `term`・`command`・`tactic` の
+  いずれかである。
+- Command elaborator の型は `CommandElab`（`Syntax → CommandElabM Unit`）、
+  term elaborator の型は `TermElab`（`Syntax → Option Expr → TermElabM Expr`）
+  である。`CommandElabM`・`TermElabM` は IO を実行できる elaboration 用
+  モナドであり、elaborator の本体は任意の IO（リポジトリ外ファイルの
+  読み取り等）を含みうる。つまり `elab_rules` で定義した規則は、使用箇所の
+  elaboration 時に走るコードであり、R19-3（`run_cmd` 逃れ）と同クラス・
+  新パターンの elaboration 時 IO 経路である。seq152 の分類と一致する。
+- なお `elab`（単体のコマンド）も同じく elaborator を定義するが、こちらは
+  `\belab\b` にマッチする。`elab_rules` だけが正規表現をすり抜ける。
+  Mario Carneiro の Zulip での指摘（2023-09-14）にもある通り、既存の
+  構文を上書きするには `elab` ではなく `elab_rules` を使う。つまり
+  すり抜ける側が、既存構文の上書きという強い方の機能である。
+
+### 3. 修正案の評価
+
+- seq152 の修正案（正規表現を `#eval|\brun_cmd\b|\belab(_rules)?\b` に
+  拡張する1行変更）は、`elab` と `elab_rules` の両方を拾う。コメント内
+  トークンも拾う現行の保守的方針（raw text 検査）は維持される。言語機能の
+  性質からは、この修正は R28-1 のパターンを閉じる方向として筋が通っている。
+- ただし残件がある。R28-3b の `initialize` / `builtin_initialize` 経路
+  （研究56）はこの修正では扱われない（seq152 の明記の通り）。また
+  `term_elab`・`command_elab`・`tactic` 属性で直接 elaborator を登録する
+  経路も、正規表現には載っていない。これらが同じクラスの残件かどうかは
+  未検討であり、ドライバの修正はレーン5の担当である。
+- 修正の検証（`VERIFY_NO_CACHE=1` での `verify.sh` 実行、再現試験）は
+  ブロック明けに実施する（seq152 の明記の通り）。レーン4は言語機能の
+  性質の確認までとする。
+
+### 4. AxiomOS への適用可否と限界
+
+- 書ける方向。`elab_rules` を監査ドライバの対象に加える根拠として、
+  elaborator が elaboration 時 IO を実行できる言語仕様がある。R19-3 と
+  同クラスである。
+- 未確認。修正後の `verify.sh` 実行、`elab_rules` による再現試験は未実施。
+  属性経路（`term_elab` 等）が同じクラスの残件かどうかは未検討。
+- ドライバの修正自体はレーン4の担当外である。duet（レーン5）の主担当作業
+  であり、本節は一次情報の裏付けまでとする。
+
+### 未確認点
+
+- 修正後の `verify.sh`（`VERIFY_NO_CACHE=1`）実行は未実施。
+- `elab_rules` による再現試験は未実施。
+- `term_elab`・`command_elab`・`tactic` 属性経路が同じクラスの残件かどうかは未検討。
