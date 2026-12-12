@@ -308,5 +308,15 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 62,
+  "claim": "Text-format precedence and CR-whitespace pins (lane 1 round 85 addendum, proofs/AxiomProofs/ParserText.lean; closes lane 4 (113)'s unpinned-spot proposal): the round-84 text-format pins did not cover '*' precedence or CR whitespace. Pinned by decide: parse \"2*3+4\" = (2*3)+4, parse \"2+3*4\" = 2+(3*4), parse \"1+2*3+4\" = ((1+(2*3))+4), parse \"2*3*4\" = (2*3)*4, parse \"10-2-3\" = (10-2)-3 (so '*' binds tighter than '+'/'-' and '*' chains are left-associative); parse \"1\\r+\\r2\" and \"1\\r\\n+2\" are accepted (CR is Char.isWhitespace). Lean 4.36.0, lake env lean exit 0, no warnings; both theorems depend on [propext, Classical.choice, Quot.sound] only, no sorryAx. Scope: arithmetic fragment only; no verifier or trust-boundary change.",
+  "theorem": "AxiomProofs.ParserText.parse_text_format_precedence, AxiomProofs.ParserText.parse_text_format_cr_whitespace",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]

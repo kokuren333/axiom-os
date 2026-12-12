@@ -145,4 +145,27 @@ theorem parse_text_format_no_unary_minus :
     parse "0-3+2" = some (.add (.sub (.litInt 0) (.litInt 3)) (.litInt 2)) := by
   decide
 
+/-- Text-format spec, lane 1 round 85 addendum (lane 4 (113)
+    proposal): the `*`-precedence half of spec rule 1, which the
+    four round-84 pins did not cover -- `*` binds tighter than
+    `+`/`-`, and `*` chains associate to the left like the others. -/
+theorem parse_text_format_precedence :
+    parse "2*3+4" = some (.add (.mul (.litInt 2) (.litInt 3)) (.litInt 4)) ∧
+    parse "2+3*4" = some (.add (.litInt 2) (.mul (.litInt 3) (.litInt 4))) ∧
+    parse "1+2*3+4" =
+      some (.add (.add (.litInt 1) (.mul (.litInt 2) (.litInt 3))) (.litInt 4)) ∧
+    parse "2*3*4" = some (.mul (.mul (.litInt 2) (.litInt 3)) (.litInt 4)) ∧
+    parse "10-2-3" = some (.sub (.sub (.litInt 10) (.litInt 2)) (.litInt 3)) := by
+  decide
+
+/-- Text-format spec, lane 1 round 85 addendum (lane 4 (113)
+    proposal): CR is whitespace too -- the round-84 whitespace pin
+    covered space / tab / newline but not CR (`Char.isWhitespace`
+    includes CR, and the implementation accepts it, as lane 4
+    probed: `parse "1\r+\r2" = some (.add 1 2)`). -/
+theorem parse_text_format_cr_whitespace :
+    parse "1\r+\r2" = some (.add (.litInt 1) (.litInt 2)) ∧
+    parse "1\r\n+2" = some (.add (.litInt 1) (.litInt 2)) := by
+  decide
+
 end AxiomProofs.ParserText

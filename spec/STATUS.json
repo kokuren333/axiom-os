@@ -586,6 +586,15 @@
       ]
     },
     {
+      "claim": "Text-format precedence and CR-whitespace pins (lane 1 round 85 addendum, proofs/AxiomProofs/ParserText.lean; closes lane 4 (113)'s unpinned-spot proposal): the round-84 text-format pins did not cover '*' precedence or CR whitespace. Pinned by decide: parse \"2*3+4\" = (2*3)+4, parse \"2+3*4\" = 2+(3*4), parse \"1+2*3+4\" = ((1+(2*3))+4), parse \"2*3*4\" = (2*3)*4, parse \"10-2-3\" = (10-2)-3 (so '*' binds tighter than '+'/'-' and '*' chains are left-associative); parse \"1\\r+\\r2\" and \"1\\r\\n+2\" are accepted (CR is Char.isWhitespace). Lean 4.36.0, lake env lean exit 0, no warnings; both theorems depend on [propext, Classical.choice, Quot.sound] only, no sorryAx. Scope: arithmetic fragment only; no verifier or trust-boundary change.",
+      "theorem": "AxiomProofs.ParserText.parse_text_format_precedence, AxiomProofs.ParserText.parse_text_format_cr_whitespace",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
       "claim": "Weight-binding session entry prototype (lane 2 round 62, astra t11 seq409 priority 1, R60-3 session path; Ren seq370 #6 conditionally adopted): new module src/AxiomVM/SessionEntry.lean — CheckedArtifact (Raw + the weight bound its inspection used + proof the bound covers the Raw weight + the exact compile output of the gate-accepted elaboration) and a module-fixed sessionCap = 20; sessionBoot re-checks the artifact's weight bound against the session cap before admitting its code via bootSession (over-cap refused in general: sessionBoot_none_of_over_cap; within-cap admitted: sessionBoot_some_of_within_cap). No entry point takes a bare List Instr. Test file tests/SessionEntryPrototype.lean: cap-23 and cap-1000 inspections of ones21 7 compile to the identical 15-instruction list (no cap label on the artifact); the cap-20 session entry refuses both over-cap artifacts (sessionBoot = none) and admits the legitimate cap-20 artifact (ones21 6, weight 20, 13 instructions), which runs to 7 inside the session (refuse_then_legitimate_runs); the same 15 instructions detached from the Raw pass checkBoot + restoreCheck and run under tick to 8 (R21-3 gap restated; attack side is lane 3 round 62 WeightMixAttack). sessionSpawn spawns through a session with the child code as a CheckedArtifact and the parent's rights checked by spawn including the #91 second-level delegate rule (a parent with only the first-level delegate cannot spawn the child). Direction (a) (making this the only public path) is not implemented and needs Ren approval; the other 8 operations' general preservation theorems remain unproved.",
       "theorem": "AxiomVM.Kernel.sessionBoot_none_of_over_cap / sessionBoot_some_of_within_cap / artifactState_restoreCheck / refuse_then_legitimate_runs (tests/SessionEntryPrototype.lean)",
       "axioms": [
