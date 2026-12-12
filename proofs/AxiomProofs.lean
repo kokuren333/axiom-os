@@ -5,6 +5,7 @@ import AxiomProofs.BranchSteps
 import AxiomProofs.Checker
 import AxiomProofs.CheckerCost
 import AxiomProofs.Completeness
+import AxiomProofs.ConfigMatchGap
 import AxiomProofs.DeepMagnitude
 import AxiomProofs.DeepSize
 import AxiomProofs.Entry
