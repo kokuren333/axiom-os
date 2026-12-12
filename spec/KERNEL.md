@@ -171,6 +171,27 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
     ビルド時 example: maxChannels 1 で新規チャネル拒否・既存
     チャネル送信成功。
 
+19. **IPC ワイヤフレームとバイト上限**（`packValue` / `unpackValue` /
+    `sendWire` / `WireFormed` / `WellFormed.totalWireBytes_le`）:
+    レーン3 §J の留保（件数上限からバイト上限は出ない）と
+    クエストスレッド seq 11（kokuren-dot の提案）への応答。
+    IPC 境界だけに固定幅フレーム `WireValue`（タグ1バイト＋
+    ペイロード8バイト＝9バイト）を置き、64bit 範囲外の値は
+    切り詰めず拒否する（`sendWire_rejects_out_of_range`、キュー不変）。
+    受理値は正確に戻る（`unpackValue_packValue` /
+    `packValue_unpackValue`、受理条件は
+    `packValue_nat_none_iff` / `packValue_int_none_iff` で正確）。
+    全キュー値が pack 可能な `WireFormed` は sendWire / recvMsg /
+    tick / spawn で保存され、well-formed かつ wire-formed で
+    エントリ数上限内の状態では滞留フレーム総長 ≤
+    `9 * maxChannels * capacity` バイト。ただしこれは提案する
+    直列化形式の上限であり、Lean ヒープやカーネル全体のメモリ
+    上限ではない。生の `sendMsg` 経路は依然 pack 不可値を許す
+    （`sendWire` を唯一の入口にすることは信頼境界への組み込み
+    提案として人間承認待ち）。フレームのバイト列レイアウト自体は
+    未実装。ビルド時 example: 境界値（2^64-1 / -2^63 / 2^63-1 受理、
+    その外側拒否）と範囲外送信拒否・範囲内送信の正確なキュー投入。
+
 finished / trapped 履歴の増大は、プロセス総数保存
 （`tick_count_preserved`）により spawn 済み総数以下に抑えられるが、
 履歴自体への独立した上限・破棄方針は未定である。
@@ -179,9 +200,11 @@ finished / trapped 履歴の増大は、プロセス総数保存
 
 - IPC のブロッキング受信・待機キュー、チャネル所有権の生成/破棄:
   未実装（非ブロッキングFIFOモデルのみ）。キュー長上限（17）と
-  チャネル数上限・総メッセージ数上限（18）は証明済みだが、
-  1 メッセージのサイズは無制限であり、バイト単位の総メモリ境界は
-  未閉鎖
+  チャネル数上限・総メッセージ数上限（18）とワイヤフレーム
+  バイト上限（19、`sendWire` 経由・wire-formed 状態のみ）は
+  証明済みだが、生の `sendMsg` 経路の 1 メッセージサイズは
+  無制限であり、ヒープ／カーネル全体のメモリ境界は未閉鎖。
+  フレームのバイト列エンコード／デコードは未実装
 - 実行中プロセス間の Capability 譲渡・失効（revocation）: 未実装
 - 公平性（ラウンドロビン順序以上の保証、飢餓回避の定理）: 未証明
   （quantum ≥ 1 の進行・最終的な ready 空化は証明済み。quantum 0 の

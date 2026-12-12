@@ -218,6 +218,15 @@
         "Classical.choice",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "M3 wire-frame IPC byte bound: WireValue fixed frame (1-byte tag + 8-byte payload = 9 bytes) at IPC boundary only; packValue accepts exactly 64-bit-representable values (nat < 2^64, -2^63 <= int < 2^63, any bool) and rejects out-of-range without truncation; unpack(pack v)=v and pack(unpack w)=w for valid w; sendWire gates sendMsg (out-of-range rejected with no successor state, accepted value queued exactly); WireFormed (every queued value packable) preserved by sendWire/recvMsg/tick/spawn; well-formed wire-formed state within channel-entry bound has total queued frame bytes <= 9*maxChannels*capacity. Bound is the proposed serialization format only, not Lean heap or whole-kernel memory; raw sendMsg still admits unpackable values (sendWire as sole entry awaits trust-boundary human approval); frame byte-layout encode/decode not built",
+      "theorem": "AxiomVM.Kernel.packValue_some_valid / unpackValue_packValue / packValue_unpackValue / packValue_nat_none_iff / packValue_int_none_iff / sendWire_rejects_out_of_range / sendWire_eq_sendMsg / sendWire_queue / sendWire_wireFormed / recvMsg_wireFormed / tick_wireFormed / spawn_wireFormed / WellFormed.totalWireBytes_le",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [
@@ -228,7 +237,7 @@
     "VM compile of lam/app/repeat (closures/loops not built); jump instructions (ite uses both-branch select, pure fragment only)",
     "VM compact binary encoding (LEB128 etc.), byte packing and file format (v0 unary bitstream only); heap memory bound (stack bound only)",
     "VM stack budget (stackDepth) minimality (sufficiency only); value-dependent budget for repeat dynamic count (loops not built)",
-    "capability model integration into Proof Gate / language effects (model only, human approval pending); IPC blocking/wait queues, channel creation/destruction (non-blocking FIFO only); queue-length and channel-entry bounds proved (total queued messages <= maxChannels*capacity in well-formed states), but single-message Value size unbounded so byte-level total memory bound not closed; capability grant/revocation (not built)",
+    "capability model integration into Proof Gate / language effects (model only, human approval pending); IPC blocking/wait queues, channel creation/destruction (non-blocking FIFO only); queue-length, channel-entry and wire-frame byte bounds proved (total queued frames <= 9*maxChannels*capacity bytes in well-formed wire-formed states via sendWire), but raw sendMsg still admits unpackable values and heap/whole-kernel memory bound not closed; frame byte-layout encode/decode not built; capability grant/revocation (not built)",
     "scheduler fairness beyond round-robin order, priority/deadlines, per-process lifetime fuel budget (not proved/built)"
   ],
   "assumptions": [

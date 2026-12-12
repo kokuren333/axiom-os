@@ -74,7 +74,11 @@ Channel entries are likewise bounded by the kernel-fixed
 `maxChannels`, and in a well-formed state within the entry bound
 the total queued message count is at most
 `maxChannels * capacity` (`WellFormed.totalQueued_le`).  That bounds message count, not
-bytes: one message's `Value` size is still unbounded.
+bytes: one message's `Value` size is still unbounded on the raw
+`sendMsg` path.  The third slice below adds a fixed-width
+`WireValue` frame at the IPC boundary (`sendWire`): in a
+wire-formed state total queued frame bytes are at most
+`9 * maxChannels * capacity` (`WellFormed.totalWireBytes_le`).
 Not modelled (see `spec/KERNEL.md`): capability grant
 or revocation between running processes, blocking receive, priority/fairness beyond
 round-robin order, heap bounds, effects in the language, and any
@@ -1548,6 +1552,261 @@ example :
     (sendMsg st 1 8 (.nat 1)).isNone = true
       ∧ (sendMsg st 1 7 (.nat 1)).isSome = true := by
   decide
+
+/-! ## Wire values: IPC payload byte bound (M3, third slice)
+
+Lane 3 round 5 (`spec/ANTITHESIS.md` §J) and the quest thread
+(kokuren-dot, seq 11) noted that `WellFormed.totalQueued_le` bounds
+the *count* of queued messages, not bytes, because a queued `Value`
+is arbitrary precision.  This slice puts a fixed-width frame at the
+IPC boundary only -- `AxiomLang`/`AxiomVM` values themselves are
+unchanged:
+
+- `WireValue` is the proposed serialization frame: a 1-byte type tag
+  plus an 8-byte fixed-width payload, `frameBytes = 9` for every
+  constructor.  This is a bound on the *proposed wire format*, not on
+  Lean heap size or whole-kernel memory (channel ids, metadata and
+  runtime representation are outside it).
+- `packValue` accepts exactly the values representable in 64 bits
+  (unsigned for `nat`, signed two's-complement range for `int`, any
+  `bool`) and rejects the rest with `none` -- no truncation.
+- `sendWire` is `sendMsg` gated by `packValue`: an out-of-range
+  value is rejected before any queue is touched
+  (`sendWire_rejects_out_of_range`), and an accepted value is queued
+  exactly (`sendWire_queue`), since `unpackValue (pack) = id` on
+  accepted values.
+- `WireFormed st` says every queued value is packable.  It is
+  preserved by `sendWire`, `recvMsg`, `tick` and `spawn`, so a state
+  that starts wire-formed and only sends via `sendWire` keeps every
+  queued message within one 9-byte frame.  Combined with
+  `WellFormed.totalQueued_le`, total queued frame bytes are at most
+  `9 * maxChannels * capacity`
+  (`WellFormed.totalWireBytes_le`).
+
+Not claimed: the raw `sendMsg` path still admits unpackable values
+(it is the lower layer `sendWire` gates); making `sendWire` the only
+IPC entry is part of the trust-boundary integration proposal awaiting
+human approval.  No byte-level encoding/decoding of frames is built
+yet -- `WireValue` fixes the frame shape and range, not a byte
+layout. -/
+
+/-- Fixed-width IPC frame: 1-byte tag + 8-byte payload.  The payload
+    fields are still arbitrary-precision in the model; `valid`
+    states the 64-bit range a real frame can carry, and only
+    `packValue` constructs frames from values. -/
+inductive WireValue where
+  | nat64 (n : Nat)
+  | int64 (i : Int)
+  | bool (b : Bool)
+deriving DecidableEq, Repr
+
+/-- A frame is valid iff its payload fits the fixed width. -/
+def WireValue.valid : WireValue → Prop
+  | .nat64 n => n < 2 ^ 64
+  | .int64 i => -(2 ^ 63 : Int) ≤ i ∧ i < 2 ^ 63
+  | .bool _ => True
+
+/-- Serialized frame size in bytes: tag (1) + payload (8), the same
+    for every constructor. -/
+def WireValue.frameBytes (_ : WireValue) : Nat := 9
+
+theorem WireValue.frameBytes_eq (w : WireValue) :
+    w.frameBytes = 9 := rfl
+
+/-- Pack a value into a wire frame, rejecting (never truncating)
+    values outside the 64-bit range. -/
+def packValue : Value → Option WireValue
+  | .nat n => if n < 2 ^ 64 then some (.nat64 n) else none
+  | .int i =>
+      if -(2 ^ 63 : Int) ≤ i ∧ i < 2 ^ 63 then some (.int64 i)
+      else none
+  | .bool b => some (.bool b)
+
+/-- The value a frame carries back across the IPC boundary. -/
+def unpackValue : WireValue → Value
+  | .nat64 n => .nat n
+  | .int64 i => .int i
+  | .bool b => .bool b
+
+theorem packValue_some_valid {v : Value} {w : WireValue}
+    (h : packValue v = some w) : w.valid := by
+  cases v with
+  | nat n =>
+      simp only [packValue] at h
+      split at h
+      · injection h with h; subst h; assumption
+      · simp at h
+  | int i =>
+      simp only [packValue] at h
+      split at h
+      · injection h with h; subst h; assumption
+      · simp at h
+  | bool b =>
+      simp only [packValue] at h
+      injection h with h; subst h; trivial
+
+theorem unpackValue_packValue {v : Value} {w : WireValue}
+    (h : packValue v = some w) : unpackValue w = v := by
+  cases v with
+  | nat n =>
+      simp only [packValue] at h
+      split at h
+      · injection h with h; subst h; rfl
+      · simp at h
+  | int i =>
+      simp only [packValue] at h
+      split at h
+      · injection h with h; subst h; rfl
+      · simp at h
+  | bool b =>
+      simp only [packValue] at h
+      injection h with h; subst h; rfl
+
+theorem packValue_unpackValue {w : WireValue} (h : w.valid) :
+    packValue (unpackValue w) = some w := by
+  cases w with
+  | nat64 n => simp [unpackValue, packValue, WireValue.valid] at h ⊢; exact h
+  | int64 i => simp [unpackValue, packValue, WireValue.valid] at h ⊢; exact h
+  | bool b => rfl
+
+/-- Exact acceptance: a value packs iff it is in range. -/
+theorem packValue_nat_none_iff {n : Nat} :
+    packValue (.nat n) = none ↔ 2 ^ 64 ≤ n := by
+  simp [packValue]
+
+theorem packValue_int_none_iff {i : Int} :
+    packValue (.int i) = none ↔ i < -(2 ^ 63 : Int) ∨ 2 ^ 63 ≤ i := by
+  simp [packValue]; omega
+
+/-- IPC send through the wire gate: pack first, then the existing
+    capability/capacity/channel checks of `sendMsg`. -/
+def sendWire (st : KernelState) (pid chan : Nat) (v : Value) :
+    Option KernelState :=
+  (packValue v).bind fun w => sendMsg st pid chan (unpackValue w)
+
+/-- Out-of-range values are rejected outright: no successor state,
+    so no queue changes. -/
+theorem sendWire_rejects_out_of_range {st : KernelState}
+    {pid chan : Nat} {v : Value} (h : packValue v = none) :
+    sendWire st pid chan v = none := by
+  simp [sendWire, h]
+
+/-- An accepted wire send is exactly a `sendMsg` of the original
+    value: packing loses nothing. -/
+theorem sendWire_eq_sendMsg {st : KernelState} {pid chan : Nat}
+    {v : Value} {w : WireValue} (h : packValue v = some w) :
+    sendWire st pid chan v = sendMsg st pid chan v := by
+  simp [sendWire, h, unpackValue_packValue h]
+
+theorem sendWire_queue {st st' : KernelState} {pid chan : Nat}
+    {v : Value} (h : sendWire st pid chan v = some st') :
+    queueOf st'.boxes chan = queueOf st.boxes chan ++ [v]
+      ∧ (packValue v).isSome = true := by
+  unfold sendWire at h
+  cases hp : packValue v with
+  | none => simp [hp] at h
+  | some w =>
+      simp only [hp, Option.bind_some] at h
+      rw [unpackValue_packValue hp] at h
+      exact ⟨(sendMsg_queue h).1, by simp⟩
+
+/-- Every queued value fits in one wire frame. -/
+def WireFormed (st : KernelState) : Prop :=
+  ∀ chan v, v ∈ queueOf st.boxes chan → (packValue v).isSome = true
+
+theorem sendWire_wireFormed {st st' : KernelState} {pid chan : Nat}
+    {v : Value} (hw : WireFormed st)
+    (h : sendWire st pid chan v = some st') : WireFormed st' := by
+  obtain ⟨hqueue, hpack⟩ := sendWire_queue h
+  have hsend : sendMsg st pid chan v = some st' := by
+    unfold sendWire at h
+    cases hp : packValue v with
+    | none => simp [hp] at h
+    | some w =>
+        simp only [hp, Option.bind_some] at h
+        rwa [unpackValue_packValue hp] at h
+  intro c x hx
+  by_cases hc : c = chan
+  · rw [hc, hqueue] at hx
+    simp only [List.mem_append, List.mem_singleton] at hx
+    rcases hx with hx | rfl
+    · exact hw chan x hx
+    · exact hpack
+  · rw [sendMsg_other_unchanged hc hsend] at hx
+    exact hw c x hx
+
+theorem recvMsg_wireFormed {st st' : KernelState} {pid chan : Nat}
+    {v : Value} (hw : WireFormed st)
+    (h : recvMsg st pid chan = some (v, st')) : WireFormed st' := by
+  obtain ⟨rest, hold, hnew, hother, -⟩ := recvMsg_fifo h
+  intro c x hx
+  by_cases hc : c = chan
+  · rw [hc, hnew] at hx
+    exact hw chan x (by rw [hold]; exact List.mem_cons_of_mem v hx)
+  · rw [hother c hc] at hx
+    exact hw c x hx
+
+theorem tick_wireFormed (quantum : Nat) {st : KernelState}
+    (hw : WireFormed st) : WireFormed (tick quantum st) := by
+  intro c x hx
+  rw [tick_boxes] at hx
+  exact hw c x hx
+
+theorem spawn_wireFormed {parent child : Process}
+    {st st' : KernelState} (hw : WireFormed st)
+    (h : spawn parent child st = some st') : WireFormed st' := by
+  intro c x hx
+  rw [spawn_boxes h] at hx
+  exact hw c x hx
+
+/-- Total serialized size of all queued frames, at 9 bytes each.
+    Meaningful as a byte bound for `WireFormed` states, where every
+    queued value really does fit in one frame. -/
+def totalWireBytes (boxes : Mailboxes) : Nat :=
+  9 * totalQueued boxes
+
+/-- The byte bound the count bound could not give: in a well-formed,
+    wire-formed state within the channel-entry bound, all queued
+    frames together serialize to at most
+    `9 * maxChannels * capacity` bytes.  This bounds the proposed
+    wire format only, not heap or whole-kernel memory. -/
+theorem WellFormed.totalWireBytes_le {st : KernelState}
+    (hwf : WellFormed st) (_hw : WireFormed st)
+    (hboxes : st.boxes.length ≤ st.maxChannels) :
+    totalWireBytes st.boxes ≤ 9 * st.maxChannels * st.capacity := by
+  unfold totalWireBytes
+  have h := hwf.totalQueued_le hboxes
+  calc 9 * totalQueued st.boxes
+      ≤ 9 * (st.maxChannels * st.capacity) :=
+        Nat.mul_le_mul_left 9 h
+    _ = 9 * st.maxChannels * st.capacity := (Nat.mul_assoc 9 _ _).symm
+
+/-- Boundary values: the largest/smallest representable payloads
+    pack, the first values outside do not. -/
+example :
+    (packValue (.nat (2 ^ 64 - 1))).isSome = true
+      ∧ packValue (.nat (2 ^ 64)) = none
+      ∧ (packValue (.int (-(2 ^ 63 : Int)))).isSome = true
+      ∧ (packValue (.int (2 ^ 63 - 1))).isSome = true
+      ∧ packValue (.int (2 ^ 63 : Int)) = none
+      ∧ packValue (.int (-(2 ^ 63 : Int) - 1)) = none := by
+  decide
+
+/-- Wire gate end to end: an out-of-range send is rejected with the
+    queue untouched (no successor state), an in-range send queues
+    the exact value. -/
+example :
+    let sender : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.send 7], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [sender], finished := [], trapped := [],
+        boxes := [(7, [])] }
+    (sendWire st 1 7 (.nat (2 ^ 64))).isNone = true
+      ∧ ((sendWire st 1 7 (.int (-5))).map
+          (fun st' => queueOf st'.boxes 7)) = some [.int (-5)] := by
+  decide
+
 
 /-! ## Examples (checked at build time) -/
 
