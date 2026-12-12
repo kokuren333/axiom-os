@@ -20,12 +20,13 @@
 ## モデル
 
 - `Cap`: `send chan` / `recv chan` / `spawn` / `emitLog`。
-  チャネル名を持つが、IPC（送受信そのもの）は未実装。
 - `Process`: pid、VM 命令列、プロセス私有の環境・スタック、
   スタック上限、Capability リスト。環境・スタックはプロセスごとの
   値であり、他プロセスのメモリを名指しする手段はモデル内にない。
 - `KernelState`: ready キュー（スケジュール順）、finished
-  （pid, 最終スタック）、trapped（pid, trap）の記録。
+  （pid, 最終スタック）、trapped（pid, trap）の記録、IPC
+  メールボックス `boxes`。メールボックスを状態の内側に置くことで、
+  送受信の権限は状態内の実在プロセス記録から引く。
 - `execPartial`: 最大 quantum 命令だけ実行し、サスペンド時は残り
   命令列を保持して再開可能にする（既存 `exec` は `outOfFuel` で残り
   コードを捨てるため再開できない）。
@@ -34,16 +35,27 @@
   不変）、完了・trap ならそれぞれの記録へ移す。決定論的であることは
   純粋関数であることによる構成上の性質で、独立の定理としては主張
   しない。
-- `spawn`: 親が `spawn` Capability を持ち、子の Capability が親の
-  部分集合である場合のみ子を ready 末尾に追加する。
+- `spawn`: 親が `st.ready` に在籍し `spawn` Capability を持ち、子の
+  Capability が親の部分集合であり、子の pid が ready / finished /
+  trapped のいずれとも重複せず、子の初期スタック長が自身の
+  `maxStack` 以内である場合のみ、子を ready 末尾に追加する
+  （レーン3第3回攻撃 `spec/ANTITHESIS.md` §H への界面強化。
+  捏造した親の値・重複 pid・上限超過スタックの子は拒否される。
+  子の code / env 長への上限は、モデルに予算パラメータが無いため
+  未検査であり、残課題として明記する）。
 - `attenuate`: 既存プロセスの Capability を部分集合へ落とす操作。
   増やす操作はモデル内に存在しない。
-- IPC（M3第二スライス）: `Mailboxes` はチャネル→FIFOキュー（`Value` の
-  リスト）の連想リスト。`sendMsg` は `Cap.send chan`、`recvMsg` は
-  `Cap.recv chan` を当該チャネルについて要求し、なければ `none`。
-  送信は末尾追加、受信は先頭を取り出し（空なら `none`、非ブロッキング）。
-  メッセージは `Value` のみで Capability を運べない（譲渡は未モデル化）。
-  キュー長は無制限（上限は未実装、資源境界として残課題）。
+- IPC（M3第二スライス、§H後に強化）: `Mailboxes` はチャネル→
+  FIFOキュー（`Value` のリスト）の連想リストで、`KernelState.boxes`
+  に保持する。`sendMsg` / `recvMsg` は pid を受け取り、`st.ready`
+  内の実在プロセス記録から Capability を引く（呼び出し側が渡した
+  プロセス値からは読まない。実在しない pid は送受信とも `none`）。
+  送信は末尾追加、受信は先頭を取り出し（空なら `none`、
+  非ブロッキング）。重複したチャネルエントリは `queueOf` が
+  連結として読み、`setQueue` が単一エントリへ正規化するため、
+  メッセージの影隠れ・喪失は起きない。メッセージは `Value` のみで
+  Capability を運べない（譲渡は未モデル化）。キュー長は無制限
+  （上限は未実装、資源境界として残課題）。
 
 ## 証明済み（2026-12-12、M3第一スライス）
 
@@ -87,12 +99,51 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
 ビルド時 example: 権限ある送受信の往復、他チャネル権限しかない
 プロセスの送受信拒否。
 
+## 証明済み（2026-12-12、レーン3第3回攻撃 §H への界面強化）
+
+13. **spawn の界面条件**（`spawn_requires` / `spawn_not_resident` /
+    `spawn_duplicate_pid` / `spawn_stack_over`）: 成功には親の
+    ready 在籍、Capability 部分集合、親の `spawn` 保有、子 pid の
+    ready / finished / trapped に対する鮮度、子初期スタックの
+    上限内であることが必要。捏造親・重複 pid・上限超過子は
+    それぞれ `none`。
+14. **IPC の実在性**（`sendMsg_requires_cap` / `recvMsg_requires_cap`
+    の強化形、`sendMsg_not_resident` / `recvMsg_not_resident`、
+    `sendMsg_no_cap` / `recvMsg_no_cap`）: 成功には pid に対応する
+    実在プロセスが当該チャネルの Capability を持つことが必要。
+    実在しない pid、権限を持たない実在プロセスは `none`。
+    FIFO・他チャネル不変・空受信・送受信往復（9〜12）は状態結合形で
+    再証明済み。重複チャネルでも喪失しないことは `queueOf` の
+    連結意味論と `recvMsg_fifo` から従い、敵対テストで固定した。
+15. **進行（liveness）**（`tick_measure_lt` /
+    `runTicks_ready_empty_of_measure_le`）: quantum ≥ 1 では
+    非空 ready への tick が進行測度（残コード長合計＋ready 数）を
+    厳密に減らし、測度回以内の tick で ready が空になる
+    （全プロセスが完了か trap）。quantum 0 は保証の外であり、
+    無進捗であることを敵対テストで固定したままである。
+16. **WellFormed 保存**（`tick_wellFormed` / `spawn_wellFormed` /
+    `sendMsg_wellFormed` / `recvMsg_wellFormed`）: ready pid の
+    一意性、チャネルエントリの一意性、全 ready スタックの上限内
+    性は各操作で保存される。初期状態が不正な場合の修復は主張
+    しない（重複チャネル自体は 14 の通り無喪失に扱われる）。
+
+敵対テスト `tests/adversarial/Adversarial.lean` Round 3 節は、
+上記強化に合わせて同じ攻撃を「塞がれた側」の期待値へ更新した
+（元の再現はコミット `0f4dc52` と `spec/ANTITHESIS.md` §H に残る）。
+finished / trapped 履歴の増大は、プロセス総数保存
+（`tick_count_preserved`）により spawn 済み総数以下に抑えられるが、
+履歴自体への独立した上限・破棄方針は未定である。
+
 ## 未検証・未実装（正直な列挙）
 
 - IPC のブロッキング受信・待機キュー、チャネル所有権の生成/破棄、
   キュー長上限（資源境界）: 未実装（非ブロッキングFIFOモデルのみ）
 - 実行中プロセス間の Capability 譲渡・失効（revocation）: 未実装
 - 公平性（ラウンドロビン順序以上の保証、飢餓回避の定理）: 未証明
+  （quantum ≥ 1 の進行・最終的な ready 空化は証明済み。quantum 0 の
+  無進捗は保証外として明示）
+- 子プロセスの code / env 長への資源上限、finished / trapped
+  履歴の上限・破棄方針: 未実装・未定
 - 優先度・期限・実時間スケジューリング: 未実装
 - ヒープ上限、プロセスごとの総燃料予算（生涯予算）: 未実装
   （quantum あたりの上限のみ証明済み）

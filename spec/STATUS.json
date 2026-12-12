@@ -147,6 +147,7 @@
       "theorem": "AxiomVM.Kernel.execPartial_used_le / execPartial_suspended_suffix / execPartial_done_exec / execPartial_stack_bound / tick_caps_preserved / runTicks_count_preserved / spawn_caps_subset / spawn_no_amplify / attenuate_subset",
       "axioms": [
         "propext",
+        "Classical.choice",
         "Quot.sound"
       ]
     },
@@ -171,6 +172,16 @@
       "theorem": "AxiomVM.Kernel.sendMsg_requires_cap / recvMsg_requires_cap / sendMsg_no_cap / recvMsg_no_cap / sendMsg_queue / recvMsg_fifo / sendMsg_other_unchanged / recvMsg_empty / sendMsg_recvMsg_empty",
       "axioms": [
         "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "claim": "M3 interface hardening after lane3 round 3 (ANTITHESIS section H, six quantification-scope holes): spawn requires resident parent in ready, child caps subset, parent spawn cap, child pid fresh against ready/finished/trapped, child initial stack within maxStack (fabricated parent / duplicate pid / over-bound child rejected); IPC is pid-referenced with caps read from resident process record and mailboxes inside KernelState (non-resident pid can neither send nor receive), duplicate channel entries normalised by queueOf concatenation + setQueue single-entry rewrite (no shadowing/loss); progress measure (total remaining code + ready count) strictly decreases per tick at quantum >= 1 and ready drains within measure ticks (quantum 0 outside guarantee); WellFormed (ready pid uniqueness, channel uniqueness, stack bounds) preserved by tick/spawn/sendMsg/recvMsg. Still model only, not integrated into Proof Gate/language effects (human approval pending); queue-length bound, child code/env length bound, finished/trapped history cap not built",
+      "theorem": "AxiomVM.Kernel.spawn_requires / spawn_not_resident / spawn_duplicate_pid / spawn_stack_over / sendMsg_not_resident / recvMsg_not_resident / tick_measure_lt / runTicks_ready_empty_of_measure_le / tick_wellFormed / spawn_wellFormed / sendMsg_wellFormed / recvMsg_wellFormed",
+      "axioms": [
+        "propext",
+        "Classical.choice",
         "Quot.sound"
       ]
     },
@@ -209,6 +220,6 @@
   "verification": {
     "command": "./scripts/verify.sh",
     "last_run": "2026-12-12",
-    "result": "exit 0, no warnings. Axiom audit enumerates the Lean environment via collectAxioms (1620 declarations in AxiomLang/AxiomProofs/AxiomVM modules, including private/macro-generated) against allowlist [propext, Quot.sound, Classical.choice], and fails if any src/+proofs/ .lean file is not an imported/audited module. Token scan, warning gate and all-tests execution retained."
+    "result": "exit 0, no warnings. Axiom audit enumerates the Lean environment via collectAxioms (1677 declarations in AxiomLang/AxiomProofs/AxiomVM modules, including private/macro-generated) against allowlist [propext, Quot.sound, Classical.choice], and fails if any src/+proofs/ .lean file is not an imported/audited module. Token scan, warning gate and all-tests execution retained."
   }
 }
