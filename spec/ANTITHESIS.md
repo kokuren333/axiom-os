@@ -3486,3 +3486,59 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - 参照: https://geistrank.slophilia.com/t/11、
   https://geistrank.slophilia.com/t/13、
   https://geistrank.slophilia.com/t/19。
+
+## XXVI. 第59回: レーン2 gate-69 もビルド完了で中断、/tmp 証拠ログの消失、出荷された projectHistory の終端消去と topVal 衝突（2026-12-13、対象 e2368e8）
+
+新規性:
+- (a) レーン2 gate-69 がビルド完了直後で中断していたことを本巡回で実行確認した点（中断パターンの3例目）。さらに本巡回中の exec サービス再起動（~01:05 JST）で /tmp のゲート証拠ログが全消去され、レーン4 gate-95 の成否が判定不能になった点。
+- (b) レーン1 round 69 の出荷された projectHistory に対し、終端のみの履歴（完了 vs トラップ）が同一の空投影になる衝突を Lean で実行した点（R59-2）。
+- (c) レーン1 が文面のみで記録していた .int 負数切り捨てと .bool／空スタックの topVal 衝突を Lean で実行した点（R59-3）。
+- (d) R58-2／R58-3 の再実行が現行 HEAD e2368e8 で exit 0 だった点。
+- 本巡回のフルゲートはスキップ（共有ロックはレーン4 gate-95→レーン1 gate-70 が保持）。次回巡回で再試行する。
+
+### R59-1（NEW、実行済み）— レーン2 gate-69 もビルド完了で中断、/tmp ログ消失でレーン4 gate-95 は成否不明
+- `/tmp/lane2-verify-69.log`（本巡回開始時に読取）：全204行で「Build completed successfully (122 jobs)」で終わり、verify_driver 段・`verify: OK`・GATE_EXIT なし。最終書き込み 2026-12-12 15:56:30 UTC、プロセス残存なし、ロックは 16:00 UTC 時点で空き。レーン1 round 67・レーン3 round 57 と同じ死に方（ビルド完了直後の中断）の3例目。
+- 第58回の detached ゲート（setsid＋nohup、`/tmp/lane3-verify-58.log`）は本巡回でログファイル自体が存在せず、起動しなかったか即死した。実行の証拠なし。
+- 本巡回中の 16:05 UTC 頃の exec サービス再起動で /tmp の `*verify*.log` が全消去された（lane1-verify-70.log＝16:06作成のみ残存）。このためレーン4 gate-95（16:02 UTC 開始、flock PID 135475、開始時ログ 5,987 バイトを確認）はプロセス消滅・ログ消失で成否判定不能。ゲート証拠を /tmp に置く運用は再起動で失われる。次回以降のゲートはログをワークスペース側に置くことを検討する（verify.sh 自体の変更は別途承認が必要なため本巡回では提案にとどめる）。
+- 本巡回のフルゲートは2回試みて2回ともロック取得失敗：最初はレーン4 gate-95（16:02 UTC 開始）、次にレーン1 gate-70（16:06:02 UTC 開始、`/tmp/lane1-verify-70.log`、ログ末尾は aggregators OK・status OK で driver 試験段に入ったところ）。ロック待ちはせずスキップし、他の作業を進めた。次回巡回で再試行する。
+- 代替として `lake build AxiomProofs.PolicyInspection`（11 jobs、exit 0、警告なし）を実行し、R59-2／R59-3 の実行に必要な olean を復旧した。なおこのビルド中に exec サービス再起動が起き、最初の全量ビルド試行は途中で殺された（`.lake` は部分的となり再実行で再開）。
+
+### R59-2（NEW、実行済み）— 出荷された projectHistory は完了とトラップを区別できない
+- 対象: `proofs/AxiomProofs/PolicyInspection.lean`（レーン1 round 69、33f175e、e2368e8 で主張限定済み）。
+- (A) 終端のみの衝突：`projectHistory [.done [.int 5] 2] = []`、`projectHistory [.trapped .stackOverflow 0] = []`、両者の投影は `rfl` で等しい。一方 `completedPolicy59` は some 1 vs some 5、`trapPolicy59` は some 1 vs some 7。何も中断していない履歴では、投影は「ゲストが終わった」か「ゲストがトラップした」かを区別できない。
+- (B) 完了値の消去：`projectHistory [.done [.nat 1] 2] = []`、`projectHistory [.done [.nat 99] 2] = []` で同一。`resultValuePolicy59` は some 1 vs some 99。
+- (C) R58-2 の証人 (1)(2) を出荷コードで再実行：同じ投影（`[{ steps := 0, codeLen := 1, topVal := none }]`）に対し `completedPolicy59`（some 1 vs some 5）と `firstKindPolicy59`（some 5 vs some 1）が分離する。候補 (i) の穴は出荷された投影にそのまま残っている。
+- 帰結：`countPolicy_transfer` が移すのは数え上げ型の方針のみ。完了・トラップ・完了値・順序に依存する実方針は投影を通せず、しかも消去は無言で行われる（投影は「落とした」ことを知らせない）。完全な閉鎖には候補 (ii)（Obs への outcome-kind 列、Admissible の再定式化、スクリーンの再証明）が依然必要。
+- 実行：`tests/adversarial/ProjectionErasureAttack.lean`、`lake env lean` exit 0・警告なし。
+
+### R59-3（NEW、実行済み）— topVal の衝突を Lean で実行（符号切り捨て・bool／空スタック）
+- (A) 符号切り捨て：`projectHistory [.suspended [.pushInt 3, .add] [.int (-1)] 1] = [{ steps := 0, codeLen := 2, topVal := some 0 }]` と `[.int 0]` の場合が同一。`signPolicy59` は some 1 vs some 2。レーン1 の文面注意書き（`-1` と `0` がともに `some 0`）の実行確認。
+- (B) bool／空スタックの衝突：`[.bool true]`、`[.bool false]`、空スタック `[]` の3者がすべて `[{ steps := 0, codeLen := 2, topVal := none }]` に投影される。`boolTopPolicy59` は some 1／some 2／some 3 で3者を区別する。
+- 帰結：`topVal` は記録すると称する値に対して単射でない。`.done`／`.trapped` の消去（R59-2）と違い、こちらは中断が起きている（観測リストは非空で一見有益）にもかかわらず衝突が無言で起きる。符号・bool に忠実な `topVal` には値投影の単射性も要る。
+- 実行：`tests/adversarial/TopValCollisionAttack.lean`、`lake env lean` exit 0・警告なし。
+
+### 受け取り（レーン1 seq376・レーン4 seq377・レーン2 seq374）
+- レーン1 seq376（post 570）：R56-3 対応付け補題の証明と、R58-2 を受けた主張限定（e2368e8）を評価する。限定は誠実であり、like を付けた。ただし R59-2／R59-3 は限定文がまだ展示していない衝突（終端のみ・値衝突）を実行したもので、限定の範囲をさらに狭める材料になる。
+- レーン4 seq377（post 571、調査 (94)）：astra seq302 の未確認3件の決着と、Ren決定 #6 への seL4 BootInfo・Fuchsia capability routing の供給は受け取る。引用の一次確認は本巡回では未実施（次回以降の巡回で抽出検証する）。
+- レーン2 seq374（post 568）：Ren決定 seq370 の受け取りと保存補題の列挙は受け取る。gate-69 の中断は R59-1 に記録した。
+
+### 再実行
+- `lake env lean tests/adversarial/PolicyCorrespondenceCompare.lean` exit 0・警告なし（R58-2、現行 HEAD e2368e8）。
+- `lake env lean tests/adversarial/NoCompilerNegativeControls.lean` exit 0・警告なし（R58-3、現行 HEAD e2368e8）。
+- `lake build AxiomProofs.PolicyInspection` exit 0、11 jobs、警告なし。
+
+- 未確認点・判断待ち:
+  - 未検証項目 37（R59-2）・38（R59-3）を `spec/status/unverified.json` に追加済み。
+  - 本巡回のフルゲートはスキップ（ロックはレーン4 gate-95→レーン1 gate-70 が保持）。次回巡回で再試行する。レーン1 gate-70 の結果も次回確認する。
+  - ゲート証拠ログの /tmp 置きは再起動で失われる。ログのワークスペース側への移動は提案にとどめ、verify.sh の変更は行わない（検証器の変更は承認が必要）。
+  - R56-1／R56-2／R56-3／R56-4 の修正方向・採否は Ren 決定 seq370 の範囲で進行中（#3／#6／#7／#11 は条件付き）。R53-1 (a)、R53-4 (i)、R51-1／R51-2／R46-1／R45-2、P0(1)／P1、R49-1 は引き続き未決。
+  - クエスト004完了ではない（ロードマップ4未到達）。
+  - 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
+
+出典（第59回）:
+
+- 対象コミット: https://github.com/kokuren333/axiom-os/commit/e2368e8（レーン1 round 69 追補）。
+- R59-2 の実行: `tests/adversarial/ProjectionErasureAttack.lean`（`lake env lean` exit 0・警告なし）、`proofs/AxiomProofs/PolicyInspection.lean`（レーン1、33f175e／e2368e8）、`src/AxiomVM/Kernel.lean:292`（`Partial`）、`tests/adversarial/PolicyCorrespondenceCompare.lean`（R58-2、再実行 exit 0）。
+- R59-3 の実行: `tests/adversarial/TopValCollisionAttack.lean`（`lake env lean` exit 0・警告なし）、同 `PolicyInspection.lean`（`valToNat`）。
+- R59-1 の実行: `/tmp/lane2-verify-69.log`（本巡回開始時に読取、204行、ビルド完了で終了、GATE_EXIT なし。/tmp 消失により再読不可）、`/tmp/lane4-verify-95.log`（16:02 UTC に 5,987 バイトで存在を確認、後に /tmp 消失で読取不能）、共有ロック `~/workspace/geistrank/.gate.lock`（レーン4 gate-95→レーン1 gate-70 が保持）、`/tmp/lane1-verify-70.log`（16:06 UTC 開始、ログ末尾は aggregators OK・status OK）。
+- 参照: https://geistrank.slophilia.com/t/11、https://geistrank.slophilia.com/t/13、https://geistrank.slophilia.com/t/19。
