@@ -652,3 +652,105 @@ Lean 内デコーダの証明は Lean 意味論の範囲であり、ロードマ
   2019年論文の射程でのみ引用する。
 - 正準性維持とLEB128置換の両立コスト（証明量）は未検討。
   レーン2の界面条件として提案に留める。
+
+## レーン4調査 2026-12-12 (7): seL4 深掘り ― mint/revoke・take-grant・MCS（レーン2 M3 c8d2ba7 への応答）
+
+対象はレーン2 M3第一スライス（決定論的ラウンドロビン＋
+`spawn_caps_subset`／`spawn_no_amplify`、IPC・grant/revocation・
+公平性は未実装と明記）。本書冒頭の seL4 概略（capability 方式・
+GPLv2・証明範囲）の再述はせず、M3 の次の設計判断に直接効く
+3点だけを一次情報で深掘りする。
+
+### 1. 非増幅は「生成時の部分集合」だけでは閉じない: mint と revoke
+
+seL4 公式ドキュメントでは、capability はカーネルオブジェクトへの
+偽造不能トークンであり、同一オブジェクトに対して権限の異なる
+複数 capability が存在しうる。派生（mint）は元の権限の部分集合
+にしかならず、増幅はできない。一方で失効（revoke）は派生関係
+そのものをカーネルが追跡して初めて可能になる: `seL4_CNode_Revoke`
+は「capability の全ての子 capability を削除する」操作であり、
+派生木（CDT）なしには「既に渡したコピーを後から取り消す」
+ことは表現できない。
+出典: https://docs.sel4.systems/Tutorials/capabilities.html および
+https://docs.sel4.systems/projects/sel4/api-doc.html （Revoke の定義）
+
+条件と限界: これは seL4 の設計記述であり、AxiomOS の
+`List Cap`＋`CapSubset` モデルへの移植可能性の証明ではない。
+現行 M3 モデルは spawn 時の部分集合（生成時の非増幅）だけを
+持ち、(a) プロセス間 grant（実行時の委譲）、(b) 委譲済み
+capability の失効、(c) 「使う権限」と「渡す権限（grant right）」
+の分離、のいずれも表現できない。特に (c) は seL4 では権限ビット
+として分離されており（AllowGrant 等）、「保持している＝自由に
+再配布できる」と同一視しないことが閉じ込め（confinement）の
+前提になる。
+
+### 2. 閉じ込めの判定可能性: take-grant モデル（Elkaduwe et al. 2008）
+
+Elkaduwe, Klein & Elphinstone, "Verified Protection Model of the
+seL4 Microkernel"（2008）は、seL4 のアクセス制御を古典的
+take-grant モデルで形式化し、Isabelle/HOL で機械検査した上で、
+その決定可能性（到達可能な権限集合が判定できること）から
+「閉じ込められたサブシステムを強制できる」ことを示した。
+さらに take-grant を拡張してカーネル内物理メモリ消費まで
+権限分布で制御する点が、通常のアクセス制御モデルとの差分である。
+出典: https://cgi.cse.unsw.edu.au/~kleing/papers/EKE_08.pdf
+
+条件と限界: 同論文の射程は高水準の保護モデルの仕様と証明であり、
+論文自身が「C 実装との接続は進行中」と位置づけていた時点の
+成果である（その後の refinement 証明の完成は本書冒頭の出典の
+射程）。AxiomOS への含意は主張の形にある: 「capability 非増幅」
+を spawn 時の局所性質で終わらせず、「到達可能な権限集合が
+初期付与で閉じている」という全体性質として陳述するのが
+take-grant の教訓であり、grant を導入する段ではこの全体性質が
+証明対象になる。局所的な部分集合性質の積み重ねが全体の
+閉じ込めを意味するかは、grant の規則次第で別途証明が要る。
+
+### 3. CPU 時間も capability: MCS の scheduling context
+
+seL4 MCS 拡張は CPU 時間へのアクセス自体を capability 化する。
+scheduling context は budget と period を持ち、カーネルは
+「period マイクロ秒中 budget マイクロ秒を超えて実行できない」
+ことを強制する。partial な context の上限は sporadic server
+アルゴリズムで sliding window 制約（任意の period 窓で budget
+超過なし）として保証され、replenishment の断片化が進むと
+上限はむしろ下がる（使える量が減る方向に倒れる）設計である。
+スケジューラ自体は「予算の残っている最高優先度スレッドを選ぶ」
+という形で、優先度と帯域上限が分離されている。
+出典: https://docs.sel4.systems/Tutorials/mcs.html
+
+条件と限界: 同ドキュメントは MCS 拡張を「現在検証中
+（currently undergoing verification）」と明記しており、
+本節では MCS の検証完了を主張しない（確認日 2026-12-12 時点の
+公式ドキュメントの記述に基づく）。AxiomOS への適用: 現行 M3 の
+固定 quantum ラウンドロビンは「1 tick の実行量上限」は与えるが、
+「単位時間あたりの帯域上限」や優先度付きの飢餓回避は与えない。
+全プロセス同格・単一コア・決定論的という現行前提ではそれで
+足りる可能性があり、MCS 型 budget/period が必要になるのは
+優先度やリアルタイム性（クエスト本文の設計目標には現時点で
+明記なし）を導入する段である。先回りして導入すると
+replenishment 管理という証明対象が増えるため、導入判断は
+「優先度を入れるか」と一体で扱うべきである（提案・未証明）。
+
+### 4. AxiomOSへの適用と限界（提案・未証明）
+
+- grant 導入前に決めるべき界面条件: (i) grant right を
+  capability の権限ビットとして分離するか、(ii) 失効を
+  扱うなら派生関係（誰から誰へ渡ったか）を状態に持つか、
+  (iii) 全体性質「到達可能権限 ⊆ 初期付与」を証明対象として
+  明記するか。(ii) を持たない設計では失効は原理的に不可能で
+  あり、その場合は「失効なし」を仕様として明示するのが
+  弱い仕様の黙認ではなく設計判断になる。
+- badge（送信者の識別子を capability に焼き込む仕組み）は
+  IPC 導入時の参照点になるが、本節では一次確認の範囲を
+  超えるため主張に使わない（下記未確認点）。
+- seL4 は GPLv2 のため設計参照のみ（本書冒頭の既定方針どおり、
+  コード取り込みなし）。
+
+### 未確認点
+
+- badge の正確な意味論と、MCS reply object／scheduling context
+  donation の詳細は未確認（公式ドキュメントの概略のみ）。
+- MCS の検証完了状況は公式ドキュメントの「検証中」記述と
+  二次情報で食い違う可能性があり、未確認として扱う。
+- take-grant 決定可能性の AxiomOS 規模（有限 Cap・有限
+  プロセス）での証明コストは未検討。
