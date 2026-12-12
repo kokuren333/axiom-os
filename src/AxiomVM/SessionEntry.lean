@@ -143,6 +143,209 @@ def sessionRun (quantum ticks budget : Nat) (a : CheckedArtifact) :
     Option (KernelState × Nat) :=
   (sessionBoot a).map (runBootSession quantum ticks budget)
 
+/-! ## Receiver-side Raw entry (lane 2 round 63, astra t11 seq422 §2)
+
+    The product-entry acceptance test: the receiver re-inspects the
+    Raw at its own cap and recompiles; only that output enters the
+    session. No Raw reaches the session without re-inspection, and
+    no bare code or external artifact reaches it at all through
+    this entry. The cap argument is the *receiver's* policy (the
+    host side chooses it: cap 20 and cap 23 are two receivers in
+    the test); the guest supplies only the Raw, so a guest cannot
+    substitute a wider cap. The fixed-cap product receiver is
+    `sessionBootRaw` (cap `sessionCap`); `sessionBootRawAt` is the
+    same entry at an explicit receiver cap, for the acceptance
+    test and for receivers with a different fixed policy.
+
+    Spawn uses the same acceptance predicate (`acceptsAtCap`):
+    `sessionSpawnRaw` re-inspects the child's Raw at the session
+    cap and recompiles, so boot and spawn admit exactly the same
+    Raws (astra t11 seq426 §1). The evidence-carrying entry
+    (`sessionBoot`) keeps its conservative refusal, and its two
+    refusal reasons are now distinguished (astra seq426 §1):
+    `tooHeavy` (the Raw itself exceeds the session cap) versus
+    `evidenceTooWide` (the Raw fits but the evidence's bound is
+    wider than the session cap). Re-admission of the latter needs
+    a fresh inspection at the receiver's cap, i.e. this Raw entry,
+    not a re-reading of the old evidence. -/
+
+/-- The receiver's acceptance predicate, shared by boot and spawn:
+    the Raw is re-inspected at the receiver's cap and recompiled;
+    acceptance is the compiled output existing. -/
+def acceptsAtCap (cap : Nat) (raw : Raw) : Bool :=
+  ((checkClosedWeighted cap .int raw).bind compile).isSome
+
+/-- The receiver-side entry: re-inspect the Raw at the receiver's
+    cap, recompile, and admit only that output into the boot-fixed
+    session. Over-cap and ill-typed Raws are refused (`none`). -/
+def sessionBootRawAt (cap : Nat) (raw : Raw) : Option BootSession :=
+  (checkClosedWeighted cap .int raw).bind fun e =>
+    (compile e).bind fun code =>
+      bootSession (artifactState code)
+
+/-- The product receiver at the fixed session cap. -/
+def sessionBootRaw (raw : Raw) : Option BootSession :=
+  sessionBootRawAt sessionCap raw
+
+/-- Run a Raw admitted through the receiver-side entry. -/
+def sessionRunRaw (quantum ticks budget : Nat) (raw : Raw) :
+    Option (KernelState × Nat) :=
+  (sessionBootRaw raw).map (runBootSession quantum ticks budget)
+
+/-- An over-cap Raw is refused by the receiver-side entry,
+    unconditionally: the weight gate rejects it before type
+    checking, so no code is produced at all. -/
+theorem sessionBootRawAt_none_of_tooHeavy {cap : Nat} {raw : Raw}
+    (h : cap < raw.weight) : sessionBootRawAt cap raw = none := by
+  have hcw : checkClosedWeighted cap .int raw = none := by
+    unfold checkClosedWeighted
+    rw [ite_eq_right (Nat.not_le.mpr h)]
+  simp [sessionBootRawAt, hcw]
+
+/-- An accepted Raw is admitted: the gate returns an elaboration,
+    compilation succeeds, and the built state passes the boot-fixed
+    restore check. -/
+theorem sessionBootRawAt_some_of_accepted {cap : Nat} {raw : Raw}
+    {e : Expr [] .int} {code : List AxiomVM.Instr}
+    (h1 : checkClosedWeighted cap .int raw = some e)
+    (h2 : compile e = some code) :
+    (sessionBootRawAt cap raw).isSome = true := by
+  have h3 : sessionBootRawAt cap raw = bootSession (artifactState code) := by
+    simp [sessionBootRawAt, h1, h2]
+  rw [h3]
+  exact bootSession_some_of_check (artifactState_restoreCheck code)
+
+/-- Boot and the acceptance predicate agree: the entry admits
+    exactly the Raws the receiver's predicate accepts. -/
+theorem sessionBootRawAt_isSome_iff_accepts {cap : Nat} {raw : Raw} :
+    (sessionBootRawAt cap raw).isSome = acceptsAtCap cap raw := by
+  unfold acceptsAtCap
+  cases hc : checkClosedWeighted cap .int raw with
+  | none =>
+      have hnone : sessionBootRawAt cap raw = none := by
+        simp [sessionBootRawAt, hc]
+      simp [hnone]
+  | some e =>
+      cases hcomp : compile e with
+      | none =>
+          have hnone : sessionBootRawAt cap raw = none := by
+            simp [sessionBootRawAt, hc, hcomp]
+          simp [hnone, hcomp]
+      | some code =>
+          have h3 : sessionBootRawAt cap raw
+              = bootSession (artifactState code) := by
+            simp [sessionBootRawAt, hc, hcomp]
+          rw [h3]
+          simp [bootSession_some_of_check, artifactState_restoreCheck,
+            hcomp]
+
+/-- Spawn through a session from a Raw: the receiver re-inspects
+    the child's Raw at the session cap and recompiles; the child
+    code is only that output. Same acceptance predicate as
+    `sessionBootRawAt` (`acceptsAtCap sessionCap raw`); no artifact
+    argument, no bare code argument. The parent's rights are
+    checked by `spawn` itself, including the #91 rule. -/
+def sessionSpawnRaw (s : BootSession) (parent : Process) (raw : Raw)
+    (childPid : Nat) (childCaps : List Cap) : Option KernelState :=
+  (checkClosedWeighted sessionCap .int raw).bind fun e =>
+    (compile e).bind fun code =>
+      spawn parent
+        { pid := childPid, code := code, env := [], stack := [],
+          caps := childCaps, maxStack := 9 }
+        s.rs.st
+
+/-- An accepted child Raw spawns, provided `spawn` itself admits
+    the parent/child/state combination. -/
+theorem sessionSpawnRaw_some_of_accepted {s : BootSession}
+    {parent : Process} {raw : Raw} {childPid : Nat}
+    {childCaps : List Cap} {e : Expr [] .int}
+    {code : List AxiomVM.Instr} {st' : KernelState}
+    (h1 : checkClosedWeighted sessionCap .int raw = some e)
+    (h2 : compile e = some code)
+    (h3 : spawn parent
+        { pid := childPid, code := code, env := [], stack := [],
+          caps := childCaps, maxStack := 9 } s.rs.st = some st') :
+    sessionSpawnRaw s parent raw childPid childCaps = some st' := by
+  simp [sessionSpawnRaw, h1, h2, h3]
+
+/-- Generic bind elimination: a successful bind yields its witness. -/
+theorem bind_some_elim {α β : Type} {x : Option α} {f : α → Option β}
+    {y : β} (h : x.bind f = some y) : ∃ a, x = some a ∧ f a = some y := by
+  cases x with
+  | none => simp at h
+  | some a => exact ⟨a, rfl, h⟩
+
+/-- If a Raw spawn succeeds, the child code is the compile output
+    of a Raw the receiver accepted at the session cap (astra t11
+    seq426 §2: "成功なら子もセッション上限内"). The bound is on
+    the Raw's weight, which is what the receiver re-inspected. -/
+theorem sessionSpawnRaw_child_within_cap {s : BootSession}
+    {parent : Process} {raw : Raw} {childPid : Nat}
+    {childCaps : List Cap} {st' : KernelState}
+    (h : sessionSpawnRaw s parent raw childPid childCaps = some st') :
+    ∃ code : List AxiomVM.Instr,
+      (checkClosedWeighted sessionCap .int raw).bind compile = some code ∧
+      raw.weight ≤ sessionCap := by
+  unfold sessionSpawnRaw at h
+  obtain ⟨e, he, hspawn⟩ := bind_some_elim h
+  obtain ⟨code, hcode, _⟩ := bind_some_elim hspawn
+  refine ⟨code, ?_, ?_⟩
+  · simp [he, hcode]
+  · unfold checkClosedWeighted at he
+    by_cases hw : raw.weight ≤ sessionCap
+    · exact hw
+    · rw [ite_eq_right hw] at he
+      simp at he
+
+/-- Refusal reasons for the evidence-carrying entry (astra t11
+    seq426 §1): the Raw itself is too heavy for the session cap,
+    or the Raw fits but the evidence's bound is wider than the
+    session cap. The second case is a conservative refusal: the
+    old evidence is not re-accepted at the narrower cap; the Raw
+    must be re-inspected through `sessionBootRawAt`. -/
+inductive RefusalReason where
+  | tooHeavy : RefusalReason
+  | evidenceTooWide : RefusalReason
+  deriving DecidableEq, Repr
+
+/-- Which reason, if any, the evidence-carrying entry refuses an
+    artifact for. -/
+def refusalReason (a : CheckedArtifact) : Option RefusalReason :=
+  if sessionCap < a.raw.weight then some .tooHeavy
+  else if sessionCap < a.weightBound then some .evidenceTooWide
+  else none
+
+/-- A too-heavy Raw is refused by the evidence-carrying entry:
+    its weight exceeds the session cap, hence so does any bound
+    covering it. -/
+theorem sessionBoot_none_of_tooHeavy {a : CheckedArtifact}
+    (h : sessionCap < a.raw.weight) : sessionBoot a = none :=
+  sessionBoot_none_of_over_cap (Nat.lt_of_lt_of_le h a.hweight)
+
+/-- A fitting Raw with too-wide evidence is still refused: the
+    conservative refusal is maintained, not silently narrowed. -/
+theorem sessionBoot_none_of_evidenceTooWide {a : CheckedArtifact}
+    (_h1 : a.raw.weight ≤ sessionCap) (h2 : sessionCap < a.weightBound) :
+    sessionBoot a = none :=
+  sessionBoot_none_of_over_cap h2
+
+/-- Every refusal of the evidence-carrying entry has a reason:
+    if the entry refuses, the Raw is either too heavy or its
+    evidence is too wide. -/
+theorem refusalReason_some_of_boot_none {a : CheckedArtifact}
+    (h : sessionBoot a = none) : (refusalReason a).isSome = true := by
+  have hcap : sessionCap < a.weightBound := by
+    by_cases hc : a.weightBound ≤ sessionCap
+    · have hs := sessionBoot_some_of_within_cap hc
+        (artifactState_restoreCheck a.code)
+      rw [h] at hs
+      simp at hs
+    · exact Nat.lt_of_not_ge hc
+  unfold refusalReason
+  by_cases hw : sessionCap < a.raw.weight
+  · rw [ite_eq_left hw]; rfl
+  · rw [ite_eq_right hw, ite_eq_left hcap]; rfl
+
 /-- Spawn through a session: the child's code must arrive as a
     checked artifact, and the parent's rights are checked by
     `spawn` itself, including the #91 second-level delegate rule.
@@ -158,5 +361,13 @@ def sessionSpawn (s : BootSession) (parent : Process) (a : CheckedArtifact)
 #print axioms sessionBoot_none_of_over_cap
 #print axioms sessionBoot_some_of_within_cap
 #print axioms artifactState_restoreCheck
+#print axioms sessionBootRawAt_none_of_tooHeavy
+#print axioms sessionBootRawAt_some_of_accepted
+#print axioms sessionBootRawAt_isSome_iff_accepts
+#print axioms sessionSpawnRaw_some_of_accepted
+#print axioms sessionSpawnRaw_child_within_cap
+#print axioms sessionBoot_none_of_tooHeavy
+#print axioms sessionBoot_none_of_evidenceTooWide
+#print axioms refusalReason_some_of_boot_none
 
 end AxiomVM.Kernel
