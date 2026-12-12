@@ -95,9 +95,10 @@ IMPORT_RE = re.compile(r"\bimport\s+([A-Za-z0-9_.«»-]+)")
 # of the file it reads, Lean 4.36.0).  The `elab` command defines
 # elaborators that run at their use sites.  A seed containing any
 # of these is therefore keyed on every .lean file, exactly like a
-# `#eval` seed.  The check is on the raw text: a token inside a
-# comment still triggers the blanket, which only widens the key
-# (conservative).  Residual (R17-8(h)): an elaborator or macro
+# `#eval` seed.  Since R40-1 the check is on text stripped of
+# comments and strings, so a token inside a comment/string no
+# longer widens the key (and a `]` inside a string can no longer
+# hide a later token).  Residual (R17-8(h)): an elaborator or macro
 # imported from another module can read files outside the repo
 # that no key covers; closing that needs a sandbox, and CI /
 # release runs use VERIFY_NO_CACHE=1.
