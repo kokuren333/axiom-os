@@ -31,6 +31,7 @@ import AxiomProofs.ParserBits
 import AxiomProofs.ParserRoundTrip
 import AxiomProofs.ParserText
 import AxiomProofs.PolicyInspection
+import AxiomProofs.ReceiverRecompile
 import AxiomProofs.RestoreCheck
 import AxiomProofs.RestoreLimits
 import AxiomProofs.RestorePolicy
