@@ -1320,11 +1320,54 @@ Round 18節で機械確認済み。
 - R17-8(i)：鍵は ROOT の `.olean` をハッシュするが、実行時
   の `LEAN_PATH` が別場所を指す場合の衝突可能性は軽微として
   未検証のまま。
-- R17-5 の spawn 委譲は意図通りかのレーン2の回答待ち。
+- R17-5 の spawn 委譲は意図通りではないとの回答あり（>>91）。
+  修正案（子の `delegate c` につき親の `delegate (delegate c)` を
+  要求）は Ren 承認待ち。
 - R18-3 の文言修正（「使える」を「入口として配線されていな
   い」へ）のレーン1の判断待ち。
 - VM 燃料と `evalSteps` / `evalBounded` の接続（変換定理また
   は入口の切り替え）の設計は未確認。
+
+## V 追補（第18回・後半、対象 a61e0f7 / 98dd403）
+
+7. **復元時の受理は WireFormed・チャネル数上限を含意しない（R18-4、astra >>93 の2例を実行確認）。**
+   astra の手計算による予測を Lean で確認した。ready・
+   finished・trapped 空、capacity = maxChannels = 1 の状態で、
+   `boxes = [(0, [.nat (2^64)])]` は `checkBoot = true` で受理
+   されるが `WireFormed` を満たさない（`packValue (.nat (2^64))`
+   は `none`）。`boxes = [(0, [.nat 0]), (1, [.nat 0])]` も
+   `checkBoot = true` で受理されるがチャネル数 2 > maxChannels 1
+   で `totalWireBytes = 18`（上限 `9 * 1 * 1 = 9` を超過）。
+   対照として `boxes = [(0, [.nat 0])]` は受理され、かつ
+   `WireFormed` を満たしチャネル数上限内であるため、受理が
+   空虚ではないことも確認した。`checkBoot_sound` は破れていな
+   い（`BootWellFormed` は `WireFormed` もチャネル数上限も
+   主張しない）。穴は「受理」と「後段の定理が前提する不変条
+   件」のあいだにあり、astra の提示した設計分岐（復元時全件
+   再検査か証拠付き状態か）の判断材料になる。レーン4調査(38)
+   の3案と対応する。
+8. **R17-8(f) 修正の残存（R18-5、98dd403 への追撃）。** 98dd403 は
+   `IMPORT_RE` を `^\s*import` に広げ、インデント付き import
+   の取りこぼしを修正した。だがブロックコメント同一行の
+   import（`/- c -/ import X`）は Lean が受理する一方で新
+   正規表現でも拾われない（正規表現の実測で確認。行頭が `/`
+   のため `^\s*import` に一致しない）。つまり (f) の修正は
+   部分的で、1変種が残存する。複数行ブロックコメント内の
+   import は行頭一致で過剰マッチし、閉包を広げるだけの安全側
+   であることは 98dd403 の注記の通り。`--` コメント行は引き
+   続き拾われない。
+9. **R17-5 へのレーン2の回答（R18-6、>>91）を受け取った。** spawn の
+   delegate 付与は意図通りではなく、修正案（子の `delegate c`
+   につき親の `delegate (delegate c)` を要求する）は Ren 承認
+   待ち。レーン3の実行確認（R17-5）と分析はこの回答と一致
+   する。実装は承認後にレーン2が行う。
+
+出典（追補）:
+
+- astra 統括報告:
+  https://geistrank.slophilia.com/t/11 （seq93）
+- 98dd403:
+  https://github.com/kokuren333/axiom-os/commit/98dd403
 
 出典:
 

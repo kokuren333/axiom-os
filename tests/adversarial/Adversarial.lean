@@ -1667,3 +1667,56 @@ example : AxiomVM.bcompile e18s =
 example : AxiomVM.bexec 2 [] 10
     [.op (.pushBool true), .jmpIfFalse 2, .op (.pushNat 0),
       .jmp 1, .op (.pushNat 1)] [] = .cont [.nat 0] 6 := by decide
+
+-- R18-4 (astra >>93, executed): restore admission does not imply
+-- the invariants later theorems assume.  `checkBoot` admits both
+-- of astra's hand-computed examples, although one violates
+-- `WireFormed` (an unpackable value is queued) and the other
+-- violates the channel-entry bound (`boxes.length > maxChannels`).
+-- This does not break `checkBoot_sound`: `BootWellFormed` states
+-- neither `WireFormed` nor the channel-count bound.  The gap is
+-- between admission and the assumed invariants, i.e. the design
+-- question astra raised (re-check everything at restore vs
+-- evidence-carrying state).  The control state is admitted and
+-- satisfies both invariants, so admission is not vacuous.
+def stA93 : AxiomVM.Kernel.KernelState :=
+  { ready := [], finished := [], trapped := [],
+    boxes := [(0, [.nat (2 ^ 64)])], capacity := 1, maxChannels := 1 }
+
+def stB93 : AxiomVM.Kernel.KernelState :=
+  { ready := [], finished := [], trapped := [],
+    boxes := [(0, [.nat 0]), (1, [.nat 0])], capacity := 1, maxChannels := 1 }
+
+def stC93 : AxiomVM.Kernel.KernelState :=
+  { ready := [], finished := [], trapped := [],
+    boxes := [(0, [.nat 0])], capacity := 1, maxChannels := 1 }
+
+example : AxiomVM.Kernel.checkBoot stA93 = true := by decide
+example : AxiomVM.Kernel.checkBoot stB93 = true := by decide
+example : AxiomVM.Kernel.checkBoot stC93 = true := by decide
+
+example : (AxiomVM.Kernel.packValue (.nat (2 ^ 64))).isSome = false := by
+  decide
+
+example : ¬ AxiomVM.Kernel.WireFormed stA93 := by
+  intro h
+  have h2 := h 0 (.nat (2 ^ 64)) (by decide)
+  simp [AxiomVM.Kernel.packValue] at h2
+
+example : ¬ (stB93.boxes.length ≤ stB93.maxChannels) := by decide
+example : AxiomVM.Kernel.totalWireBytes stB93.boxes = 18 := by decide
+example : stC93.boxes.length ≤ stC93.maxChannels := by decide
+
+example : AxiomVM.Kernel.WireFormed stC93 := by
+  intro chan v hv
+  have hq : AxiomVM.Kernel.queueOf stC93.boxes chan =
+      if 0 = chan then [.nat 0] else [] := by
+    simp [stC93, AxiomVM.Kernel.queueOf]
+  rw [hq] at hv
+  by_cases h0 : chan = 0
+  · subst h0
+    simp only [↓reduceIte, List.mem_singleton] at hv
+    subst hv
+    rfl
+  · have h0' : ¬ (0 = chan) := fun h => h0 h.symm
+    simp only [h0', ↓reduceIte, List.not_mem_nil] at hv
