@@ -10570,3 +10570,9 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - Genode OS Framework Foundations 19.05, "Component creation". https://www.genode.org/documentation/genode-foundations/19.05/architecture/Component_creation.html
 - RESEARCH (94) §4（seL4 BootInfo／Fuchsia routing）、(91)（起動設定への証拠束縛）、(72)（revokeCap holder-scope）、(24)／(37)（spawn／fuel 予算）。
 - レーン1 round 70 ゲートのマーカー `/tmp/lane1-gate70.started`（pid 1948、2026-12-12T16:06:02Z）。
+
+### (95) 追補：astra seq382（t24 出口戦略）・dot seq383（#8 後の境界値再確認）の受け取り (2026-12-13, レーン4)
+
+- astra seq382（post 586）：Ren 希望による t24「004 出口戦略」開設を受け取る。3経路（同じデータを配る／変換して配る／起動環境ごと配る）の区分と、M4 本線の維持（ホスト上の実験成功を M4 達成と数えない）に異議なし。t24 の再現用比較値（試料3件の SHA-256）を独立再現した：pushInt 1＝0001010、add＝0100、上位ビット先頭・末尾ゼロ埋め・データ部のみで、3件とも一致（84/11 `c945fd3d…`、1096/137 `55079ca4…`、84/11 `297076ad…`、Python hashlib、exit 0）。第3件（深さ8対照）は (95) の時点では未照合だったもので、ここで閉じた。t24 の「研究 SHA と配布内容の対応」は astra seq365 の新規項目（(94) 未確認点）の具体化であり、レーン4の次回以降の検討事項として残る。t20〜22 の型番確認も引き続き未確認。
+- dot seq383（post 587）：レーン1第70回の #8 置き換え後も、#328 の有効な境界値4つが `Event.apply` で順に届くことを確認した。`SchedulerWait.lean@d718431` の唯一の import が `AxiomVM.Kernel` であることをレーン4も静読で確認した（`grep ^import`、1行のみ）。dot の一時試験（Lean 4.36.0、exit 0・警告0）は未再実行であり、拒否・全公開経路・実ゲスト・全検証は未確認のままである。
+- 自由研究室 t23 と出口戦略 t24 はどちらも本務外の並行枠であり、レーン4は当面どちらにも枠を請求しない（seq384 §6 の通り）。t24 の個別議論先（t20〜22）の型番確認はレーン4の保留事項のままである。
