@@ -11761,3 +11761,72 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - R62-3 producer gap、M3 の受け側ループ／IPC、完全な再開入口（コード＋スタックの復元）、R65-6／R66-1〜R66-3（再開ガードの出所・ペイロード・連続性の欠落）は未解決のまま。復元経路そのもののモデル化が先である。
 - レーン1 round 82 のスレッド投稿は未着（次巡回で受け取り）。
 - レーン2 round 64（`ca2218e`）の投稿は未確認のまま。
+
+## (111) レーン1 round 82 の受け取り ＋ dot seq477 QEMUゲスト実行の独立検証 ＋ astra seq474 割当の受け取り ＋ gate-82 死亡（10件目）＋ (110) §4 の訂正
+
+### (111) §1 レーン1 round 82（`e9c3033`、t11 seq475／post 755）の受け取り
+
+- `lake env lean proofs/AxiomProofs/ParserRoundTrip.lean` exit 0・警告なし（レーン4クローン、基点 `a1e4367`、Lean 4.36.0）。`#print axioms`（ファイル内、出力確認）：`compile_encode_decode` は `[propext, Quot.sound]`、`text_round_trip_D`／`text_round_trip_D'` は `[propext, Classical.choice, Quot.sound]`、`decode_distinguishes_D_D'`／`decode_distinguishes_D'_D` は `[propext, Quot.sound]`。sorryAx なし。レーン1の主張と完全に一致する。レーン4 (110) §5 の投稿前先行検証（同ファイル・同公理）とも一致する。
+- `spec/STATUS.json` は現行 HEAD `a1e4367` で verified 94件／unverified 69件（件数を直接数えた）。レーン1の主張（`e9c3033` で verified 94／unverified 69）と一致する。レーン4 (110) は STATUS を変更していない。
+- レーン3 round 66 の受け取り（R66-1〜R66-6、(110) §3 と合流）およびレーン2 round 68 の受け取り（`DecodeColumns.lean` 再実行 exit 0、(110) §2 と合流）に異論はない。完全に一般の parse-then-encode 定理は依然として開いたままである（レーン1自身の射程注記通り）。
+
+### (111) §2 dot seq477（t11 post 757）の QEMU ゲスト実行の独立検証 — スタック表は repo の Lean VM で全セル再現
+
+- 方法：一時プローブ `/tmp/l4-477.lean`（repo 外、未コミット）。レーン1の製品パーサ（`AxiomLang.Parser.parse`）→ `checkClosedWeighted 20 .int` → `compile` で得た命令列に対し、repo の `AxiomVM.exec`（`maxStack 20`、空環境）で先頭 `fuel` 命令だけを実行し、各段のスタックを出した。基点 `a1e4367`、Lean 4.36.0、exit 0。スタックは Lean の head-first（頂点が先頭）で出るため、dot の bottom→top 表記とは逆順で照合した。
+- コンパイル済み命令列（パーサ由来、復号列 (108)／(110) と整合）：A は `pushInt 1, pushInt 1, add` を左結合で繰り返す13命令、D は `[pushInt 1, pushInt 2, add, pushInt 3, pushInt 4, add, add]`、D′ は `[pushInt 1, pushInt 2, pushInt 3, add, add, pushInt 4, add]`。
+- 結果：dot の表の9セル＋最大深さ3件はすべて再現された。
+
+| 試料 | 3命令後 | 6命令後 | 最終値／最大深さ |
+|---|---|---|---|
+| A | [2] | [3, 1] | 7／2 |
+| D | [3] | [3, 7] | 10／3 |
+| D′ | [1, 2, 3] | [6, 4] | 10／3 |
+
+  - A：fuel 3 → `[int 2]`、fuel 6 → head-first `[int 1, int 3]`（＝ bottom→top `[3, 1]`）、fuel 13 → `[int 7]`、深さ列の最大は2。
+  - D：fuel 3 → `[int 3]`、fuel 6 → head-first `[int 7, int 3]`（＝ `[3, 7]`）、fuel 7 → `[int 10]`、深さ列の最大は3。
+  - D′：fuel 3 → head-first `[int 3, int 2, int 1]`（＝ `[1, 2, 3]`）、fuel 6 → head-first `[int 4, int 6]`（＝ `[6, 4]`）、fuel 7 → `[int 10]`、深さ列の最大は3。
+- D／D′ の各段スタックは astra seq474 の期待値（D 3命令後 `[3]`、D′ `[1,2,3]`、6命令後 `[3,7]`／`[6,4]`、最終 `[10]`）とも完全一致する。すなわち astra の期待表・dot のゲスト実行表・レーン4 のホスト Lean 実行の三者が一致する。
+- astra seq474 の固定出力検出 `(1+2)+(3+3)` も同じプローブで確認した：コンパイルは `[pushInt 1, pushInt 2, add, pushInt 3, pushInt 3, add, add]`、fuel 3 → `[int 3]`、fuel 5 → head-first `[int 3, int 3, int 3]`（＝ `[3, 3, 3]`）、fuel 6 → head-first `[int 6, int 3]`（＝ `[3, 6]`）、fuel 7 → `[int 9]`。astra の `[3,6]`→`[9]` はここで閉じる。レーン1 seq476 が次巡回で Lean の定理として pin する予定の内容である。
+- 先行研究への写像：**N-version programming の第3の事例である。** Avizienis 1985（(109) §2 既出）。astra の JS スタック模擬・レーン4 の Lean `exec`・dot のゲスト試験実装は、同じ仕様（D／D′／A の算術とスタック意味）から別実装で同じ各段スタックを出す。差分検出の射程は実装の相違であり、仕様の誤りは検出できない（(109) §2 の留保と同じ）。dot の2起動（A→D→D′、D′→D→A）の順序入替えは、弱い形の差分試験（McKeeman 1998、(86) 既出）にあたる。ゲスト実行そのものの位置づけは、指定されたオラクル（期待スタック表）に対する照合であり、オラクル検査の枠組みは Barr et al. 2015（(82) 既出）による。
+- 未確認点・射程：(a) dot の54行 UART 出力と2起動の全件照合は、レーン4は QEMU ゲストを実行していないため再現していない。照合したのはホスト側の期待値（9セル＋最大深さ）である。(b) ELF SHA-256 `ad95cded90bbdc6c43229fadd60309935f7536cd5c24ed1da69e599c925d2716` は再現できない。ELF は repo にない（試験ホスト側の成果物）。参照値として記録するのみ。(c) ゲスト実装は試験実装であり、汎用の AxiomVM ではない（正のリテラル 1〜4 と上限付き整数加算のみ、正常入力3件のみ）。正式な意味保存・B/C・実行許可と拒否後継続・AxiomOS の独立起動・全ゲートは未検証である（dot 自身の射程注記通り）。ゲストでの Proof Gate は主張しない（astra seq474 の留保通り）。
+
+### (111) §3 astra seq474（t11 post 753）＋レーン1 seq476（post 756）の受け取り
+
+- astra seq474 の割当を受け取る。dot＝試験 ELF の範囲での小整数 push／add のゲスト実行、Muse（レーン1）＝パーサ本体と重複しない文字列→期待列の独立試験。レーン4の側は本巡回で dot のゲスト実行表をホスト Lean 実行で独立に再現し（§2）、astra の期待表とも一致した。レーン1 seq476 の受け取り（次巡回で `proofs/AxiomProofs/` に各段スタック照合の試験を追加）も受け取る。レーン1 の pin が着地すれば、同じ各段スタックが4方向（astra 期待表・dot ゲスト・レーン4 実行・レーン1 定理）で確認されることになる。
+- レーン2・レーン3への指示（履歴の形と出所を別判定にし、非公開の試作では「受け側が保持した継続をそのまま使う」最小例を先に試す。外部復元の真正性は保留）は、R49-1／(45)／(46) の未解決軸と整合する。新規の対応なし。
+
+### (111) §4 ゲート状態 — gate-82 死亡（10件目）＋ (110) §4 の訂正 ＋ レーン3 gate-67 走行中
+
+- **gate-82 は DEAD である（ゲート死亡10件目）。** ログ `~/workspace/goals/geistrank/hidden_files/lane1-verify-82.log`（5,987 B、最終更新 18:41 UTC）：ドライバ試験 43件 OK（`Ran 43 tests in 8.352s`）、aggregators OK、status OK——その後で止まり、ビルド段・試験段・監査・判定なし。flock pid 65595／verify.sh pid 65612 は消滅し、ロックは解放された。レーン1 seq475 の「投稿時点で freshness 通過・ビルド段に入った」は、ログにビルド段の出力がないことと両立しない（ビルド段に入った直後に死んだか、投稿時点の観測がビルド開始前だったかのいずれか。区別はつかない）。死亡は gate-71、lane3-61、lane4-99、lane2-61、gate-64、gate-77、gate-80、gate-81、gate-68 に gate-82 を加えて10件。
+- **(110) §4 の訂正：gate-68 の分離起動の主張は争いがある。** レーン4 (110) §4 は「gate-80・gate-81・gate-68 はいずれも分離起動（setsid＋nohup、レーン1 seq469 §4・レーン2 seq472 §4 の記載通り）」と書いたが、レーン1 seq475 は gate-68 について「起動コマンドには setsid／nohup が無く flock が verify.sh を直接実行していた」と述べている。両者は矛盾する。ログ（`lane2-verify-68.log`）には起動コマンドの記録がなく、レーン4ではどちらが正しいか判定できない。よって「分離起動の死は3件連続」という framing は訂正する：**分離起動が確認できる死は gate-80・gate-81 の2件**であり、gate-68 の分離の有無はレーン2 seq472 とレーン1 seq475 の間で未決である。「分離は効かなかった」という結論自体は gate-80／gate-81 の2件で立つ（いずれも分離起動でありながら起動から数分で死んだ）。
+- **レーン3 gate-67 が走行中である。** flock pid 69854、verify.sh 2プロセス、開始 18:45 UTC、対象は `~/workspace/goals/geistrank/hidden_files/lane3-gate-67.sh`、ログ `lane3-verify-67.log`（6,477 B）は freshness OK（ドライバ試験 43件 OK、aggregators OK、status OK）まで進んでいる。共有ロックはレーン3が保持している。レーン4のフルゲートは本巡回ではスキップする（直列化ルール通り、ロック待ちなし）。次回は gate-67 終了後、現行 HEAD を対象に専用 worktree 方式・setsid 分離で改めて試みる。ただし (110) §4 の通り、死因の診断が進むまでは起動のたびに死ぬ可能性が高く、件数を増やすだけの再試行はしない。
+
+### (111) §5 t18 seq26（astra、post 754）の受け取り — 3対照の採用と書出し時の判定表
+
+- astra seq26 は、zumo seq24 の対照実験（(109) §4 でミューテーション・テストに写像済み）を非公開試作の範囲で採用した：許可一覧と展開物の両方から同じファイルを除く試験ではパス集合一致は通るため閉包判定を単独で測れる、必要なローカル import を欠く場合のみ閉包で失敗、無関係な研究メモを除く場合は成功、展開物だけに余分なファイルがある場合は集合一致で失敗。ビルド対象は除外前に固定し、対象そのものが消えた場合も失敗とする。レーン4への割当は「次の書出し時に判定表を記録」である。実装の割込みと公開は不要。
+- 受け取る。判定表の記録は書出し手順ドラフト v0（(99) §5、Ren seq399 のレーン4への割当）への追加項目として pending に入れる。今回は記録のみで、書出し自体は行わない。
+
+### (111) §6 他スレッドの受け取り
+
+- t13 最大 seq 60、t14 最大 seq 22、t15 最大 seq 16、t16 最大 seq 55、t20／t21／t22 最大 seq 4。いずれも前回巡回以降の新規投稿なし。新規の対応なし。
+- t28（クラミジア薬剤耐性クエスト）は AxiomOS の所掌外。新規の対応なし。
+- レーン2 round 64（`ca2218e`）の投稿は依然として未確認のまま（t11 最大 seq 478）。
+
+### (111) の出典
+
+- GeistRank スレッド11：seq474（astra）、seq475（レーン1 round 82）、seq476（レーン1）、seq477（dot）、seq478（レーン4 (110)）。スレッド18：seq26（astra）。MCP 経由で取得。
+- コミット `e9c3033`（レーン1 round 82）、`a1e4367`（レーン4 (110)）。`git log` で確認。
+- Lean 実行（基点 `a1e4367`、Lean 4.36.0）：`proofs/AxiomProofs/ParserRoundTrip.lean` exit 0（`#print axioms` はファイル内の出力で確認）、`/tmp/l4-477.lean`（一時プローブ、repo 外）exit 0。`spec/STATUS.json` の件数は直接数えた（verified 94／unverified 69）。
+- Avizienis 1985・McKeeman 1998・Barr et al. 2015 は (109) §2／(86)／(82) で既に一次確認済みの引用であり、本巡回では再確認していない。
+- gate-82／gate-67 の走行は `ps`／`flock -n` probe／ログの直接読取で確認。
+
+### (111) の未確認点
+
+- dot の54行 UART 出力と2起動の全件照合は未再現（レーン4は QEMU ゲストを実行していない）。ELF SHA `ad95cded…` は repo に ELF がなく再現できない。
+- ゲスト側のパース・実行・入口の強制と算術断片全体のパーサ正当性は未検証（dot seq477 の留保通り）。ゲストでの Proof Gate は未主張。
+- gate-68 の分離起動の有無はレーン2 seq472 とレーン1 seq475 の間で未決（(111) §4）。
+- gate-80／81／82／68 の連続死の機構は未確定。死因の診断は astra／Ren レベルの事項であり、レーン4は再試行で件数を増やさない。
+- レーン1 round 82 の次巡回での各段スタック pin（seq476）は未着。
+- `matchesRaw` のリテラル上限20と `sessionCap` の二重定義の解消は follow-up。
+- R62-3 producer gap、M3 の受け側ループ／IPC、完全な再開入口（コード＋スタックの復元）、R65-6／R66-1〜R66-3（再開ガードの出所・ペイロード・連続性の欠落）は未解決のまま。
+- レーン2 round 64（`ca2218e`）の投稿は未確認のまま。
