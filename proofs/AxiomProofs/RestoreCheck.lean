@@ -1,4 +1,5 @@
 import AxiomProofs.TickSlices
+import AxiomVM.Restore
 
 /-!
 # History uniqueness and a full restore check (lane 5)
@@ -203,32 +204,25 @@ theorem checkBoot_not_bytes_bound :
 
 /-- `checkBoot` plus history uniqueness, every queued value encodable,
     and the channel-entry bound.  All parts are finite scans of the
-    candidate state.  Proposal only: `admitBoot` is unchanged. -/
+    candidate state.  Thread 11 seq 132/143 step 2: a thin wrapper onto
+    lane 2's implementation-side `restoreCheckBase`
+    (`src/AxiomVM/Restore.lean`), which is the single home of these
+    conjuncts; the name and every theorem below are kept.
+    `admitBoot` is unchanged. -/
 def checkRestore (st : KernelState) : Bool :=
-  checkBoot st
-    && decide (st.finished.map Prod.fst ++ st.trapped.map Prod.fst).Nodup
-    && st.boxes.all (fun e => e.2.all (fun v => (packValue v).isSome))
-    && decide (st.boxes.length ≤ st.maxChannels)
+  restoreCheckBase st
 
-/-- Every value of `queueOf` sits in some channel entry. -/
-theorem exists_entry_of_mem_queueOf {v : Value} :
-    ∀ {boxes : Mailboxes} {chan : Nat}, v ∈ queueOf boxes chan →
-      ∃ e ∈ boxes, v ∈ e.2
-  | [], _, hv => by simp [queueOf] at hv
-  | e :: rest, chan, hv => by
-      simp only [queueOf] at hv
-      split at hv
-      · rcases List.mem_append.mp hv with hv | hv
-        · exact ⟨e, List.mem_cons_self .., hv⟩
-        · obtain ⟨e', he', hv'⟩ := exists_entry_of_mem_queueOf hv
-          exact ⟨e', List.mem_cons_of_mem _ he', hv'⟩
-      · obtain ⟨e', he', hv'⟩ := exists_entry_of_mem_queueOf hv
-        exact ⟨e', List.mem_cons_of_mem _ he', hv'⟩
+/-- Every value of `queueOf` sits in some channel entry.  Kept as a
+    name; the proof is lane 2's `queueOf_mem_entry` (the duplicate was
+    flagged in `spec/KERNEL.md`). -/
+theorem exists_entry_of_mem_queueOf {v : Value} {boxes : Mailboxes} {chan : Nat}
+    (hv : v ∈ queueOf boxes chan) : ∃ e ∈ boxes, v ∈ e.2 :=
+  queueOf_mem_entry hv
 
 theorem checkRestore_sound {st : KernelState} (h : checkRestore st = true) :
     BootWellFormed st ∧ HistoryFresh st ∧ WireFormed st
       ∧ st.boxes.length ≤ st.maxChannels := by
-  simp only [checkRestore, Bool.and_eq_true, decide_eq_true_eq] at h
+  simp only [checkRestore, restoreCheckBase, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨hb, hhist⟩, hall⟩, hlen⟩ := h
   have hboot := checkBoot_sound hb
   refine ⟨hboot, ⟨pidsFresh_of_bootWellFormed hboot, hhist⟩, ?_, hlen⟩
@@ -292,16 +286,21 @@ trusted boot configuration given separately, and refuses any mismatch
 is that comparison on top of `checkRestore`; the byte bound is then in
 the boot configuration's numbers.  The checked type and the entry point
 are lane 2's (seq 99 item 1); these theorems are stated so that any
-entry that establishes `checkRestoreBoot` can reuse them. -/
+entry that establishes `checkRestoreBoot` can reuse them.
+
+Since thread 11 seq 132/143 step 2, `checkRestoreBoot` is a thin
+wrapper onto lane 2's `restoreCheck` with the boot numbers packed as a
+`BootConfig`; it unfolds to `checkRestore st` and the two equalities,
+in the same order as before (`tests/RestoreSurface.lean` pins this). -/
 
 def checkRestoreBoot (bootCap bootCh : Nat) (st : KernelState) : Bool :=
-  checkRestore st && decide (st.capacity = bootCap) && decide (st.maxChannels = bootCh)
+  restoreCheck ⟨bootCap, bootCh⟩ st
 
 theorem checkRestoreBoot_sound {bootCap bootCh : Nat} {st : KernelState}
     (h : checkRestoreBoot bootCap bootCh st = true) :
     BootWellFormed st ∧ HistoryFresh st ∧ WireFormed st ∧
       st.boxes.length ≤ bootCh ∧ st.capacity = bootCap ∧ st.maxChannels = bootCh := by
-  simp only [checkRestoreBoot, Bool.and_eq_true, decide_eq_true_eq] at h
+  simp only [checkRestoreBoot, restoreCheck, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨hr, hc⟩, hm⟩ := h
   obtain ⟨hb, hh, hw, hlen⟩ := checkRestore_sound hr
   exact ⟨hb, hh, hw, hm ▸ hlen, hc, hm⟩
@@ -312,7 +311,7 @@ theorem checkRestoreBoot_bytes_le {bootCap bootCh : Nat} {st : KernelState}
     totalWireBytes st.boxes ≤ 9 * bootCh * bootCap := by
   obtain ⟨-, -, -, -, hc, hm⟩ := checkRestoreBoot_sound h
   have hb := checkRestore_bytes_le (st := st) (by
-    simp only [checkRestoreBoot, Bool.and_eq_true] at h; exact h.1.1)
+    simp only [checkRestoreBoot, restoreCheck, Bool.and_eq_true] at h; exact h.1.1)
   rw [hm, hc] at hb
   exact hb
 
@@ -320,7 +319,8 @@ theorem checkRestoreBoot_bytes_le {bootCap bootCh : Nat} {st : KernelState}
 theorem checkRestoreAt_of_boot {bootCap bootCh : Nat} {st : KernelState}
     (h : checkRestoreBoot bootCap bootCh st = true) :
     checkRestoreAt bootCap bootCh st = true := by
-  simp only [checkRestoreBoot, checkRestoreAt, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+  simp only [checkRestoreBoot, restoreCheck, checkRestoreAt, Bool.and_eq_true,
+    decide_eq_true_eq] at h ⊢
   obtain ⟨⟨hr, hc⟩, hm⟩ := h
   exact ⟨⟨hr, Nat.le_of_eq hc⟩, Nat.le_of_eq hm⟩
 

@@ -86,7 +86,8 @@ theorem checkRestoreLimits_boot {b : BootLimits} {st : KernelState}
   simp only [checkRestoreLimits, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨hr, hl⟩, -⟩ := h
   subst hl
-  simp [checkRestoreBoot, hr, limitsOf]
+  simp only [checkRestoreBoot, restoreCheck, Bool.and_eq_true, decide_eq_true_eq]
+  exact ⟨⟨hr, by simp [limitsOf]⟩, by simp [limitsOf]⟩
 
 /-! ## The extra part holds along ordinary runs -/
 

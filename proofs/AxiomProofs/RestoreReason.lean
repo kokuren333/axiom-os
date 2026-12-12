@@ -90,7 +90,7 @@ def restoreReject (st : KernelState) : Option RestoreReject :=
 theorem restoreReject_eq_none_iff (st : KernelState) :
     restoreReject st = none ↔ checkRestore st = true := by
   simp only [restoreReject, Option.or_eq_none_iff, need_eq_none, Option.map_eq_none_iff,
-    List.find?_eq_none, checkRestore, checkBoot, Bool.and_eq_true, decide_eq_true_eq,
+    List.find?_eq_none, checkRestore, restoreCheckBase, checkBoot, Bool.and_eq_true, decide_eq_true_eq,
     List.all_eq_true, Bool.not_eq_true', Bool.not_eq_false, Nat.not_lt, not_or]
   constructor
   · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
@@ -107,7 +107,7 @@ def restoreRejectBoot (bootCap bootCh : Nat) (st : KernelState) : Option Restore
 theorem restoreRejectBoot_eq_none_iff (bootCap bootCh : Nat) (st : KernelState) :
     restoreRejectBoot bootCap bootCh st = none ↔ checkRestoreBoot bootCap bootCh st = true := by
   simp only [restoreRejectBoot, Option.or_eq_none_iff, restoreReject_eq_none_iff, need_eq_none,
-    checkRestoreBoot, Bool.and_eq_true, and_assoc]
+    checkRestoreBoot, restoreCheck, checkRestore, Bool.and_eq_true, and_assoc]
 
 /-- First failed condition of `checkRestoreFrom`. -/
 def restoreRejectFrom (bootCap bootCh : Nat) (st0 st : KernelState) : Option RestoreReject :=
