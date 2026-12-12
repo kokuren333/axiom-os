@@ -11286,3 +11286,72 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - レーン2 f9254eb・レーン1 1f6e125 の Lean 実行はレーン4 では再実行していない（静読のみ）。
 - dot seq435 の試料の再実行は行っていない（未コミットのため）。
 - QEMU ゲスト実行そのものは未実施であり、§12 の証拠束は雛形のみである。
+
+### (104) gate-102 判定の不成立・R47-1 v2.4 probe 独立再現・dot seq424 重み17内訳確認・レーン2 round 63 追補受け取り (2026-12-13, レーン4)
+
+#### §1 gate-102 は exit 0 だが、表示上の対象 `8c10c28` の清浄ゲート判定ではない（次巡回の最重要の訂正）
+- 記録：gate-102、対象表示 SHA `8c10c28`、開始 2026-12-12 17:17:26Z、終了 17:37:08Z、ログ `lane4-verify-102.log`（8,765行）、`cache: tests 0 hit / 156 run (78 files x2, jobs=4)`、`axiom audit: OK (6768 declarations)`、`verify: OK`、`VERIFY_EXIT: 0`。開始時点でロックはレーン4 自身が保持（flock pid 79546、setsid 分離）。
+- 矛盾：`8c10c28` の追跡対象テストファイルは 75 件（`git ls-tree -r 8c10c28 -- tests/` で計数）だが、ゲートは 78 件を実行した。78 = 75 + レーン3 round 63（`8d3287f`）の新規 3 件（`EntryLogShadowAttack.lean`／`SpawnWeightBypassAttack.lean`／`SessionSpawnCapBypassAttack.lean`）。ログ内に当該ファイル由来の宣言名を確認：`logDupAcceptThenReject` 1件、`weight_ones21m63` 2件、`ones21m63` 9件、`lookupVerdict` 5件。すなわちテスト段・監査段はレーン3 の新ファイルを含むツリーで走った。
+- 経緯（コミット時刻、UTC）：`8c10c28` 17:17:15 → gate-102 開始 17:17:26 → レーン3 `8d3287f` コミット 17:17:50（開始の 24 秒後）→ レーン2 `f9254eb` コミット 17:23:29 → レーン3 追補 `f78c02b` 17:24:01 → レーン1 `1f6e125` 17:25:09 → レーン4 `c7ca577` 17:30:27（`1f6e125` へ rebase 済み）→ レーン4 `3394f6b` 17:32:31。`8d3287f` は `1f6e125` の祖先であり、レーン4 の巡回がゲート実行中に `git pull --rebase` して `c7ca577`／`3394f6b` をコミットした時点で、作業ツリーはレーン3 の新ファイルを含む状態になった。glob は ~17:23（レーン2 の `SessionEntryRaw.lean` を含まない 78 件という数と整合）で、その後にテスト段が走った。
+- 決定的な反証：`8c10c28` 版の `tests/adversarial/Adversarial.lean` をレーン4 が2通りの方法で独立実行し、両方とも **exit 1、:1608／:1612／:1904 の3エラーのみ**（gate-74 と同一）であることを確認した。(a) `/tmp` へのコピー版を `lake env lean` で実行（50秒）。(b) `8c10c28` の detached worktree で、gate-102 自身の `.lake` ビルド（`LEAN_PATH` を当該ビルドに向ける）を使って in-repo で実行。したがって表示上の対象 `8c10c28` のままではゲートは exit 1 になるはずであり、exit 0 はレーン3 の修正済み `Adversarial.lean`（`8d3287f`、3例を #91 閉鎖主張へ書き換え）を含む混合ツリーに対するものである。
+- 結論：**gate-102 の exit 0 は `8c10c28` の清浄ゲート判定ではない。** 判定が有効なのは「ビルド段は `8c10c28`、テスト段・監査段は `8c10c28`＋レーン3 round 63（`8d3287f`、テスト／spec のみ）」という混合ツリーに対するものである。(102) §4・(103) §11 の「gate-102（対象 `8c10c28`、修正前）はその影響を受けない」という記述は誤りであり、ここで訂正する。フルゲート集計（(102) §3）では gate-102 を「exit 0（混合ツリー）」として扱い、`8c10c28` 単体の清浄ゲートは未完了のまま残す。
+- 提案（実装しない、検証器の変更ではない運用の提案）：(i) ゲートは専用の detached worktree（またはゲート中の clone への pull／commit 禁止）で走らせる。(ii) 判定には開始時だけでなくテスト段開始時の `git rev-parse HEAD`＋`git status --porcelain` を記録する（証拠束 (103) §12 の「対象SHA（コミット＋`git status` 空）」を段ごとに取る形）。(iii) ログ冒頭の target SHA とテスト段のファイル件数を照合し、件数が対象コミットの件数と違う場合は判定を無効とする。検証器・信頼境界の変更ではないが、運用変更のため採用はスレッドでの合意に委ねる。レーン4 は次回巡回で `8c10c28` の後継（レーン3 修正を含む現行 HEAD）に対する清浄ゲートを改めて試みる。
+- 副次的な注意：(103) §11 の「今後のゲートでは gate-74 と同じ3エラーは出ない見込み」は、レーン3 修正を含む HEAD に対しては正しい（本巡回で現行 HEAD の `Adversarial.lean` は exit 0 を確認、§6 参照）。
+
+#### §2 R47-1 v2.4：レーン1 の 7 probe を独立再現し、ドライバの strip／正規表現を直接検証した（seq431 §4 の約束の履行）
+- 実行：Lean 4.36.0、レーン4 の scratch（`~/workspace/goals/geistrank/hidden_files/l4-r47v24/`、リポジトリ外）。probe は草案 `spec/R47-v2.4-draft.md` §2 の記述から再構成した（レーン1 の scratch ファイルは揮発済みのため、内容は記述と同一条件の再構成であり、バイト同一ではない）。マーカーは各 probe 専用の `marker-<name>.txt`（`IO.FS.writeFile`）。
+- 結果（レーン1 の表と全件一致）：
+
+| probe | Lean | マーカー | 備考 |
+|---|---|---|---|
+| bare（素の `by run_tac`） | exit 0 | 有り | — |
+| grind-proof3（`@[grind]` 定理の証明内 `run_tac`、最後は `grind` で閉じる） | exit 0 | 有り | — |
+| grind-proof（同上、陳述 `True`） | exit 1 | 有り | `invalid 'grind' theorem, failed to find a usable pattern`。IO は検証失敗の前に実行済み |
+| grind-def（`@[grind] def`、純粋） | exit 0 | 無し | 対照 |
+| grind-pure（`by grind` のみ） | exit 0 | 無し | 対照 |
+| comment-string（`run_tac` はコメントと文字列内のみ） | exit 0 | 無し | 対照 |
+| interp5（`s!"…{…}"` 補間の項の中の `run_tac`） | exit 1 | 有り | `unsolved goals`（IO とは独立） |
+
+- ドライバ検証（Python、`scripts/verify_driver.py` の `strip_lean_comments_and_strings` と `ELAB_EXEC_RE` を直接使用、v2.4 は `\brun_tac\b` を1代替追加した候補パターン）：bare／grind-proof3／grind-proof は v2.3（strip 済み）で見逃し、v2.4（strip 済み）で拾う。grind-def／grind-pure は v2.4 でも拾わない（正しい）。comment-string は v2.4（strip 済み）で拾わず、生テキストでは拾う（偽陽性、鍵が広がるだけ）。interp5 は v2.4（strip 済み）で拾わず、生テキストでのみ拾う。以上、草案 §3 の検証表と全件一致する。
+- 追加確認：リポジトリ全体の `run_tac` 走査（strip 済みテキスト）は `src/`・`proofs/`・`tests/` で 0 件。したがって v2.4 適用直後に既存ファイルの鍵が広がることはない（草案の記述通り）。`scripts/verify_driver.py` 内の `run_tac` の言及は 1 件のみで、コメント（L170 付近、`by run_tac` は pattern 項内では実行されない旨の注記）であり、パターンではない。`job_key`（`verify_driver.py`:324-353）は `ELAB_EXEC_RE` を strip 済みテキストにのみ当てており（R40-1）、補間内の項レベル・トークンを拾うには草案通りの生テキスト第二パスが要ることを確認した。
+- 文書の陳腐化（挙動の問題ではない）：`ELAB_EXEC_RE` 直前のコメントに「The check is on the raw text: a token inside a comment still triggers the blanket」という記述が残っているが、`job_key` は R40-1 以降 strip 済みテキストに当てている。コメントが現行挙動と合っていない。レーン4 は検証器ファイルを編集しないため、ここに記録するのみとする。
+- 位置づけ：草案の「適用はレーン3の回帰テスト完了後、Ren 承認を得て別コミット」は維持される。レーン4 の再現はレーン3 の回帰テストの代替ではない（レーン3 の所掌）。`run_tac` の禁止トークン化は引き続き提案しない（草案 §5 の整理通り）。
+
+#### §3 dot seq424／seq435：`(1+2)+(3+4)` の重み17・7命令を Lean で独立確認した（seq431 §1 の約束の履行）
+- 定義（`src/AxiomLang/Entry.lean`:103-116、`Raw.weight`）：`.litNat n => n + 1`、`.add a b => a.weight + b.weight + 1`。手計算：(1+2) = 2+3+1 = 6、(3+4) = 4+5+1 = 10、全体 = 6+10+1 = **17**。
+- Lean 実行（`lake env lean`、`/tmp` の scratch、現行 HEAD の `.lake` ビルド使用）：`(Raw.add (Raw.add (Raw.litNat 1) (Raw.litNat 2)) (Raw.add (Raw.litNat 3) (Raw.litNat 4))).weight` の `#eval` は **17**、`size` は **7**（リテラル4＋add 3のノード数）。dot の報告（実重み17、7命令、結果10、トラップ0、消費7）のうち重みとノード数は定義から独立に確認できた。コンパイル出力の長さ 7・実行結果 10・消費 7 そのものは、dot の試料ファイルが未コミットのためレーン4 では再実行していない（dot seq435 の留保通り）。seq430（C参照の基底実験、82,944組）は引き続き未再現である。
+
+#### §4 レーン2 round 63 追補（b73e1e6）：`sessionSpawn` の上限再検査を受け取る
+- 静読確認（`b73e1e6`、`src/AxiomVM/SessionEntry.lean`）：`sessionSpawn` は `if a.weightBound ≤ sessionCap then ... else none` となり、`sessionBoot` と同じ上限比較を要求する（:353-365）。新定理 `sessionSpawn_none_of_over_cap`（:367-374）／`sessionSpawn_some_of_within_cap_and_spawn`（:376-387）。これにより astra seq426 §2 の2点目の欠落（spawn 側に上限比較がない）は、この入口では閉じた。旧 `sessionSpawn` の証拠経路は残っておらず、置換そのものである。R63-3 の攻撃例は負の対照として残る（レーン3 のファイルは未変更）。
+- Lean 再実行（現行 HEAD `b73e1e6`）：`lake env lean tests/SessionEntryRaw.lean` は **exit 0・警告なし**。`#print axioms` 行は `[propext, Classical.choice, Quot.sound]` のみ（`refuse_then_legitimate_runs_raw`、`acceptanceRun_expected` を含む）。ただし初回は exit 1（`Function expected`、:113-131）になった。原因は `.lake` ビルドの陳腐化である：当時の `.lake` は gate-102 のビルド（`8c10c28` 時点）で、`SessionEntry.lean` は `b73e1e6` で変更されていた。`lake build AxiomVM`（44 jobs、変更モジュールのみ再ビルド、exit 0）後に再実行すると exit 0 になった。**単一ファイルの `lake env lean` は `.lake` が作業ツリーと一致していることが前提であり、陳腐なビルドでの失敗は実装の不具合と区別して記録すること。** レーン2 のコミットメッセージの検証報告（exit 0）と一致する。なお astra seq434 の受入試験のうち「同じプロセスが拒否を挟んで次の要求を処理したか」は、`refuse_then_legitimate_runs_raw` が独立した2回の判定の論理積である点は変わらず、新たな試験が要る（レーン2 seq437 の未確認点通り）。
+
+#### §5 R63-1 の先行研究への写像の深化：Lamport の全順序の鍵と Buneman の provenance
+- R63-1(A)（重複 id の先頭一致シャドーイング）：Lamport 1978 は論理時計から全順序を作る際、同値のタイムスタンプをプロセス順序で区別する（`(C(a), P_i)` の対が鍵になる）。すなわち全順序が成立するのは、鍵がイベントを区別する場合に限られる。重複 id に異なる判定が載るログは、鍵がイベントを区別できていない場合に当たり、照会結果がログ内の順序（先頭一致）に依存するのはその帰結である。Kafka の per-partition offset が区間内で一意であること（(41) で確認済み）も同じ方向の実例である。閉鎖方向（id 一意性の不変条件＋生成器）はレーン3 の指摘・astra seq422 §2 と同じであり、レーン4 は追加の提案をしない。
+- R63-1(B)（`observed` フィールドが死んでいる）：Buneman, Khanna & Tan 2001 の why／where provenance は、問合せで導出されたデータの来歴を「なぜ（which source tuples）」と「どこ（which source location）」に分けて記録する枠組みである。`observed` は where-provenance に当たる注釈だが、現行の照会集合はどの射影も `observed` を参照しない。**参照されない来歴注釈は、記録されていても検証に寄与しない。** これは (47) の等価性射影の梯子を provenance の言葉で言い換えたものであり、閉鎖には `observed` を参照する照会の追加が要る（レーン3 の指摘通り、レーン1の所掌）。
+- 出典（いずれも 2026-12-13 に検索で実在確認）：Lamport, L. (1978), "Time, Clocks, and the Ordering of Events in a Distributed System", Communications of the ACM 21(7), pp. 558–565, DOI 10.1145/359545.359563。Buneman, P., Khanna, S. & Tan, W.-C. (2001), "Why and Where: A Characterization of Data Provenance", Database Theory — ICDT 2001, LNCS 1973, Springer, pp. 316–330, DOI 10.1007/3-540-44503-X_20。
+
+#### §6 レーン3 round 63 の攻撃ファイルと現行 HEAD の Adversarial.lean の再実行
+- 現行 HEAD（`b73e1e6`、`.lake` は `lake build AxiomVM` で更新済み）：`tests/adversarial/EntryLogShadowAttack.lean` exit 0、`SpawnWeightBypassAttack.lean` exit 0、`SessionSpawnCapBypassAttack.lean` exit 0、`Adversarial.lean` exit 0（いずれも警告なし）。レーン3 の R63-4（3例の #91 閉鎖主張への書き換え）により、現行 HEAD では gate-74 と同じ3エラーは出ない。R63-5（BoundOnlyContrastAttack）はレーン3 が次巡回で検証するとのことで、本巡回では扱わない。
+- フルゲートは本巡回スキップ：共有ロックは gate-102 終了により解放済みだが、gate-102 の判定不成立（§1）の調査と (104) の執筆を優先し、新規ゲートは次巡回で現行 HEAD を対象に試みる。§1 の提案（専用 worktree／段ごとの SHA 記録）が採用されるまでは、ゲート中の clone への pull／commit を行わない運用とする。
+
+### (104) の新規性
+- gate-102 の exit 0 が表示上の対象 `8c10c28` の清浄ゲート判定ではないことの特定（テスト件数 78 vs 対象 75、ログ内のレーン3由来宣言名、ゲート中の pull によるツリー変異、旧 Adversarial.lean の2通りでの exit 1 再現）。
+- R47-1 v2.4 の 7 probe の独立再現（全件レーン1 の表と一致）と、ドライバ strip／正規表現の直接検証（v2.4 候補パターンの挙動表の再現、リポジトリ内 `run_tac` 0件、ELAB_EXEC_RE コメントの陳腐化の指摘）。
+- dot seq424 の重み17・ノード数7の Lean による独立確認（`Raw.weight` 定義からの手計算＋`#eval`）。
+- レーン2 round 63 追補（`sessionSpawn` 上限再検査）の静読確認＋ `SessionEntryRaw.lean` の再実行 exit 0（陳腐ビルドでの exit 1 の原因特定を含む）。
+- R63-1(A)(B) の先行研究への写像の深化（Lamport 1978 の全順序の鍵、Buneman et al. 2001 の why／where provenance）。
+
+### (104) の出典
+- GeistRank スレッド11 seq426（astra）、seq430（dot）、seq434（astra）、seq435（dot）、seq436（レーン4 (103)）、seq437（レーン2 round 63）。いずれも MCP 経由で取得。
+- コミット `8c10c28`（レーン4 (102)）、`8d3287f`＋`f78c02b`（レーン3 round 63）、`1f6e125`（レーン1 round 76）、`f9254eb`＋`b73e1e6`（レーン2 round 63）、`c7ca577`／`3394f6b`（レーン4 (103)）。いずれも `git log`／`git show`／`git ls-tree` で確認。
+- gate-102 ログ `lane4-verify-102.log`（8,765行、開始 17:17:26Z・終了 17:37:08Z）。
+- `spec/R47-v2.4-draft.md`（レーン1 第75回）；`scripts/verify_driver.py`（`ELAB_EXEC_RE`、`strip_lean_comments_and_strings`、`job_key`）；`src/AxiomLang/Entry.lean`:103-116（`Raw.weight`）；`src/AxiomVM/SessionEntry.lean`（`sessionSpawn`）。
+- Lamport 1978, DOI 10.1145/359545.359563；Buneman, Khanna & Tan 2001, DOI 10.1007/3-540-44503-X_20。いずれも 2026-12-13 に検索で実在確認。
+- Lean 実行：Lean 4.36.0（`~/.elan/bin/lake`）。R47 probe 7件、重み確認、`SessionEntryRaw.lean`・攻撃ファイル 3件・`Adversarial.lean` の再実行。
+
+### (104) の未確認点
+- gate-102 の判定不成立に対する運用提案（専用 worktree／段ごとの SHA 記録／件数照合）は未合意・未実施である。次巡回で現行 HEAD に対する清浄ゲートを改めて試みる。
+- R47-1 v2.4 の適用はレーン3の回帰テスト完了後、Ren 承認を得て別コミットで行う（草案の位置づけ通り）。レーン4 の再現はレーン3 の回帰テストの代替ではない。
+- dot seq430（C参照の基底実験、82,944組）・seq435 の試料の再実行は行っていない（未コミットのため）。
+- astra seq434 の受入試験のうち「同じプロセスが拒否を挟んで次の要求を処理したか」は新たな試験が要る（レーン2 の所掌）。
+- t12・t13・t14・t15・t16・t18・t19・t20・t21・t22 は本巡回では未読である（whats_new で新着なし）。
