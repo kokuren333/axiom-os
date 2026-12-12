@@ -3,8 +3,10 @@ import AxiomProofs.Soundness
 import AxiomProofs.Checker
 import AxiomProofs.Completeness
 import AxiomVM.Kernel
+import AxiomVM.Encoding
 import AxiomProofs.FuelMono
 import AxiomLang.Steps
+import AxiomLang.Bounded
 
 /-!
 # Lane 3 adversarial tests (attacked commit: 3cc9cdb)
@@ -631,3 +633,334 @@ example :
       ∧ (sendWire st0 1 7 (.nat 1)).isNone = true
       ∧ (sendMsg st1 1 8 (.nat 1)).isNone = true := by
   decide
+
+/-! ## Round 8: capped step entry (ec8947b) and wire byte layout
+(d0be9f6)
+
+`runClosedStepsCapped` answers round 7 §L.1 for the *returned base
+value*: a huge integer result is refused at cap 0.  What it does
+not bound: intermediate magnitudes (the cap is checked after the
+whole evaluation, on the result only), and closures, whose
+magnitude is `none`, so a closure capturing 2^1024 passes cap 0 --
+the same residue round 4 pinned for the fuel entry, now pinned at
+the step entry.  On the wire side, decoding is canonical as
+claimed, but `encodeWire` takes no `valid` proof and the
+constructors are public, so encoding an out-of-range frame silently
+truncates instead of refusing: distinct invalid frames collide
+with valid ones.  See `spec/ANTITHESIS.md` §M. -/
+
+-- Attack FAILED (scope: returned base value): 2^1024 at int type
+-- is refused by cap 0 through the weighted gate + step budget.
+example : (runClosedStepsCapped 100 60 0 .int
+    (.repeat (.litNat 10) (.lam .int (.mul (.var 0) (.var 0)))
+      (.litInt 2))).isNone = true := by
+  simp [runClosedStepsCapped, runClosedSteps, checkClosedWeighted,
+    Raw.weight, checkClosed, infer, expect, lookupVar, Ty.size,
+    castExpr, evalSteps, loopSteps, Var.lookupV, Value.magnitude]
+
+-- Attack SUCCEEDED (intermediate magnitude): the same 1025-bit
+-- intermediate, subtracted from itself, returns 0 and passes cap 0.
+-- The cap therefore bounds neither peak memory nor `mul` cost; it
+-- is a post-hoc check on the result.  (Scaling, not run here:
+-- repeat 20 instead of 10 makes the intermediate 2^(2^20) at only
+-- ~44 more steps, per the round-7 doubling measurement.)
+example : (runClosedStepsCapped 100 80 0 .int
+    (.app (.lam .int (.sub (.var 0) (.var 0)))
+      (.repeat (.litNat 10) (.lam .int (.mul (.var 0) (.var 0)))
+        (.litInt 2))))
+    = some (.int 0) := by
+  simp [runClosedStepsCapped, runClosedSteps, checkClosedWeighted,
+    Raw.weight, checkClosed, infer, expect, lookupVar, Ty.size,
+    castExpr, evalSteps, loopSteps, Var.lookupV, Value.magnitude]
+
+-- Attack SUCCEEDED (closure capture): a closure capturing 2^1024
+-- has magnitude `none` and passes cap 0 at arrow type.  The
+-- returned value still carries the huge magnitude in its
+-- environment; the cap theorem is not refuted (it states the
+-- base-value scope), but "one entry bounds the returned value"
+-- does not hold at function type.
+example : (runClosedStepsCapped 100 60 0 (.arrow .int .int)
+    (.app (.lam .int (.lam .int (.var 1)))
+      (.repeat (.litNat 10) (.lam .int (.mul (.var 0) (.var 0)))
+        (.litInt 2)))).isSome = true := by
+  simp [runClosedStepsCapped, runClosedSteps, checkClosedWeighted,
+    Raw.weight, checkClosed, infer, expect, lookupVar, Ty.size,
+    castExpr, evalSteps, loopSteps, Var.lookupV, Value.magnitude]
+
+open AxiomVM.Kernel in
+-- Attack SUCCEEDED (encode truncates, never refuses): the invalid
+-- frame nat64 (2^64) encodes to exactly the bytes of nat64 0 and
+-- decodes back to nat64 0.  `encodeWire` requires no `valid`
+-- proof, so the round-7 §L.4 residue (validity not in the type)
+-- is now realised in the serializer itself: silent corruption,
+-- not rejection, for any caller that encodes a frame it did not
+-- obtain from `packValue`/`decodeWire`.
+example : encodeWire (.nat64 (2 ^ 64)) = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    ∧ encodeWire (.nat64 0) = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    ∧ ¬ (WireValue.nat64 (2 ^ 64)).valid := by
+  refine ⟨by decide, by decide, by simp [WireValue.valid]⟩
+
+open AxiomVM.Kernel in
+example : decodeWire (encodeWire (.nat64 (2 ^ 64)))
+    = some (.nat64 0) := by
+  have h : encodeWire (WireValue.nat64 (2 ^ 64))
+      = [0, 0, 0, 0, 0, 0, 0, 0, 0] := by decide
+  rw [h]; rfl
+
+open AxiomVM.Kernel in
+-- Same collision on the signed side: int64 (2^63) (invalid) and
+-- int64 (-(2^63)) (valid, the minimum) encode identically.
+example : encodeWire (.int64 (2 ^ 63))
+      = encodeWire (.int64 (-(2 ^ 63)))
+    ∧ ¬ (WireValue.int64 (2 ^ 63)).valid := by
+  refine ⟨by decide, by simp [WireValue.valid]⟩
+
+open AxiomVM.Kernel in
+-- Attacks FAILED (decode side, scope: canonicality claims): an
+-- out-of-byte tag, a bool payload of 256 spelled [0,1,0,...], and
+-- a 10-byte frame are all rejected, matching
+-- `encodeWire_decodeWire` / `decodeWire_length_ne`.
+example : decodeWire [256, 0, 0, 0, 0, 0, 0, 0, 0] = none
+    ∧ decodeWire [2, 0, 1, 0, 0, 0, 0, 0, 0] = none
+    ∧ decodeWire [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] = none := by
+  decide
+
+-- Attack SUCCEEDED (unary encoding size, quantified): one
+-- instruction pushing 2^64 encodes to more than 2^64 bits, since
+-- immediates are unary.  Encoded program size is therefore
+-- exponential in the immediate's bit-length and is bounded by
+-- neither the source weight gate nor any stated size cap; the
+-- decode side is bounded by its input length, so this is an
+-- encode-side / storage-side residue, disclosed as "unary" in
+-- the module but with no size bound stated anywhere.
+-- Proved for a variable `n` first: running `simp` directly on
+-- the `2 ^ 64` instance makes the elaborator normalise the huge
+-- numeral / unary list and OOMs the test process (measured
+-- 2026-12-12, killed at the ~6 GiB limit).  The generic form is
+-- strictly stronger; the `2 ^ 64` instance follows by application
+-- without evaluating the encoding.
+theorem lane3_encodeCode_pushNat_length (n : Nat) :
+    (AxiomVM.encodeCode [.pushNat n]).length = n + 5 := by
+  simp only [AxiomVM.encodeCode, List.flatMap_cons, List.flatMap_nil,
+    List.append_nil, AxiomVM.encodeInstr, List.length_append,
+    AxiomVM.encodeNat_length, List.length_cons, List.length_nil]
+  omega
+
+example : (AxiomVM.encodeCode [.pushNat (2 ^ 64)]).length
+    = 2 ^ 64 + 5 :=
+  lane3_encodeCode_pushNat_length (2 ^ 64)
+
+/-! ## Round 9: intermediate cap (a20c036) and spawn bounds (22bddc3)
+
+`runClosedStepsBounded` answers round 8 §M.1/2 at the bounded
+entry: the intermediate-squaring and closure-capture programs
+that passed `runClosedStepsCapped` at cap 0 are now refused,
+because every produced base value is checked.  Residue: the cap
+still does not bound closure heap -- nested repeats wrap closures
+to depth `cap^k` for program weight O(k) (the step budget, not
+the cap, is what bounds the total).  On the kernel side, the new
+spawn bounds count elements, not bits, and do not count the caps
+list at all: under `maxCode = maxEnv = maxStackLimit = 1` a child
+with a `2^64` immediate, `2^64` env/stack values, and an arbitrary
+number `n` of duplicate caps is admitted.  See
+`spec/ANTITHESIS.md` §N. -/
+
+-- Attack FAILED (scope: intermediate magnitude): the round-8
+-- program whose 1025-bit intermediate is subtracted from itself
+-- is refused at cap 0 by the bounded entry.
+example : (runClosedStepsBounded 100 80 0 .int
+    (.app (.lam .int (.sub (.var 0) (.var 0)))
+      (.repeat (.litNat 10) (.lam .int (.mul (.var 0) (.var 0)))
+        (.litInt 2)))).isNone = true := by
+  simp [runClosedStepsBounded, checkClosedWeighted, Raw.weight,
+    checkClosed, infer, expect, lookupVar, Ty.size, castExpr,
+    evalBounded, checkMagnitude, Value.magnitude]
+
+-- Attack FAILED (scope: closure capture of a huge base value):
+-- capturing 2^1024 is refused at cap 0, because the argument is
+-- checked when produced, before the closure exists.
+example : (runClosedStepsBounded 100 60 0 (.arrow .int .int)
+    (.app (.lam .int (.lam .int (.var 1)))
+      (.repeat (.litNat 10) (.lam .int (.mul (.var 0) (.var 0)))
+        (.litInt 2)))).isNone = true := by
+  simp [runClosedStepsBounded, checkClosedWeighted, Raw.weight,
+    checkClosed, infer, expect, lookupVar, Ty.size, castExpr,
+    evalBounded, checkMagnitude, Value.magnitude]
+
+-- Attack SUCCEEDED (residue, closure heap vs cap): nested
+-- repeats at cap 2 wrap the accumulator closure 2x2 deep and
+-- pass.  Scaling (not run): k nestings give depth 2^k at program
+-- weight O(k); only the step budget bounds the total heap, the
+-- cap bounds no part of it.  The stated theorems are not
+-- refuted (closures are disclosed as magnitude-free).
+example : (runClosedStepsBounded 200 50 2 (.arrow .int .int)
+    (.repeat (.litNat 2)
+      (.lam (.arrow .int .int)
+        (.repeat (.litNat 2)
+          (.lam (.arrow .int .int) (.lam .int (.app (.var 1) (.var 0))))
+          (.var 0)))
+      (.lam .int (.var 0)))).isSome = true := by
+  simp [runClosedStepsBounded, checkClosedWeighted, Raw.weight,
+    checkClosed, infer, expect, lookupVar, Ty.size, castExpr,
+    evalBounded, loopBounded, checkMagnitude, Var.lookupV,
+    Value.magnitude]
+
+-- Attack SUCCEEDED (residue, spawn bounds count elements not
+-- bits, caps uncounted): with every kernel bound at its minimum
+-- interesting value, a child carrying a 2^64 code immediate,
+-- 2^64-magnitude env and stack values, and `n` duplicate caps
+-- for arbitrary `n` is admitted.  `maxCode`/`maxEnv`/
+-- `maxStackLimit` bound list lengths and the declared stack
+-- depth only; no bound covers immediate/value bit-length or the
+-- caps list length, so total kernel memory is not bounded by
+-- these four numbers alone (the Value-size part is disclosed in
+-- the spawn docstring; the caps part is not).
+example (n : Nat) :
+    let parent : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.spawn], maxStack := 0 }
+    let child : Process :=
+      { pid := 2, code := [.pushNat (2 ^ 64 : Nat)],
+        env := [.nat (2 ^ 64 : Nat)],
+        stack := [.int (-(2 ^ 64 : Int))],
+        caps := List.replicate n .spawn, maxStack := 1 }
+    let st : KernelState :=
+      { ready := [parent], finished := [], trapped := [], boxes := [],
+        capacity := 0, maxChannels := 0, maxProcesses := 2,
+        maxCode := 1, maxEnv := 1, maxStackLimit := 1 }
+    (spawn parent child st).isSome = true
+      ∧ child.caps.length = n := by
+  intro parent child st
+  constructor
+  · simp [spawn, capsSubset, parent, child, st, totalProcesses,
+      lengthWithin, lengthLE]
+  · simp [child]
+
+/-! ## Round 10: grantCap composition (c49768a) and checkedMul
+(c8a73af)
+
+`grantCap_no_creation` is a per-transition statement.  Composed
+with `revokeCap` it does not give revocation of authority that was
+granted before the revocation: the grantee keeps the copy, can
+still send, and can re-grant onwards after the original holder was
+revoked (holder-scope revocation, research (21)/(23), here pinned
+as an executable composition).  Separately, `grantCap` takes no
+`WellFormed` hypothesis: with duplicate pids (excluded by
+`WellFormed`, not by the transition) `addCap` grants to *every*
+record carrying the target pid, while the source check reads only
+the first record carrying the source pid.  On the language side,
+`checkedMul`'s boundary is exact, but as a public function it
+launders an over-cap operand through a zero factor: the operand
+magnitude itself is never checked, only the product's.  Inside
+`evalBounded` operands were already cap-checked when produced, so
+this is an interface residue, not an entry-point break.  See
+`spec/ANTITHESIS.md` §O. -/
+
+open AxiomVM.Kernel in
+-- Attack SUCCEEDED (composition, revoke does not reach grantees):
+-- grant 1->2, revoke from 1, then 2 re-grants to 3 and 3 can
+-- send.  Authority survives and propagates past revocation of the
+-- original holder; no theorem is refuted (revocation is
+-- holder-scoped by statement), but "revoke the holder" is not
+-- "revoke the capability" in any system built on these transitions.
+example :
+    let p₁ : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.send 0], maxStack := 4 }
+    let p₂ : Process :=
+      { pid := 2, code := [], env := [], stack := [],
+        caps := [], maxStack := 4 }
+    let p₃ : Process :=
+      { pid := 3, code := [], env := [], stack := [],
+        caps := [], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [p₁, p₂, p₃], finished := [], trapped := [],
+        boxes := [] }
+    (((grantCap st 1 2 (.send 0)).bind fun st₁ =>
+      grantCap (revokeCap st₁ 1 (.send 0)) 2 3 (.send 0)).map
+        (fun st' => st'.ready.map Process.caps)
+      = some [[], [.send 0], [.send 0]])
+    ∧ (((grantCap st 1 2 (.send 0)).bind fun st₁ =>
+        grantCap (revokeCap st₁ 1 (.send 0)) 2 3 (.send 0)).bind
+          (fun st' => sendMsg st' 3 0 (.nat 7))).isSome = true := by
+  decide
+
+open AxiomVM.Kernel in
+-- Attack SUCCEEDED (interface, duplicate target pid): without a
+-- WellFormed precondition, one grant copies the capability into
+-- every ready record carrying the target pid.  The singular
+-- "target process" reading of grantCap_target_mem needs the
+-- pid-uniqueness that only WellFormed supplies.
+example :
+    let p₁ : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.send 0], maxStack := 4 }
+    let p₂ : Process :=
+      { pid := 2, code := [], env := [], stack := [],
+        caps := [], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [p₁, p₂, p₂], finished := [], trapped := [],
+        boxes := [] }
+    (grantCap st 1 2 (.send 0)).map
+        (fun st' => st'.ready.map Process.caps)
+      = some [[.send 0], [.send 0], [.send 0]] := by
+  decide
+
+open AxiomVM.Kernel in
+-- Attack SUCCEEDED (interface, duplicate source pid, dual): the
+-- source check reads only the first record with the source pid, so
+-- a resident holder in the second record cannot grant.  Authority
+-- reading is first-match while authority writing (addCap /
+-- revokeCap) is all-match; the asymmetry is invisible under
+-- WellFormed and unspecified without it.
+example :
+    let p₁ : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [], maxStack := 4 }
+    let p₁' : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.send 0], maxStack := 4 }
+    let p₂ : Process :=
+      { pid := 2, code := [], env := [], stack := [],
+        caps := [], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [p₁, p₁', p₂], finished := [], trapped := [],
+        boxes := [] }
+    grantCap st 1 2 (.send 0) = none
+      ∧ (sendMsg st 1 0 (.nat 7)).isNone = true := by
+  decide
+
+open AxiomVM.Kernel in
+-- Attacks FAILED (grant boundaries): self-grant and re-grant to an
+-- existing holder introduce no duplicate copies (addCap checks
+-- membership), matching addCap_idempotent.
+example :
+    let p₁ : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.send 0], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [p₁], finished := [], trapped := [], boxes := [] }
+    (grantCap st 1 1 (.send 0)).map
+        (fun st' => st'.ready.map Process.caps)
+      = some [[.send 0]] := by
+  decide
+
+-- Attacks FAILED (checkedMul boundary is exact): product magnitude
+-- cap+2 refused, cap-1 accepted with sign, over-cap times one
+-- refused.  The division pre-check decides the same predicate as
+-- the post-hoc check (checkedMul_eq_checkMagnitude).
+example : checkedMul 10 3 4 = none
+    ∧ checkedMul 10 (-3) (-3) = some (.int 9)
+    ∧ checkedMul 5 (2 ^ 64) 1 = none := by
+  simp [checkedMul]
+
+-- Attack SUCCEEDED (interface residue, zero laundering): as a
+-- public function, checkedMul never checks operand magnitudes, so
+-- an over-cap operand paired with a zero factor is accepted at
+-- cap 0 in either position.  evalBounded cannot feed it such
+-- operands (they are checked when produced), but any future caller
+-- that treats checkedMul as "the magnitude gate for multiplication"
+-- inherits the hole.
+example : checkedMul 0 (2 ^ 64) 0 = some (.int 0)
+    ∧ checkedMul 0 0 (2 ^ 64) = some (.int 0) := by
+  simp [checkedMul]
