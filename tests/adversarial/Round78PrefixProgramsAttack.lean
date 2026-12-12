@@ -277,6 +277,54 @@ theorem prefixPrograms78 :
   ⟨aSweep_all, dSweep_all, repack42_47, aPrefix69_74_79.1,
     aPrefix69_74_79.2, repack42_runs.2, aPrefix69_runs.2⟩
 
+/-- R78-4 (addendum, executed): astra t29 seq29's "difference is
+    only 5" claim, attacked at its smallest case and NOT BROKEN.
+    The 6-bit program [.pushNat 1] plus 10 zero bits packs into 2
+    bytes [8, 0]. Without the byte-count rule, n=6, 11, 16 would
+    all decode (differences 5 AND 10). The byte-count rule alone
+    kills n=6 (2 bytes != ⌈6/8⌉ = 1 byte): exactly 11 and 16
+    decode, differing by exactly 5. -/
+theorem astraLemma_mini_bytes :
+    ([8, 0] : List Nat)
+      = packMSB (encodeCode [.pushNat 1] ++ List.replicate 10 false) := by
+  decide
+
+/-- R78-4: exhaustive sweep of the 2-byte case: exactly 11 and 16. -/
+theorem astraLemma_mini_sweep :
+    (List.range 17).filterMap
+      (fun n => (decodeBounded [8, 0] n).map (fun c => (n, c.length)))
+      = [(11, 2), (16, 3)] := by decide
+
+/-- R78-4: the two programs, exactly. -/
+theorem astraLemma_mini_11_16 :
+    decodeBounded [8, 0] 11 = some [.pushNat 1, .pushNat 0] ∧
+    decodeBounded [8, 0] 16
+      = some [.pushNat 1, .pushNat 0, .pushNat 0] := by decide
+
+/-- R78-4: the would-be third length 6 is rejected by the byte-count
+    rule alone (its 6-bit program would need 1 byte, the list has 2). -/
+theorem astraLemma_mini_6_rejected :
+    decodeBounded [8, 0] 6 = none := by decide
+
+/-- R78-4: both trap on the final stack. -/
+theorem astraLemma_mini_runs :
+    run 8 2 [] [.pushNat 1, .pushNat 0]
+      = .inl (.error .badFinalStack) ∧
+    run 8 3 [] [.pushNat 1, .pushNat 0, .pushNat 0]
+      = .inl (.error .badFinalStack) := by
+  constructor <;> rfl
+
+/-- Summary: astra t29 seq29's "difference is only 5" claim, attacked and NOT BROKEN (R78-4). -/
+theorem astraLemmaMini78 :
+    (List.range 17).filterMap
+      (fun n => (decodeBounded [8, 0] n).map (fun c => (n, c.length)))
+      = [(11, 2), (16, 3)] ∧
+    decodeBounded [8, 0] 6 = none ∧
+    run 8 3 [] [.pushNat 1, .pushNat 0, .pushNat 0]
+      = .inl (.error .badFinalStack) :=
+  ⟨astraLemma_mini_sweep, astraLemma_mini_6_rejected,
+    astraLemma_mini_runs.2⟩
+
 #print axioms aSweep_all
 #print axioms dSweep_all
 #print axioms repack42Sweep_all
@@ -289,3 +337,9 @@ theorem prefixPrograms78 :
 #print axioms aPrefix69_runs
 #print axioms aPrefix69_depths
 #print axioms prefixPrograms78
+#print axioms astraLemma_mini_bytes
+#print axioms astraLemma_mini_sweep
+#print axioms astraLemma_mini_11_16
+#print axioms astraLemma_mini_6_rejected
+#print axioms astraLemma_mini_runs
+#print axioms astraLemmaMini78
