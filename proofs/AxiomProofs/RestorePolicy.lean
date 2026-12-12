@@ -1,7 +1,7 @@
 import AxiomProofs.ResumeProvenance
 
 /-!
-# Lane 5: restore against a current capability policy (astra seq 117, R22-2)
+# Lane 5: restore against a current capability policy (astra seq 117 / 124, R22-2)
 
 `checkRestoreFrom` (ResumeProvenance) leaves `caps` out on purpose:
 after `grantCap` / `revokeCap` the capabilities of a legitimate state
@@ -34,8 +34,14 @@ modelled (lane 2 / Ren, seq 117 item 3).
 
 Proposal only: no entry calls it, no definition changes, and which
 policy the host passes is Ren's decision (seq 117 items 1 and 2).
-Not covered: grants (a policy update for `grantDelegated` is not
-given here), spawned children (their pid must be added to the policy
+* `grantPolicy` and `capsWithin_grant` / `capsWithin_grantDelegated`:
+  granting in the policy and in the state together keeps the check
+  true, so a legitimate re-grant after a revocation is not refused.
+* `capsExact` / `capsExact_refuses_revoke`: requiring the audited
+  capabilities exactly refuses every legitimate revocation of a
+  capability the audited records of that pid held (seq 117).
+
+Not covered: spawned children (their pid must be added to the policy
 when admitted), mailboxes and `finished` / `trapped` (R22-3).
 -/
 
@@ -133,6 +139,73 @@ theorem capsWithin_policyOf (st0 : KernelState) : capsWithin (policyOf st0) st0 
   intro q hq c hc
   simp only [policyOf, List.mem_flatMap, List.mem_filter, decide_eq_true_eq]
   exact ⟨q, ⟨hq, rfl⟩, hc⟩
+
+/-- The policy after granting `cap` to `dst`. -/
+def grantPolicy (pol : CapPolicy) (dst : Nat) (cap : Cap) : CapPolicy :=
+  fun p => if p = dst then cap :: pol p else pol p
+
+theorem grantCap_ready {st st' : KernelState} {src dst : Nat} {cap : Cap}
+    (h : grantCap st src dst cap = some st') : st'.ready = addCap st.ready dst cap := by
+  unfold grantCap at h
+  split at h
+  · split at h
+    · cases h; rfl
+    · cases h
+  · cases h
+
+/-- Granting in the policy and in the state keeps the state within it:
+    a legitimate re-grant is not refused. -/
+theorem capsWithin_grant {pol : CapPolicy} {st st' : KernelState} {src dst : Nat} {cap : Cap}
+    (h : capsWithin pol st = true) (hg : grantCap st src dst cap = some st') :
+    capsWithin (grantPolicy pol dst cap) st' = true := by
+  rw [capsWithin_iff]
+  intro q hq c hc
+  rw [grantCap_ready hg] at hq
+  unfold grantPolicy
+  by_cases hqd : q.pid = dst
+  · obtain ⟨p, hp, hpq, hsub, -⟩ := addCap_caps_subset_cons hq
+    simp only [hqd, ↓reduceIte, List.mem_cons]
+    rcases List.mem_cons.mp (hsub c hc) with hce | hcp
+    · exact Or.inl hce
+    · have := capsWithin_iff.mp h p hp c hcp
+      rw [hpq, hqd] at this
+      exact Or.inr this
+  · simp only [hqd, ↓reduceIte]
+    exact capsWithin_iff.mp h q (addCap_other_unchanged hq hqd) c hc
+
+theorem capsWithin_grantDelegated {pol : CapPolicy} {st st' : KernelState} {src dst : Nat}
+    {cap : Cap} (h : capsWithin pol st = true) (hg : grantDelegated st src dst cap = some st') :
+    capsWithin (grantPolicy pol dst cap) st' = true := by
+  unfold grantDelegated at hg
+  split at hg
+  · split at hg
+    · exact capsWithin_grant h hg
+    · cases hg
+  · cases hg
+
+/-- The comparison seq 117 rules out: every ready record has exactly the
+    capabilities of an audited record with the same pid. -/
+def capsExact (st0 st : KernelState) : Bool :=
+  st.ready.all (fun q => st0.ready.any (fun p => decide (p.pid = q.pid) && decide (p.caps = q.caps)))
+
+/-- Exact matching refuses every legitimate revocation of a capability
+    that each audited record of that pid held. -/
+theorem capsExact_refuses_revoke {st0 st : KernelState} {pid : Nat} {cap : Cap}
+    (hall : ∀ p ∈ st0.ready, p.pid = pid → cap ∈ p.caps)
+    (hlive : ∃ q ∈ st.ready, q.pid = pid) :
+    capsExact st0 (revokeHeldCap st pid cap) = false := by
+  obtain ⟨q, hq, hqp⟩ := hlive
+  have hq' : { q with caps := q.caps.filter (fun c => c ≠ cap) } ∈ (revokeHeldCap st pid cap).ready := by
+    rw [revokeHeldCap, mem_revokeCap_ready]
+    exact ⟨q, hq, by simp [hqp]⟩
+  rw [Bool.eq_false_iff]
+  intro h
+  simp only [capsExact, List.all_eq_true, List.any_eq_true, Bool.and_eq_true,
+    decide_eq_true_eq] at h
+  obtain ⟨p, hp, hpp, hpc⟩ := h _ hq'
+  have hcp := hall p hp (by rw [hpp, hqp])
+  rw [hpc] at hcp
+  simp at hcp
 
 end RestorePolicy
 
