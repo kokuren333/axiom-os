@@ -268,5 +268,15 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 58,
+  "claim": "Empty-group rejection in the product parser (lane 1 round 83 addendum, src/AxiomLang/Parser.lean + proofs/AxiomProofs/ParserText.lean, Lean 4.36.0, lake env lean exit 0, no warnings; closes lane 3 R67-2): the shunting-yard dropped a bare () silently (popUntilLParen succeeds vacuously on a bare lparen), so parse \"1()\" returned some (litInt 1) and parse \"(1+2)()\" returned some (add 1 2). hasEmptyGroup rejects any ( directly followed by ) in the token list before the yard runs (adjacent lparen/rparen tokens are exactly the empty-group case). Pinned: parse \"1()\" / \"(1+2)()\" / \"()\" / \"1+()\" / \"(1+())\" = none; non-empty nested parens still parse (\"((1+2)+(3+4))\" = some rawAdd, \"((1))\" = some (litInt 1)). Scope: arithmetic fragment only; the fix is a parser strengthening (previously-accepted invalid input now rejected), no verifier or trust-boundary change.",
+  "theorem": "AxiomProofs.ParserText.parse_rejects_empty_group, AxiomProofs.ParserText.parse_nested_parens_ok",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]

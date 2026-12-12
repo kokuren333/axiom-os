@@ -129,10 +129,23 @@ def yardStep : List Raw × List Tok → Tok → Option (List Raw × List Tok)
       let (ops', vals') ← popWhile op.prec ops vals
       some (vals', op :: ops')
 
+/-- An empty group: `(` immediately followed by `)` is never a
+    valid expression.  The shunting-yard would otherwise silently
+    drop it (`popUntilLParen` succeeds vacuously on a bare `(`),
+    so `parse "1()"` returned `some (litInt 1)` (lane 3 R67-2).
+    Adjacent `.lparen, .rparen` tokens are exactly the empty-group
+    case, so this pre-check closes it completely without touching
+    the yard. -/
+def hasEmptyGroup : List Tok → Bool
+  | .lparen :: .rparen :: _ => true
+  | _ :: rest => hasEmptyGroup rest
+  | [] => false
+
 /-- Parse a token list: fold the shunting-yard over it, then drain
     the operator stack. Succeeds only with exactly one value left
     and no operator left (an unmatched `(` fails here). -/
 def parseToks (toks : List Tok) : Option Raw := do
+  if hasEmptyGroup toks then none else
   let (vals, ops) ← toks.foldlM yardStep ([], [])
   let (ops', vals') ← popWhile 0 ops vals
   match ops', vals' with

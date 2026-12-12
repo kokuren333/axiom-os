@@ -58,6 +58,26 @@ theorem parse_D'_accepted :
     (parse "(1+(2+3))+4").bind (infer []) = some ⟨.int, EndToEnd.exprAdd'⟩ := by
   rw [parse_D']; rfl
 
+/-- Empty groups are rejected (lane 3 R67-2): the shunting-yard
+    used to drop a bare `()` silently (`popUntilLParen` succeeds
+    vacuously), so `parse "1()"` returned `some (litInt 1)`.
+    `hasEmptyGroup` in `AxiomLang.Parser` rejects any `(` directly
+    followed by `)`. -/
+theorem parse_rejects_empty_group :
+    parse "1()" = none ∧
+    parse "(1+2)()" = none ∧
+    parse "()" = none ∧
+    parse "1+()" = none ∧
+    parse "(1+())" = none := by
+  decide
+
+/-- Non-empty nested parens still parse (regression guard for the
+    empty-group fix: the fix must not reject real grouping). -/
+theorem parse_nested_parens_ok :
+    parse "((1+2)+(3+4))" = some EndToEnd.rawAdd ∧
+    parse "((1))" = some (.litInt 1) := by
+  decide
+
 /-- The parser rejects trailing tokens instead of silently
     truncating the input. -/
 theorem parse_rejects_trailing :
