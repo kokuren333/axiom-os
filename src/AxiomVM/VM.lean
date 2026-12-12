@@ -35,7 +35,11 @@ Proved here (no `sorry`, no added axioms; check with `#print axioms`):
 - `exec_fuel_le`: remaining fuel never exceeds initial fuel;
 - `compile_correct`: semantic preservation w.r.t. `AxiomLang.Expr.eval`
   for the compiled fragment, under sufficient fuel/stack bound and an
-  environment whose values are all first-order.
+  environment whose values are all first-order;
+- `compile_budget_correct` / `budget_correct` (M2 second slice):
+  the same preservation with closed-form budgets -- fuel exactly the
+  compiled code length (minimal, by `exec_fuel_minimal`) and stack
+  slack `stackDepth e`, both computable before execution.
 -/
 
 namespace AxiomVM
@@ -876,6 +880,495 @@ theorem compile_correct {Γ : List Ty} {τ : Ty} (e : Expr Γ τ)
       intro m s
       rfl
   | «repeat» count stepE init ihc ihs ihi => simp [compile] at hcomp
+
+/-! ## Closed-form resource budget (M2, second slice)
+
+First slice left budgets existential ("some fuel and stack bound
+suffice").  A Proof Gate cannot approve a program on an existential:
+it needs the budget as a computable function of the program, before
+execution.  This section provides it for the compiled fragment:
+
+- fuel budget is exactly the compiled code length (every instruction
+  costs one step, and `exec_fuel_exact` shows no continuing execution
+  can use fewer: fuel below code length never reaches `cont`);
+- stack budget is `stackDepth`, a structural function of the source
+  expression mirroring `compile`.
+
+`compile_budget_correct` then states semantic preservation with both
+budgets closed-form: execution with exactly `code.length` fuel and
+stack bound `stackDepth + s.length` pushes the value encoding and
+leaves zero fuel.  Stack budget is sufficient, not claimed minimal;
+fuel budget is exact and minimal.  `repeat`/`lam`/`app` still have
+no budget (`none`), because they still do not compile: a dynamic
+loop count would make the fuel budget value-dependent, which is
+exactly why loops are not in this slice. -/
+
+/-- Exact fuel accounting: a continuing execution consumed exactly
+one fuel per instruction. -/
+theorem exec_fuel_exact (maxStack : Nat) (env : List Value) :
+    ∀ (fuel : Nat) (code : List Instr) (s s' : List Value) (fuel' : Nat),
+    exec maxStack env fuel code s = .cont s' fuel' →
+    fuel = code.length + fuel' := by
+  intro fuel
+  induction fuel with
+  | zero =>
+      intro code s s' fuel' h
+      cases code with
+      | nil =>
+          rw [exec_nil] at h
+          injection h with _ h2
+          simp [h2]
+      | cons i code => simp [exec] at h
+  | succ fuel ih =>
+      intro code s s' fuel' h
+      cases code with
+      | nil =>
+          rw [exec_nil] at h
+          injection h with _ h2
+          simp [h2]
+      | cons i code =>
+          simp only [exec] at h
+          cases hstep : step maxStack env i s with
+          | error t => simp [hstep] at h
+          | ok s'' =>
+              simp only [hstep] at h
+              have := ih code s'' s' fuel' h
+              simp [List.length_cons]
+              omega
+
+/-- Fuel below the code length can never reach `cont`: the fuel
+budget `code.length` is minimal, not just sufficient. -/
+theorem exec_fuel_minimal (maxStack : Nat) (env : List Value)
+    {fuel : Nat} {code : List Instr} {s s' : List Value} {fuel' : Nat}
+    (h : exec maxStack env fuel code s = .cont s' fuel') :
+    code.length ≤ fuel := by
+  have := exec_fuel_exact maxStack env fuel code s s' fuel' h
+  omega
+
+/-- Stack-depth budget of a source expression, mirroring `compile`:
+`none` exactly where compilation is not yet supported.  For a binary
+operation the right operand runs with the left result already on the
+stack, hence `db + 1`; for `ite` the else branch runs with condition
+and then-value on the stack, hence `de + 2`. -/
+def stackDepth : {Γ : List Ty} → {τ : Ty} → Expr Γ τ → Option Nat
+  | _, _, .litNat _ => some 1
+  | _, _, .litInt _ => some 1
+  | _, _, .litBool _ => some 1
+  | _, τ, .var _ => if firstOrder τ then some 1 else none
+  | _, _, .lam _ => none
+  | _, _, .app _ _ => none
+  | _, _, .ite c t e =>
+      match stackDepth c, stackDepth t, stackDepth e with
+      | some dc, some dt, some de => some (max dc (max (dt + 1) (de + 2)))
+      | _, _, _ => none
+  | _, _, .add a b =>
+      match stackDepth a, stackDepth b with
+      | some da, some db => some (max da (db + 1))
+      | _, _ => none
+  | _, _, .sub a b =>
+      match stackDepth a, stackDepth b with
+      | some da, some db => some (max da (db + 1))
+      | _, _ => none
+  | _, _, .mul a b =>
+      match stackDepth a, stackDepth b with
+      | some da, some db => some (max da (db + 1))
+      | _, _ => none
+  | _, _, .lt a b =>
+      match stackDepth a, stackDepth b with
+      | some da, some db => some (max da (db + 1))
+      | _, _ => none
+  | _, _, .eqNat a b =>
+      match stackDepth a, stackDepth b with
+      | some da, some db => some (max da (db + 1))
+      | _, _ => none
+  | _, _, .repeat _ _ _ => none
+
+/-- The closed-form budget of a program: `(fuel, stack slack)`, or
+`none` if the program is outside the compiled fragment.  This is
+the function a Proof Gate evaluates before admitting a program. -/
+def budget {Γ : List Ty} {τ : Ty} (e : Expr Γ τ) : Option (Nat × Nat) :=
+  match compile e, stackDepth e with
+  | some code, some d => some (code.length, d)
+  | _, _ => none
+
+/-- Exact-budget composition of two blocks: budgets add for fuel;
+the second block's stack slack is offset by the values the first
+block leaves on the stack.  Any larger common bound `M` also works
+(by `exec_maxStack_mono`), which is what `max` in `stackDepth`
+relies on. -/
+theorem compose_blocks_exact {vals : List Value} {code₁ code₂ : List Instr}
+    {vs₁ vs₂ : List Value} {m₁ m₂ f₁ f₂ M : Nat}
+    (hM₁ : m₁ ≤ M) (hM₂ : m₂ + vs₁.length ≤ M)
+    (h₁ : ∀ s : List Value,
+      exec (m₁ + s.length) vals f₁ code₁ s = .cont (vs₁ ++ s) 0)
+    (h₂ : ∀ s : List Value,
+      exec (m₂ + s.length) vals f₂ code₂ s = .cont (vs₂ ++ s) 0) :
+    ∀ s : List Value,
+      exec (M + s.length) vals (f₁ + f₂) (code₁ ++ code₂) s =
+        .cont ((vs₂ ++ vs₁) ++ s) 0 := by
+  intro s
+  have e₁ := exec_maxStack_mono f₁ code₁ s (vs₁ ++ s) 0
+    (m := m₁ + s.length) (m' := M + s.length)
+    (by omega) (by omega) (h₁ s)
+  have e₁' := exec_fuel_mono _ vals f₁ code₁ s (vs₁ ++ s) 0 f₂ e₁
+  have e₂ := exec_maxStack_mono f₂ code₂ (vs₁ ++ s) (vs₂ ++ (vs₁ ++ s)) 0
+    (m := m₂ + (vs₁ ++ s).length) (m' := M + s.length)
+    (by simp [List.length_append]; omega) (by omega) (h₂ (vs₁ ++ s))
+  rw [exec_append _ vals (f₁ + f₂) code₁ code₂ s]
+  simp only [Nat.zero_add] at e₁'
+  rw [e₁']
+  show exec (M + s.length) vals f₂ code₂ (vs₁ ++ s) = _
+  rw [e₂, List.append_assoc]
+
+/-- Exact-budget append of a final consuming instruction. -/
+theorem compose_instr_exact {vals : List Value} {code : List Instr}
+    {vs : List Value} {i : Instr} {v : Value} {m f : Nat}
+    (h : ∀ s : List Value,
+      exec (m + s.length) vals f code s = .cont (vs ++ s) 0)
+    (hstep : ∀ (m' : Nat) (s : List Value),
+      step m' vals i (vs ++ s) = .ok (v :: s)) :
+    ∀ s : List Value,
+      exec (m + s.length) vals (f + 1) (code ++ [i]) s =
+        .cont (v :: s) 0 := by
+  intro s
+  have e' := exec_fuel_mono _ vals f code s (vs ++ s) 0 1 (h s)
+  rw [exec_append _ vals (f + 1) code [i] s]
+  simp only [Nat.zero_add] at e'
+  rw [e']
+  show (match step (m + s.length) vals i (vs ++ s) with
+        | .error t => Outcome.trap t
+        | .ok s' => exec (m + s.length) vals 0 [] s') = _
+  rw [hstep]
+  simp [exec_nil]
+
+/-- Semantic preservation with closed-form budgets: exactly
+`code.length` fuel (minimal, by `exec_fuel_minimal`) and stack
+bound `stackDepth + s.length` (sufficient; minimality not claimed)
+push the encoding of `Expr.eval` and leave zero fuel. -/
+theorem compile_budget_correct {Γ : List Ty} {τ : Ty} (e : Expr Γ τ)
+    (env : Env Γ) {vals : List Value} {code : List Instr}
+    {val : Value} {d : Nat}
+    (henv : envValues env = some vals)
+    (hcomp : compile e = some code)
+    (hdepth : stackDepth e = some d)
+    (hval : valueOf τ (e.eval env) = some val) :
+    ∀ s : List Value,
+      exec (d + s.length) vals code.length code s = .cont (val :: s) 0 := by
+  induction e generalizing vals code val d with
+  | litNat n =>
+      simp only [compile] at hcomp
+      injection hcomp with hcomp; subst hcomp
+      simp only [stackDepth] at hdepth
+      injection hdepth with hdepth; subst hdepth
+      simp only [Expr.eval, valueOf] at hval
+      injection hval with hval; subst hval
+      intro s
+      show (match step (1 + s.length) vals (.pushNat n) s with
+            | .error t => Outcome.trap t
+            | .ok s' => exec (1 + s.length) vals 0 [] s') = _
+      simp [step, exec_nil]
+  | litInt n =>
+      simp only [compile] at hcomp
+      injection hcomp with hcomp; subst hcomp
+      simp only [stackDepth] at hdepth
+      injection hdepth with hdepth; subst hdepth
+      simp only [Expr.eval, valueOf] at hval
+      injection hval with hval; subst hval
+      intro s
+      show (match step (1 + s.length) vals (.pushInt n) s with
+            | .error t => Outcome.trap t
+            | .ok s' => exec (1 + s.length) vals 0 [] s') = _
+      simp [step, exec_nil]
+  | litBool b =>
+      simp only [compile] at hcomp
+      injection hcomp with hcomp; subst hcomp
+      simp only [stackDepth] at hdepth
+      injection hdepth with hdepth; subst hdepth
+      simp only [Expr.eval, valueOf] at hval
+      injection hval with hval; subst hval
+      intro s
+      show (match step (1 + s.length) vals (.pushBool b) s with
+            | .error t => Outcome.trap t
+            | .ok s' => exec (1 + s.length) vals 0 [] s') = _
+      simp [step, exec_nil]
+  | var x =>
+      simp only [compile] at hcomp
+      simp only [stackDepth] at hdepth
+      split at hcomp
+      · injection hcomp with hcomp; subst hcomp
+        split at hdepth
+        · injection hdepth with hdepth; subst hdepth
+          intro s
+          show (match step (1 + s.length) vals (.load x.index) s with
+                | .error t => Outcome.trap t
+                | .ok s' => exec (1 + s.length) vals 0 [] s') = _
+          simp [step, envValues_lookup x env henv hval, exec_nil]
+        · contradiction
+      · simp at hcomp
+  | lam body ih => simp [compile] at hcomp
+  | app f a ihf iha => simp [compile] at hcomp
+  | ite c t e ihc iht ihe =>
+      simp only [compile] at hcomp
+      simp only [stackDepth] at hdepth
+      cases hc : compile c with
+      | none => simp [hc] at hcomp
+      | some cc =>
+      cases ht : compile t with
+      | none => simp [hc, ht] at hcomp
+      | some ct =>
+      cases he : compile e with
+      | none => simp [hc, ht, he] at hcomp
+      | some ce =>
+      cases hdc : stackDepth c with
+      | none => simp [hdc] at hdepth
+      | some dc =>
+      cases hdt : stackDepth t with
+      | none => simp [hdc, hdt] at hdepth
+      | some dt =>
+      cases hde : stackDepth e with
+      | none => simp [hdc, hdt, hde] at hdepth
+      | some de =>
+      rw [hc, ht, he] at hcomp
+      injection hcomp with hcomp; subst hcomp
+      rw [hdc, hdt, hde] at hdepth
+      injection hdepth with hdepth; subst hdepth
+      obtain ⟨vt, hvt⟩ :=
+        valueOf_some_of_firstOrder (compile_firstOrder ht) (t.eval env)
+      obtain ⟨ve, hve⟩ :=
+        valueOf_some_of_firstOrder (compile_firstOrder he) (e.eval env)
+      have hval' : val = (if c.eval env then vt else ve) := by
+        have hv := hval
+        simp only [Expr.eval] at hv
+        cases hcval : c.eval env <;> simp [hcval, hvt, hve] at hv ⊢
+        · exact hv.symm
+        · exact hv.symm
+      subst hval'
+      have h1 := ihc env henv hc hdc (val := .bool (c.eval env)) rfl
+      have h2 := iht env henv ht hdt hvt
+      have h3 := ihe env henv he hde hve
+      simp only [List.length_append, List.length_singleton]
+      exact compose_instr_exact (i := .select)
+        (vs := [ve, vt, .bool (c.eval env)])
+        (v := if c.eval env then vt else ve)
+        (compose_blocks_exact
+          (vs₁ := [vt, .bool (c.eval env)]) (vs₂ := [ve])
+          (M := max dc (max (dt + 1) (de + 2)))
+          (by omega) (by simp; omega)
+          (compose_blocks_exact
+            (vs₁ := [.bool (c.eval env)]) (vs₂ := [vt])
+            (M := max dc (max (dt + 1) (de + 2)))
+            (by omega) (by simp; omega) h1 h2)
+          h3) (fun m' s => rfl)
+  | add a b iha ihb =>
+      simp only [compile] at hcomp
+      simp only [stackDepth] at hdepth
+      cases ha : compile a with
+      | none => simp [ha] at hcomp
+      | some ca =>
+      cases hb : compile b with
+      | none => simp [ha, hb] at hcomp
+      | some cb =>
+      cases hda : stackDepth a with
+      | none => simp [hda] at hdepth
+      | some da =>
+      cases hdb : stackDepth b with
+      | none => simp [hda, hdb] at hdepth
+      | some db =>
+      rw [ha, hb] at hcomp
+      injection hcomp with hcomp; subst hcomp
+      rw [hda, hdb] at hdepth
+      injection hdepth with hdepth; subst hdepth
+      have hval' : val = .int (a.eval env + b.eval env) := by
+        have hv := hval
+        simp only [Expr.eval, valueOf] at hv
+        injection hv with hv
+        exact hv.symm
+      subst hval'
+      have h1 := iha env henv ha hda (val := .int (a.eval env)) rfl
+      have h2 := ihb env henv hb hdb (val := .int (b.eval env)) rfl
+      simp only [List.length_append, List.length_singleton]
+      exact compose_instr_exact (i := .add)
+        (vs := [.int (b.eval env), .int (a.eval env)])
+        (compose_blocks_exact
+          (vs₁ := [.int (a.eval env)]) (vs₂ := [.int (b.eval env)])
+          (M := max da (db + 1)) (by omega) (by simp; omega) h1 h2)
+        (fun m' s => rfl)
+  | sub a b iha ihb =>
+      simp only [compile] at hcomp
+      simp only [stackDepth] at hdepth
+      cases ha : compile a with
+      | none => simp [ha] at hcomp
+      | some ca =>
+      cases hb : compile b with
+      | none => simp [ha, hb] at hcomp
+      | some cb =>
+      cases hda : stackDepth a with
+      | none => simp [hda] at hdepth
+      | some da =>
+      cases hdb : stackDepth b with
+      | none => simp [hda, hdb] at hdepth
+      | some db =>
+      rw [ha, hb] at hcomp
+      injection hcomp with hcomp; subst hcomp
+      rw [hda, hdb] at hdepth
+      injection hdepth with hdepth; subst hdepth
+      have hval' : val = .int (a.eval env - b.eval env) := by
+        have hv := hval
+        simp only [Expr.eval, valueOf] at hv
+        injection hv with hv
+        exact hv.symm
+      subst hval'
+      have h1 := iha env henv ha hda (val := .int (a.eval env)) rfl
+      have h2 := ihb env henv hb hdb (val := .int (b.eval env)) rfl
+      simp only [List.length_append, List.length_singleton]
+      exact compose_instr_exact (i := .sub)
+        (vs := [.int (b.eval env), .int (a.eval env)])
+        (compose_blocks_exact
+          (vs₁ := [.int (a.eval env)]) (vs₂ := [.int (b.eval env)])
+          (M := max da (db + 1)) (by omega) (by simp; omega) h1 h2)
+        (fun m' s => rfl)
+  | mul a b iha ihb =>
+      simp only [compile] at hcomp
+      simp only [stackDepth] at hdepth
+      cases ha : compile a with
+      | none => simp [ha] at hcomp
+      | some ca =>
+      cases hb : compile b with
+      | none => simp [ha, hb] at hcomp
+      | some cb =>
+      cases hda : stackDepth a with
+      | none => simp [hda] at hdepth
+      | some da =>
+      cases hdb : stackDepth b with
+      | none => simp [hda, hdb] at hdepth
+      | some db =>
+      rw [ha, hb] at hcomp
+      injection hcomp with hcomp; subst hcomp
+      rw [hda, hdb] at hdepth
+      injection hdepth with hdepth; subst hdepth
+      have hval' : val = .int (a.eval env * b.eval env) := by
+        have hv := hval
+        simp only [Expr.eval, valueOf] at hv
+        injection hv with hv
+        exact hv.symm
+      subst hval'
+      have h1 := iha env henv ha hda (val := .int (a.eval env)) rfl
+      have h2 := ihb env henv hb hdb (val := .int (b.eval env)) rfl
+      simp only [List.length_append, List.length_singleton]
+      exact compose_instr_exact (i := .mul)
+        (vs := [.int (b.eval env), .int (a.eval env)])
+        (compose_blocks_exact
+          (vs₁ := [.int (a.eval env)]) (vs₂ := [.int (b.eval env)])
+          (M := max da (db + 1)) (by omega) (by simp; omega) h1 h2)
+        (fun m' s => rfl)
+  | lt a b iha ihb =>
+      simp only [compile] at hcomp
+      simp only [stackDepth] at hdepth
+      cases ha : compile a with
+      | none => simp [ha] at hcomp
+      | some ca =>
+      cases hb : compile b with
+      | none => simp [ha, hb] at hcomp
+      | some cb =>
+      cases hda : stackDepth a with
+      | none => simp [hda] at hdepth
+      | some da =>
+      cases hdb : stackDepth b with
+      | none => simp [hda, hdb] at hdepth
+      | some db =>
+      rw [ha, hb] at hcomp
+      injection hcomp with hcomp; subst hcomp
+      rw [hda, hdb] at hdepth
+      injection hdepth with hdepth; subst hdepth
+      have hval' : val = .bool (decide (a.eval env < b.eval env)) := by
+        have hv := hval
+        simp only [Expr.eval, valueOf] at hv
+        injection hv with hv
+        exact hv.symm
+      subst hval'
+      have h1 := iha env henv ha hda (val := .int (a.eval env)) rfl
+      have h2 := ihb env henv hb hdb (val := .int (b.eval env)) rfl
+      simp only [List.length_append, List.length_singleton]
+      exact compose_instr_exact (i := .lt)
+        (vs := [.int (b.eval env), .int (a.eval env)])
+        (compose_blocks_exact
+          (vs₁ := [.int (a.eval env)]) (vs₂ := [.int (b.eval env)])
+          (M := max da (db + 1)) (by omega) (by simp; omega) h1 h2)
+        (fun m' s => rfl)
+  | eqNat a b iha ihb =>
+      simp only [compile] at hcomp
+      simp only [stackDepth] at hdepth
+      cases ha : compile a with
+      | none => simp [ha] at hcomp
+      | some ca =>
+      cases hb : compile b with
+      | none => simp [ha, hb] at hcomp
+      | some cb =>
+      cases hda : stackDepth a with
+      | none => simp [hda] at hdepth
+      | some da =>
+      cases hdb : stackDepth b with
+      | none => simp [hda, hdb] at hdepth
+      | some db =>
+      rw [ha, hb] at hcomp
+      injection hcomp with hcomp; subst hcomp
+      rw [hda, hdb] at hdepth
+      injection hdepth with hdepth; subst hdepth
+      have hval' : val = .bool (decide (a.eval env = b.eval env)) := by
+        have hv := hval
+        simp only [Expr.eval, valueOf] at hv
+        injection hv with hv
+        exact hv.symm
+      subst hval'
+      have h1 := iha env henv ha hda (val := .nat (a.eval env)) rfl
+      have h2 := ihb env henv hb hdb (val := .nat (b.eval env)) rfl
+      simp only [List.length_append, List.length_singleton]
+      exact compose_instr_exact (i := .eqNat)
+        (vs := [.nat (b.eval env), .nat (a.eval env)])
+        (compose_blocks_exact
+          (vs₁ := [.nat (a.eval env)]) (vs₂ := [.nat (b.eval env)])
+          (M := max da (db + 1)) (by omega) (by simp; omega) h1 h2)
+        (fun m' s => rfl)
+  | «repeat» count stepE init ihc ihs ihi => simp [compile] at hcomp
+
+/-- Budget form of semantic preservation, as a Proof Gate consumes
+it: if `budget e = some (fuel, d)` then running the compiled code
+with exactly that fuel and stack bound `d` (empty initial stack)
+yields the encoding of `Expr.eval`. -/
+theorem budget_correct {Γ : List Ty} {τ : Ty} (e : Expr Γ τ)
+    (env : Env Γ) {vals : List Value} {val : Value} {fuel d : Nat}
+    (henv : envValues env = some vals)
+    (hbudget : budget e = some (fuel, d))
+    (hval : valueOf τ (e.eval env) = some val) :
+    ∃ code, compile e = some code ∧
+      exec d vals fuel code [] = .cont [val] 0 := by
+  simp only [budget] at hbudget
+  cases hc : compile e with
+  | none => simp [hc] at hbudget
+  | some code =>
+  cases hd : stackDepth e with
+  | none => simp [hc, hd] at hbudget
+  | some d' =>
+  simp only [hc, hd] at hbudget
+  injection hbudget with hbudget
+  obtain ⟨rfl, rfl⟩ := hbudget
+  exact ⟨code, rfl, by
+    have h := compile_budget_correct e env henv hc hd hval []
+    simpa using h⟩
+
+/-- Budget of (1 + 2) * 3: 5 instructions, stack slack 2. -/
+example :
+    budget ((.mul (.add (.litInt 1) (.litInt 2))
+      (.litInt 3)) : Expr [] .int) = some (5, 2) := rfl
+
+/-- No budget outside the compiled fragment: explicit `none`. -/
+example :
+    budget ((.repeat (.litNat 3) (.lam (.var .zero))
+      (.litInt 0)) : Expr [] .int) = none := rfl
+
+#print axioms exec_fuel_exact
+#print axioms compile_budget_correct
+#print axioms budget_correct
 
 /-! ## Examples (checked by `rfl` at build time) -/
 

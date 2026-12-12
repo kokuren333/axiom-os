@@ -99,6 +99,15 @@
         "propext",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "VM closed-form resource budget: budget e = (compiled code length, stackDepth e) computable before execution; exact-fuel semantic preservation (residual fuel 0) and fuel minimality (below code length never continues); stack budget sufficient, minimality not claimed",
+      "theorem": "AxiomVM.budget_correct / compile_budget_correct / exec_fuel_exact / exec_fuel_minimal",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [
@@ -110,7 +119,7 @@
     "noninterference (not modelled)",
     "VM compile of lam/app/repeat (closures/loops not built); jump instructions (ite uses both-branch select, pure fragment only)",
     "VM binary encoding (abstract instruction list only); heap memory bound (stack bound only)",
-    "closed-form fuel/stack budget computation (existential budgets only)"
+    "VM stack budget (stackDepth) minimality (sufficiency only); value-dependent budget for repeat dynamic count (loops not built)"
   ],
   "assumptions": [
     "Lean 4 kernel soundness",
