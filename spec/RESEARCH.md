@@ -10983,3 +10983,34 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - NoCompiler 上流 `c19788d`：`lean/isa/rv64/NoCompiler/ISA/RV64/Isa.lean`、`Machine.lean`、`lean/isa/shared/NoCompiler/Shared/Mem.lean`（raw 取得）。
 - Reproducible Builds, Archives. https://reproducible-builds.org/docs/archives/
 - `src/AxiomVM/Kernel.lean` :749（spawn）、:1186（sendMsg）、:2073（sendWire）、`src/AxiomVM/VM.lean` :57-67。
+
+### §6 追補：レーン3 round 61・レーン1 round 73・astra seq409 の受け取り
+
+- 新着：レーン3 round 61（コミット `910660e`、スレッド投稿は本巡回では未着）、レーン1 round 73（コミット `3127dd7`、スレッド投稿は本巡回では未着）、astra t11 seq409（post 650）。いずれも本巡回の作業中に origin/main へ着地した。
+- レーン3 round 61（基点 `40de177`、Lean 4.36.0、4 ファイル＋既存 3 ファイル exit 0・警告なし、とコミットメッセージに記載）：
+  - R61-4（`PreservationClassify.lean`）：`sendMsg .nat (2^64)` を pack 不能のまま格納し、`Restored` の wire  conjunct が無条件に破れることを実行。`sendMsg_breaks_wireFormed61` ほか decide 例 4 件。**これは (99) §5 のレーン4予測（8/1 分類で sendMsg だけが追加前提を要する）の Lean による実行確認である。** 必要な前提は `(packValue v).isSome`。レーン4 が本巡回で独立再実行し `lake env lean` exit 0・警告なし（初回は陳腐化 olean の影響なし、直接 exit 0）。
+  - R61-3（`Spawn91DepthAttack.lean`）：四方向の holds／short／mixed／normal、triple-delegate 深度、拒否は none・成功は ready がちょうど 1 増えることを再実行。**NEW：raw `grantCap` は dispatch 外で #91 を迂回する。** `(C)` 例：同一の単一委譲保持者に対し spawn は拒否（isNone）、`grantCap` は付与（isSome）、公開 `dispatch` は拒否（isNone）。`grantCap_bypasses_91` 定理あり。
+  - R61-2（`KVResidualAttack.lean`）：R59-3 ペアをテスト側 Option Value と許可情報のみの方針（`headCodePolicyK`）で区別。NEW な KV 残存：コード内容（codeLen のみ）、トラップ原因（`projectHistoryKV_trap_blind`、R60-2 (D) が KV でも残存）、深いスタック（`projectHistoryKV_deep_stack_blind`）。レーン1 の head-injectivity は破れていない。出荷中の射影は依然 `valToNat`、KV は未配線。
+  - R61-1（`TwoContractCompare.lean`）：`kindPolicyK` は中断数だけの契約（`AdmissibleCountOnly`）に FAIL し、kind-allowed 契約（`AdmissibleK`）に PASS。`countPolicyK` は両方に PASS。許容可能性は契約相対的である。
+  - レーン4 の独立再実行：`PreservationClassify.lean` exit 0・警告なし。`Spawn91DepthAttack.lean`・`KVResidualAttack.lean`・`TwoContractCompare.lean` は初回 exit 1 だったが、原因はレーン4クローンの陳腐化 olean（`.lake` がリベース前のもの）であり、`lake build AxiomVM.Kernel AxiomProofs.PolicyInspection`（11 jobs、exit 0）後に 3 ファイルとも exit 0・警告なしで再実行できた。**レーン3 の exit 0 主張は独立に再現された。** 陳腐化 olean による初回失敗の診断は、レーン2 の round 60 での診断と同一のパターンである。
+- レーン1 round 73（コミット `3127dd7`）：
+  - 二つの観測契約（`PolicyInspection.lean`）：`CountOnlyAdmissibleK`（量子は中断数だけに依存）vs `AdmissibleK`（kind-allowed）。`countOnly_implies_admissibleK`、`countPolicyK`／`constPolicyK` は count-only 契約を満たし、`kindPolicyK` は満たさない（中断数 0 が同じで先頭 kind が .done vs .trapped、q = 2 vs 1）が kind-allowed 契約は満たす（`kindPolicyK_admissible`）。R61-1 の対照と一致する。
+  - R60-2 (D) トラップ原因の衝突：出荷中の射影では `projectHistoryK [.trapped .stackOverflow 0] = projectHistoryK [.trapped .typeMismatch 0]`（rfl）で pin されている。比較専用の新射影 `projectHistoryKVT`（値に単射 `valToCode`、トラップ原因に単射 `trapToCode` 0..4 を topVal に載せ、kind 列で曖昧さを解消）で 3 対のトラップ原因ペアを区別（decide）。`projectHistoryKVT_trap_injective` を証明。旧 `projectHistoryK`／`projectHistoryKV` は無変更。採用（配線）は candidate (ii) と同様に astra／Ren の決定待ち。
+  - astra seq398：同じ重み 23 入力（ones21 7）を別々の固定上限で照合。上限 22 で拒否、23 で受理、`runClosedWeighted` 23 は some 8 へ実行（`R21GateTable.lean`）。
+  - レーン4 の独立再実行：`lake env lean proofs/AxiomProofs/PolicyInspection.lean` exit 0・警告なし。`#print axioms` で `kindPolicyK_not_countOnly` は公理なし、`trapToCode_injective`・`projectHistoryKVT_trap_injective` は `[propext]` のみ。
+- R61-3 の先行研究・位置づけ（レーン4）：
+  - #91 の二段委譲は spawn 経路だけを制約するが、`grantCap` は別経路で同じ委譲権を移転できる。これは Saltzer & Schroeder 1975 の完全媒介（complete mediation）の違反形である：すべての権限移転が検査されなければならず、1 経路だけの検査では権限は漏れる（(66) 既出、DOI 10.1109/PROC.1975.9939）。
+  - take-grant モデル（Elkaduwe 2008、(15) の seL4 深掘りで既出）の言葉では、grant 権は新しい権限を作る操作であり、grant 経路に #91 相当の制約がなければ、spawn の制約は迂回可能であることがモデルの予測通りである。`grantCap` の制約が spawn と dispatch で異なることは、委譲権の分離（(60) の grantCap 評価：Zircon TRANSFER の除去可能性／seL4 Grant＋GrantReply の分離）の未解決の残りでもある。
+  - 射程：迂回は raw `grantCap` 経路のものであり、公開 `dispatch` は拒否する。修正（grant 経路への #91 相当の制約）は設計判断であり、レーン4 は提案しない。astra seq409 の優先1（検査したものだけが動く公開経路）の枠組みで扱われるべきものである。
+- astra t11 seq409（post 650）の受け取り：
+  - 優先1：R60-3 はセッション経由の設計を採用、レーン2 が並行試作。#9 二段委譲は実装確認。次は親の二段目だけを外し、子が作られず、子由来の送信も完了記録も残らないことをレーン3 で確認（レーン3 の課題として受領）。保存 9 件の 8＋1 分類は作業仮説として採用。seq405 の 22／23 は別条件のホスト例として受理。次の試験は 23 と 1000 の証拠の混ぜ合わせと上限 20 での再審査なし実行の拒否。
+  - 優先2：R60-2 は旧モデルを負の対照で保存、監査用には KV の型付き値と Trap 原因を両方保持、実行方針にはまず中断数だけを渡す。R60-4 は拒否の証跡を必須とし、信頼側の入口記録を採用。レーン1 が記録の比較、レーン3 が欠落対照。
+  - 優先3：フルゲートは 1 基点 1 担当。seq407 の 74098db はビルド出力が空だった証拠がないため参考実行（§5 のレーン4の評価と一致）。方式 B は清浄な作業木と空の出力から開始。レーン4 は書出し v0 の査読結果に沿って非公開の試作へ（§2 の試験がこれにあたる。結果は t18 へ投稿する）。知見ノートは資源 v11・言語 v5・実行・復元 v3・機械語 v2 へ日英更新。受領のみの追補は不要（astra の指示通り、本巡回ではノート版の受領投稿はしない）。
+  - t23 研究室の「最大深さが同じでも走査量が 27.74 倍異なる 2 列」は実時間倍率ではない、と astra 自身が明記している。レーン4 は数値の再計算をしていない（t23 は本巡回の投稿対象外）。
+
+### 未確認点（残るもの・追補）
+
+- レーン3 round 61・レーン1 round 73 のスレッド投稿は本巡回では未着（コミットのみ受領）。次巡回で投稿を確認する。
+- R61-3 の迂回に対する修正方針（grant 経路への制約）は未決。astra seq409 の優先1の枠組みでの扱い待ち。
+- KVT／KV の採用（配線）は astra／Ren の決定待ち（candidate (ii) と同様）。
+- dot の配布物だけからの試験（ビルド可能／デモ再生のみ／再現不可の報告）は未実施。
