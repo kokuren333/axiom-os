@@ -222,6 +222,98 @@ theorem decodeColumns_C_wire77 :
 
 #print axioms decodeColumns_C_wire77
 
+/-! Round 78: the phantom window in full — how many trailing zero
+    bits the decoder tolerates. Round 77 pinned three points (0, 4,
+    5 trailing zeros: 15 positions / none / 16 positions with one
+    phantom `.pushNat 0`). The question left open was whether the
+    phantom repeats: a decoder that accepts one trailing complete
+    instruction accepts any number of them, so the "phantom" is not
+    a one-off edge case but an unbounded extension of the code.
+
+    The window, pinned below by `decide` through this file's walker
+    (and, for the complete cases, through the product `decodeCode`):
+
+    * k = 0: 15 positions, the code itself;
+    * k = 1..4: `none` — a partial `.pushNat` tag/unary, no
+      instruction completes;
+    * k = 5: 16 positions ending at 89 — one phantom;
+    * k = 6..9: `none` — one complete phantom plus a partial next
+      instruction;
+    * k = 10: 17 positions ending at 94 — TWO phantoms.
+
+    So the decoder accepts trailing zeros exactly when their count
+    is a multiple of 5 (each 5-bit group a complete `.pushNat 0`),
+    and rejects every other count. The padding rule (R73-2,
+    item 81) stays an open spec decision — this only fixes the
+    decoder's observed behaviour — but any rule that keeps the
+    decoder as-is now has to reckon with unbounded phantom
+    extension, not a single extra instruction. Scope: host-side
+    Lean checks only; 'no Raw compiles to `codeC ++ [.pushNat 0]`'
+    stays unproved. -/
+
+/-- Trailing 1-4 zero bits: a partial `.pushNat` tag/unary — no
+    instruction completes, so the whole decode fails. -/
+theorem decodeColumns_C_phantomWindow_partial14 :
+    decodePositions (encodeCode codeOnes8 ++ List.replicate 1 false) = none ∧
+    decodePositions (encodeCode codeOnes8 ++ List.replicate 2 false) = none ∧
+    decodePositions (encodeCode codeOnes8 ++ List.replicate 3 false) = none ∧
+    decodePositions (encodeCode codeOnes8 ++ List.replicate 4 false) = none := by
+  decide
+
+/-- Trailing 6-9 zero bits: one complete phantom `.pushNat 0` (5 bits)
+    plus a partial next instruction — the whole decode fails. -/
+theorem decodeColumns_C_phantomWindow_mid69 :
+    decodePositions (encodeCode codeOnes8 ++ List.replicate 6 false) = none ∧
+    decodePositions (encodeCode codeOnes8 ++ List.replicate 7 false) = none ∧
+    decodePositions (encodeCode codeOnes8 ++ List.replicate 8 false) = none ∧
+    decodePositions (encodeCode codeOnes8 ++ List.replicate 9 false) = none := by
+  decide
+
+/-- Trailing 10 zero bits: TWO phantoms — 17 positions ending at 94. -/
+theorem decodeColumns_C_phantom94 :
+    decodePositions (encodeCode codeOnes8 ++ List.replicate 10 false)
+      = some [7, 14, 18, 25, 29, 36, 40, 47, 51, 58, 62, 69, 73, 80, 84,
+              89, 94] := by
+  decide
+
+/-- The product decoder agrees: 84+5 bits decode to C plus one
+    `.pushNat 0`; 84+10 bits to C plus two. -/
+theorem decodeColumns_C_phantomDecodeCode :
+    decodeCode (encodeCode codeOnes8 ++ List.replicate 5 false)
+      = some (codeOnes8 ++ [.pushNat 0]) ∧
+    decodeCode (encodeCode codeOnes8 ++ List.replicate 10 false)
+      = some (codeOnes8 ++ [.pushNat 0, .pushNat 0]) := by
+  decide
+
+/-- The phantom window as one theorem. -/
+theorem decodeColumns_C_phantomWindow78 :
+    decodePositions (encodeCode codeOnes8 ++ List.replicate 1 false) = none ∧
+    decodePositions (encodeCode codeOnes8 ++ List.replicate 2 false) = none ∧
+    decodePositions (encodeCode codeOnes8 ++ List.replicate 3 false) = none ∧
+    decodePositions (encodeCode codeOnes8 ++ List.replicate 4 false) = none ∧
+    decodePositions (encodeCode codeOnes8 ++ List.replicate 5 false)
+      = some [7, 14, 18, 25, 29, 36, 40, 47, 51, 58, 62, 69, 73, 80, 84,
+              89] ∧
+    decodePositions (encodeCode codeOnes8 ++ List.replicate 6 false) = none ∧
+    decodePositions (encodeCode codeOnes8 ++ List.replicate 7 false) = none ∧
+    decodePositions (encodeCode codeOnes8 ++ List.replicate 8 false) = none ∧
+    decodePositions (encodeCode codeOnes8 ++ List.replicate 9 false) = none ∧
+    decodePositions (encodeCode codeOnes8 ++ List.replicate 10 false)
+      = some [7, 14, 18, 25, 29, 36, 40, 47, 51, 58, 62, 69, 73, 80, 84,
+              89, 94] :=
+  ⟨decodeColumns_C_phantomWindow_partial14.1,
+   decodeColumns_C_phantomWindow_partial14.2.1,
+   decodeColumns_C_phantomWindow_partial14.2.2.1,
+   decodeColumns_C_phantomWindow_partial14.2.2.2,
+   decodeColumns_C_phantom89,
+   decodeColumns_C_phantomWindow_mid69.1,
+   decodeColumns_C_phantomWindow_mid69.2.1,
+   decodeColumns_C_phantomWindow_mid69.2.2.1,
+   decodeColumns_C_phantomWindow_mid69.2.2.2,
+   decodeColumns_C_phantom94⟩
+
+#print axioms decodeColumns_C_phantomWindow78
+
 /-- Host chain, end to end in one theorem: lane 1's text parser
     produces the D / D' Raw, which compiles to the pinned code, whose
     encoding decodes to astra's columns. -/

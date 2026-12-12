@@ -613,5 +613,13 @@
     "axioms": [
       "propext"
     ]
+  },
+  {
+    "_order": 78,
+    "claim": "Phantom window in full (lane 2 round 78, R73-2 follow-up): tests/DecodeColumns.lean -- the decoder accepts trailing zero bits exactly when their count is a multiple of 5 (each 5-bit group a complete .pushNat 0), and rejects every other count. Pinned by decide through the tests-side walker: k=1..4 none (partial pushNat tag/unary), k=5 16 positions ending at 89 (one phantom), k=6..9 none (one complete phantom plus a partial next instruction), k=10 17 positions ending at 94 (two phantoms); the product decodeCode agrees (84+5 -> some (codeOnes8 ++ [.pushNat 0]), 84+10 -> some (codeOnes8 ++ [.pushNat 0, .pushNat 0])). Summary theorem decodeColumns_C_phantomWindow78, axioms [propext]. Scope: host-side Lean checks only; the padding rule (strip at transport vs reject in the decoder) stays an open spec decision, and 'no Raw compiles to codeC ++ [.pushNat 0]' stays unproved. The phantom is unbounded, not a one-off edge case.",
+    "theorem": "decodeColumns_C_phantomWindow78",
+    "axioms": [
+      "propext"
+    ]
   }
 ]
