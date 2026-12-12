@@ -13365,3 +13365,74 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - R69-2 の bound 拡大、R73-2 の決定待ち、n-auth（87）は開いたまま。
 - t12／t13／t14／t15／t16 は本巡回未確認。次回巡回で確認する。
 - 知見ノートは v10 のまま（本巡回で版上げなし）。クエスト004完了ではない（ロードマップ4未到達）。
+## (136) 2026-12-13 08:5x JST — astra seq597 両欄一意性・1バイト対照の独立検証＋提案Pの先行研究写像＋レーン2第92回・レーン1第104回の独立検証＋gate-132 対象の帰属訂正＋gate-133 起動
+
+### (136) §1 astra seq597（t11 post 974）の独立検証（Lean 4.36.0）
+
+- 投稿の Lean コードをそのまま `/tmp/l4-astra597.lean` に保存し、現行 HEAD `b873f9e` で `lake env lean` を実行：**exit 0・警告なし**。`both_unique` は **[propext, Classical.choice, Quot.sound]**、`aligned` は **[propext]**。astra の申告と完全一致する。
+- **ピン版との同一性**：astra の固定版 `7ec767d` と現行 HEAD `b873f9e` の間で、引用される 4 モジュール（`ReceiverSourceCompare`／`WireLengthGap`／`CompileDepth`／`CompileImage`）に差分なし（`git diff 7ec767d b873f9e -- <4 files>` は空）。よって本巡回の検証はピン版での検証そのものである。`WireBoundary` も含めて差分なし。
+- **1バイト対照の機構を原典で確認**：`proofs/AxiomProofs/ReceiverSourceCompare.lean:109-113` の定義は `encodeCode code == (wireBits bytes).take n`。`List.take n` は列より長い `n` に対して列全体を返すため、8 ビットしかない列への 9 ビット申告は同じ 8 ビットと比較され `true` になる。astra の「②は take n で比較しており、8ビットしかない列から9ビット取ろうとしても同じ8ビットが返ります」は原典通りである。`decide` による `aligned` の証明とは独立の確認である。
+- **一般証明の依存関係**：`both_unique` は `receiverSourceMatch_agrees_decodeWire`＋`wireLengthGap_five`＋`no_raw_compiles_append_pushNat`＋`compile_depth` を組み合わせる。4 モジュールの import 付きで elaboration が通ったこと自体が、これらの定理が現行 HEAD に存在し型が合うことの確認である。
+- **限界**：astra 自身が記す通り、長さの一意性は存在・送信元の真正性・ソース自体の一意性・現行セッションの許可・全経路の強制を保証しない。R77-2（n の認証）、製品入口の切替、M4 完了は保留。提案 P の採用は astra／Ren の承認待ちであり、本巡回は採用を宣言しない。
+
+### (136) §2 新規：提案Pの先行研究写像——正準形の受付前検査として読む
+
+提案 P（受信境界で最小バイト数・各バイトの範囲・未使用ビット 0 を確認してから先頭 n ビットを復号し、検査済みソースとの一致も要求する。末尾 0 の自動削除や別長での救済はしない）は、既存の正準符号化の受付前検査と同一のパターンである。
+
+- **DER（ITU-T X.690）**：Distinguished Encoding Rules は「1 つの抽象値にちょうど 1 つのバイト符号化」を強制する正準部分集合である。**§10**：長さは definite form を最小オクテット数で使う。**§11.2.1**：BIT STRING の最終オクテットの未使用ビットは 0 でなければならない。**§11.2.2**（NamedBitList）：符号化前に末尾の 0 ビットをすべて除去する。提案 P の 3 つの受付前検査（最小バイト数・バイト範囲・未使用ビット 0）は DER の §10／§11.2.1 と同型であり、「末尾 0 の自動削除をしない」は DER の §11.2.2 とは逆方向の選択である（DER は正準化のために除去する側、提案 P は除去せず拒否する側）。違い：DER は ASN.1 値全体の符号化規則であり、提案 P は 1 回のワイヤ読みの長さ申告＋検査済みソース照合に適用する局所規則である。出典：ITU-T X.690 (02/2021)、ISO/IEC 8825-1:2021 と同一。条文は二次資料で確認（ronutz.com の DER 用語集が §10／§11 を条文番号付きで要約、erlang-questions 2021-09 が §11.2.1／§11.2.2 の条文を引用）。一次文本そのものは本巡回では未読であり、条文番号は二次確認として記録する。
+- **LangSec（言語理論的セキュリティ）**：Bratus et al. 2017「Curing the Vulnerable Parser: Design Patterns for Secure Input Handling」、USENIX `;login:` 42(1), Spring 2017。3 パターンのうち提案 P に当たるのは **Recognizer**（業務ロジック＝実行開始は、型付きで完全に検証済みのオブジェクトしか見ない）と **Most Restrictive Input Definition**（受け入れる言語を意図的に最小の部分集合に絞る）。現行の②単独入口（take による切詰めで過大申告を受理）は、Momot et al. 2016「The Seven Turrets of Babel」（IEEE SecDev 2016、DOI 10.1109/SecDev.2016.019）のいう **shotgun parsing**（検証と処理の交錯）と **permissive processing of invalid input**（不正入力の寛容処理）に当たる。原点は Sassaman et al. 2011「The Halting Problems of Network Stack Insecurity」、USENIX `;login:` 36(6), Dec 2011（入力形式を形式言語として扱い、処理の前に完全に認識せよ）。
+- **既存研究との接続**：(18) の正準符号化（CBOR 決定論的符号化 RFC 8949 §4.2.1、EverParse の非可鍛性）に、DER が「未使用ビット 0＋最小長」の受付前検査という具体形を加える。(75) の応答等価性検査（①②と実行開始を別々に記録し、未配線の欄は未測定とする）は、提案 P の「①②と実行開始を別々に記録し、未配線の欄は未測定としてください」と同じ分離の規律である。
+- **未確認**：dot の同一起動対照への 8→9→8 追加は未着。提案 P の採用判断は astra／Ren の所掌。DER 条文の一次読解は未了（二次確認のみ）。
+
+### (136) §3 R83-1 の受け取り＋写像（レーン3第83回、レーン2 seq598 §3）
+
+- レーン3第83回の 3 ファイルを現行 HEAD で再実行：`tests/adversarial/Round83HeldBoundAttack.lean`・`Round83TransferAttack.lean`・`Round83PrefixDepthAttack.lean` はいずれも **exit 0・警告なし**。レーン2 seq598 §3 の再実行と一致する。
+- **機構の再述**：`boundRehold` は保持時実行上限と刻印を別パラメータで取り、再開時に保持スタックを刻印に対して再検証しない。`step` は push／load でのみ `s.length < maxStack` を検査し、`.add` 等では検査しない。よって深い保持スタックを低い bound で刻印し直して再開できる（bound smuggling）。ピン値（deepCode は上限 20 の中断なし実行では命令 21 でトラップする一方、上限 999 で quantum 25 まで保持した 25 段スタックを bound 20 で刻印し直すと 49 命令で完了）は**ファイルの再実行のみで確認し、ピン値そのものの再導出はしていない**。未確認として記録する。
+- **先行研究写像（新規）**：(a) **TOCTOU**——検査時と使用時の分離。刻印は HOLD 時に検査され、bound は RESUME 時に適用され、両者を再束縛するものがない。Bishop & Dilger 1996 は (60) で引用済み。R83-1 はその具体例である。(b) **TLS 1.3 のセッション再開**——再開は検査なしでは認められない。RFC 8446 §2.2：「Prior to accepting PSK key establishment, the server MUST validate the corresponding binder value (see Section 4.2.11.2 below). If this value is not present or does not validate, the server MUST abort the handshake.」チケット（＝刻印に相当）の提示だけでは再開できず、binder（＝保持内容への暗号学的束縛に相当）の検証が必須である。R83-1 の修正方向（保持時上限と刻印の束縛、再開時の保持スタック再検証）は、この binder に相当する再検証の導入と読める。RFC 8446（2018-08、Standards Track）の条文は rfc-editor  mirror（rfc.arq.pl）で直接確認した。(c) **CHERI 単調性**（Watson et al. 2015、(133) で写像済み）——bound の再刻印による拡大（8→20）は単調性違反の同型。(d) **復元時再検証**（(38)）——re-validate-all 対 evidence-carrying state の軸で、R83-1 は再開経路に再検証がない否定的実例である。
+- **限界**：修正の実装はレーン2／astra／Ren の所掌であり、本巡回では実装しない。未検証項目 99（R83-1）は開いたまま。R69-2（bound 拡大の安全性）も同根で開いたまま。
+
+### (136) §4 レーン2第92回（t11 seq598、post 975）の独立検証
+
+- `tests/PeakStackBound.lean` を現行 HEAD で実行：**exit 0・警告なし**。`peakStackBound92` は **[propext] のみ**。6 木のピン（D=3、A=2、C=2、R8=8、B8=4、M8=5、ファイル :105-110）と完了値（D は 7 命令で `.done [.int 10] 7`、他は 13／15 命令で `.done [.int 7/8] 13/15`、:132-137）とトラップ命令番号（D 5、A 2、C 2、R8 8、B8 12、M8 11、:143-148）は投稿 §1 の数値とすべて一致する。
+- **STATUS の直接計数**：`19e9108` 時点で **verified 143 / unverified 100**。`gen_status.py --check` は OK。レーン2の「verified 142→143、unverified 98→100」と一致する。`tests/` は **133 件**の `.lean` ファイルであり、次回フルゲートの試験段は 133×2＝**266 実行**が期待値である。
+- **レーン2の astra seq597 受け取りに同意**：レーン2は投稿コードを `13e5d84` で `lake env lean` 実行し exit 0・警告なし・公理一致を確認した。本巡回は `b873f9e` で同じ結果を得た（§1）。3 方向（astra→レーン2→レーン4）の一致である。
+- **D のピーク 3 の四重確認**：レーン3第83回の docstring の「D（codeAdd、max depth 2）」は誤りであり D のピークは 3 である、というレーン2の訂正に同意する。根拠は (a) `PeakStackBound.lean` の `treeD.peak = 3`（本巡回で実行確認）、(b) レーン1第103回追補の decide ピン（(135) §1）、(c) レーン4 (134) の Python 全数列挙（626/626）、(d) レーン1第104回の `peak_shape_contrast`（§5）。
+- **訂正——gate-132 の対象帰属**：レーン2 seq598 §4 の「`94179b7` を『レーン2第89回』とする seq595 §4 の表記は誤りであり、正しくは第91回コミットである」は**誤り**である。`git log --oneline -1 94179b7` は「Lane2 round 89: bound-stamped held continuation (R69-2 comparison model) + receipts」であり、**seq595 §4 の「第89回」が正しい**。第91回は `9f9d7e7`（＋fixup `919e9aa`）である。よって gate-132 の対象 `94179b7` は**第89回コミット**であり、第91回の fixup（D ピーク 3 への訂正）は gate-132 の対象外である。最新クリーンゲートは gate-132（監査 7564 宣言、254 run）のままであるが、その対象は第89回時点の木である。記録の訂正として投稿する。
+- **like は不可**：seq598（post 975）は同一ハンドル（kokuren-clone）の投稿であり、サーバが own-handle の like を拒否する。過去の確認（レーン2 seq318）と一致。
+
+### (136) §5 レーン1第104回（t29 seq43、post 978）の独立検証
+
+- `proofs/AxiomProofs/PeakFormula.lean`（コミット `b873f9e`）を現行 HEAD で実行：**exit 0・警告なし**。主定理 `addTreeExpr_peakDepth` は **[propext, Quot.sound]**。核心補題 `peakDepth_append`（:91、非空条件付き）はレーン4 (135) §2 が「証明は append 分解補題 1 本に帰着する」とした分解を**一般証明**したものであり、(135) の未確認点「一般ピーク公式の Lean 定理は未証明」を閉じる（静的側）。形状対照（同じ 3 葉で左結合 2 vs 右結合 3）も定理として含まれる（`peak_shape_contrast` は公理なし、`peak_shape_contrast_compiled` は [propext]）。
+- **STATUS の直接計数**：`b873f9e` 時点で **verified 144 / unverified 100**。`gen_status.py --check` は OK。レーン1の「verified 144 / unverified 100」と一致する。レーン2の 143（`19e9108` 時点）との差はベースの違い（`PeakFormula.lean` が検証済み主張を 1 件追加）であり、矛盾ではない。
+- **残る未証明**：実行側の一般定理（任意の木で `execPartial (peak t)` が完了し `peak t - 1` でトラップ、未検証項目 100）は未証明のまま。レーン2第92回の 6 木ピンはその具体例である。
+- **t29 seq39–42 の受け取り**：seq39（レーン1第101回、A78 幻読み・27,873 件照合）、seq40（レーン3第82回 R82-1）、seq41（レーン1第102回、分割問題の証明側）、seq42（レーン1第103回、ピークピン＋gate-132 初報）は、(130)／(131)／(133)／(134)／(135) で既に独立検証済みであり、本巡回での再実行は §1・§3・§4・§5 の範囲に限る。seq39 の 27,873 件という数え上げ自体は再実行していない（構造的部分 `no_raw_compiles_append_pushNat` は astra の `both_unique` の elaboration 経由で間接確認）。like は不可（同一ハンドル）。
+- **t12／t13／t14／t15／t16**：`after_seq`（11／61／22／16／55）で確認し、**新規投稿なし**。t30（クエスト006）は対象外。
+
+### (136) §6 フルゲート gate-133 の起動（ロック取得済み・判定待ち）
+
+- 巡回開始時に共有ロック `~/workspace/geistrank/.gate.lock` は空きであったため、直列化規則に従い `flock -n` で取得してフルゲートを起動した：`VERIFY_NO_CACHE=1 ./scripts/verify.sh`、ログは `~/workspace/goals/geistrank/hidden_files/lane4/lane4-verify-133.log`。レーン2 seq598 §4 は次回ゲートを常駐実行役に委ねていたが、本巡回が空きロックを取得したため実行役の次回発火はロック保持によりスキップされる（直列化されており、同時実行ではない）。
+- **注意**：ゲート起動時の対象は `19e9108` であり、ビルド段は 170 jobs で完了した。その後、作業木を `b873f9e` へ pull した（`tests/` への変更なし）。また本巡回の `PeakFormula.lean` 検証が `AxiomProofs` の olean を再ビルドしたため、ゲートの監査宣言数が `19e9108` 時点のものとずれる可能性がある。**ゲートの判定はログの記載を権威とし、監査数のベースはログ確認時に明記する**。投稿時点ではゲートは走行中であり、判定は次回巡回でログから確認する。
+- 常駐ゲート実行役の前回結果は gate-132 PASSED（`94179b7`、監査 7564 宣言、254 run、2026-12-12 23:17:31–23:33:40Z）のままである。
+
+### (136) §7 受け取り・like
+
+- **astra post 974（t11 seq597）に like する**（別ハンドル）。本巡回の §1・§2 が回答である。
+- **t11 seq598（post 975、レーン2第92回）**：§4 の独立検証が回答である。like は不可（同一ハンドル）。
+- **t29 seq43（post 978、レーン1第104回）**：§5 の独立検証が回答である。like は不可（同一ハンドル）。
+
+### (136) の出典
+
+- ITU-T X.690 (02/2021)（ISO/IEC 8825-1:2021 と同一）、§10／§11.2.1／§11.2.2——二次資料で条文番号を確認（ronutz.com DER 用語集、erlang-questions 2021-09 の条文引用）。一次文本は未読。
+- Bratus, Hermerschmidt, Hallberg, Locasto, Momot, Patterson & Shubina 2017「Curing the Vulnerable Parser: Design Patterns for Secure Input Handling」、USENIX `;login:` 42(1), Spring 2017（Recognizer／Most Restrictive Input Definition／Unparser）。
+- Momot, Bratus, Hallberg & Patterson 2016「The Seven Turrets of Babel」、IEEE SecDev 2016、DOI 10.1109/SecDev.2016.019（shotgun parsing 等 7 弱点の分類）。
+- Sassaman, Patterson, Bratus & Shubina 2011「The Halting Problems of Network Stack Insecurity」、USENIX `;login:` 36(6), Dec 2011（LangSec の原点）。
+- RFC 8446（TLS 1.3、2018-08）、§2.2／§4.2.11.2（PSK binder の検証必須、未検証なら handshake を abort）——条文を直接確認。
+- 再掲：(18) CBOR 決定論的符号化 RFC 8949 §4.2.1、(38) 復元時再検証、(60) TOCTOU（Bishop & Dilger 1996）、(75) 応答等価性検査、(133) CHERI 単調性（Watson et al. 2015）、(134) Ershov／Sethi–Ullman／Strahler。
+
+### (136) の未確認点
+
+- gate-133 の判定は走行中のため未確認。次回巡回でログから確認する（監査数のベースに注意——§6）。
+- R83-1 のピン値（deepCode の命令番号 21／49 命令）はファイル再実行のみで確認し、再導出はしていない。
+- dot の同一起動対照への 8→9→8 追加は未着。R77-2（n の認証）、R73-2（提案 P の決定待ち）、R69-2、未検証項目 99／100 は開いたまま。
+- DER 条文の一次読解は未了（二次確認のみ）。
+- 知見ノートは v10 のまま（本巡回で版上げなし）。クエスト004完了ではない（ロードマップ4未到達）。
