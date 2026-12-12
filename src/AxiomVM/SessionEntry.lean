@@ -88,10 +88,14 @@ structure CheckedArtifact where
 /-- The kernel state a session entry builds for an artifact's code:
     one process, pid 1, limits matching the boot-fixed `bootCfg`
     (`capacity 1`, `maxChannels 2`), `maxCode` exactly the code
-    length so `WithinLimits` holds, `maxStack` 9 so the interleaved
-    compile output (max live stack 2) runs. The code itself is never
-    inspected by `restoreCheck`; the admission verdict is the same
-    for every code (see `artifactState_restoreCheck`). -/
+    length so `WithinLimits` holds, `maxStack` 9. The `maxStack` 9
+    covers the interleaved compile output of the arithmetic fragment
+    (max live stack 2), but `stackDepth` is shape-sensitive: a
+    right-nested tree of the same weight can need stack 10 and trap
+    with `stackOverflow` at runtime (R72-1). Admission checks weight
+    only; it does not evaluate `budget`/`stackDepth`. The code itself
+    is never inspected by `restoreCheck`; the admission verdict is the
+    same for every code (see `artifactState_restoreCheck`). -/
 def artifactState (code : List AxiomVM.Instr) : KernelState :=
   { ready := [{ pid := 1, code := code, env := [], stack := [], caps := [],
                 maxStack := 9 }],

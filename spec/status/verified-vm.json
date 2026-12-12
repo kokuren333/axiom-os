@@ -587,5 +587,9 @@
       "Classical.choice",
       "Quot.sound"
     ]
+  },
+  {
+    "_order": 74,
+    "claim": "R72-1 lane-2 follow-up: admission does not predict executability (lane 2 round 74, astra t29 / lane 3 round 72 R72-1): tests/AdmissionStackGap.lean -- sessionBootRawAt 20 admits both ten-.litInt 0 trees (weight 19), budget slack 2 (left) vs 10 (right, exceeds session maxStack 9), left runs to 0, right traps Trap.stackOverflow; admission_stack_gap pins both sides at once. Trees are verbatim copies of lane 3's zeros10L/zeros10R. The false artifactState '(max live stack 2)' justification for maxStack 9 is corrected in src/AxiomVM/SessionEntry.lean (comment only; no admission rule changed). Admission-time budget evaluation stays a proposal for Ren approval; R72-1 open."
   }
 ]
