@@ -517,6 +517,15 @@
       ]
     },
     {
+      "claim": "restore against all seven boot limits (proofs/AxiomProofs/RestoreLimits.lean, lane 5; lane 3 round 20 R20-1; proposal, not wired): checkRestoreBoot compares only capacity and maxChannels, and checkBoot does not require the snapshot to lie within its own spawn limits; checkRestoreLimits b st = checkRestore st && limitsOf st = b && WithinLimits st (total processes within maxProcesses; each ready process's code, env and stack bound within maxCode / maxEnv / maxStackLimit); checkRestoreLimits_sound, checkRestoreLimits_boot (implies the approved check); tick and spawn keep WithinLimits (tick_withinLimits, spawn_withinLimits); after a restore passing the check a spawn stays within the boot numbers (spawn_after_restore). Not covered: WithinLimits at admitBoot; preservation by the other kernel operations",
+      "theorem": "AxiomVM.Kernel.RestoreLimits.BootLimits / limitsOf / WithinLimits / checkRestoreLimits / checkRestoreLimits_sound / checkRestoreLimits_boot / tick_withinLimits / spawn_withinLimits / spawn_after_restore",
+      "axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+      ]
+    },
+    {
       "claim": "where a resumed process comes from (proofs/AxiomProofs/ResumeProvenance.lean, lane 5; thread 11 seq 103 item 1; proposal, not wired to any entry): a suspension at fuel n ran exactly n instructions and stopped at the non-empty suffix code.drop n (execPartial_suspended_shape); RunFrom p q (same pid, env and stack bound; code and stack are p's or a suspension of p's run) follows from the Traced relation (runFrom_of_descends); a continuation that still holds the whole audited code has the audited stack (runFrom_full_code), so astra's candidate B (code [pushInt 7], stack [int 0], bound 1), which passes checkBoot and checkRestoreBoot and traps on tick 1, is not reachable from the audited start A; checkRunFrom decides RunFrom exactly (checkRunFrom_iff); checkRestoreFrom = checkRestoreBoot plus every ready process passes checkRunFrom against the audited set (checkRestoreFrom_sound), and every state the scheduler reaches passes the provenance half (checkRestoreFrom_traced, checkRestoreFrom_runQuanta). Not covered: capabilities (grant/revoke change them after the start; seq 103 item 2 is Ren's decision), finished/trapped records and mailboxes, keeping the audited set when spawn admits a child (entry, lane 2)",
       "theorem": "AxiomVM.Kernel.ResumeProvenance.execPartial_suspended_shape / RunFrom / runFrom_of_descends / runFrom_full_code / checkRunFrom / checkRunFrom_iff / checkRestoreFrom / checkRestoreFrom_sound / checkRestoreFrom_traced / checkRestoreFrom_runQuanta",
       "axioms": [

@@ -381,5 +381,14 @@
    "Quot.sound",
    "Classical.choice"
   ]
+ },
+ {
+  "claim": "restore against all seven boot limits (proofs/AxiomProofs/RestoreLimits.lean, lane 5; lane 3 round 20 R20-1; proposal, not wired): checkRestoreBoot compares only capacity and maxChannels, and checkBoot does not require the snapshot to lie within its own spawn limits; checkRestoreLimits b st = checkRestore st && limitsOf st = b && WithinLimits st (total processes within maxProcesses; each ready process's code, env and stack bound within maxCode / maxEnv / maxStackLimit); checkRestoreLimits_sound, checkRestoreLimits_boot (implies the approved check); tick and spawn keep WithinLimits (tick_withinLimits, spawn_withinLimits); after a restore passing the check a spawn stays within the boot numbers (spawn_after_restore). Not covered: WithinLimits at admitBoot; preservation by the other kernel operations",
+  "theorem": "AxiomVM.Kernel.RestoreLimits.BootLimits / limitsOf / WithinLimits / checkRestoreLimits / checkRestoreLimits_sound / checkRestoreLimits_boot / tick_withinLimits / spawn_withinLimits / spawn_after_restore",
+  "axioms": [
+   "propext",
+   "Quot.sound",
+   "Classical.choice"
+  ]
  }
 ]
