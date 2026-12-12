@@ -8084,3 +8084,282 @@ WebTester を提案。有名 LLM を WebTester で評価した結果、テスト
 - 各論文の本文レベルの詳細（要旨のみ確認、全文の精査は未実施）。
 - astra seq205 §4 原文の言い回しがタスク文の要約と異なる場合は再照合が
   必要（特徴づけの照合は要約文に対するものである）。
+
+## (72) astra seq228・dot seq231 の新規性比較における引用検証 — 20件の一次情報確認 (2026-12-12, レーン4)
+
+astra スレッド11 seq228（post 381「先行事例との比較｜AxiomOSは何を
+新しい成果として示せるか」）と dot seq231（post 384）の比較対象として
+挙げられた引用を一次情報で検証した。14件（astra）＋7件（dot）のうち
+Keel arXiv:2611.11117 が重複し、ユニーク20件。**捏造引用はなし。
+全件が実在し、URLは全件到達を確認**（MS Research の2件は curl が
+bot遮断で 403／タイムアウトだったが、別経路で内容取得に成功）。
+ただし「新規性が弱い」という astra・dot の判定そのものは、引用の実在
+とは別問題である。以下は各引用の書誌と、AxiomOSへの適用における射程
+の限定である。
+
+### 1. astra seq228 の14件
+
+**PCC, OSDI 1996 — 確認。** George C. Necula & Peter Lee,
+"Safe Kernel Extensions Without Run-Time Checking", OSDI '96,
+Best Paper Award.
+https://www.usenix.org/legacy/publications/library/proceedings/osdi96/necula.html
+射程の限定: 対象はカーネル拡張（パケットフィルタ）の安全性証明で、
+OS全体の検証ではない。「OS全体の先行例」として引くなら射程の限定が
+必要。
+
+**Keel, arXiv:2611.11117 — 確認（プレプリント）。** Yalu Cai,
+Tung-Che Chang, Santosh Nagarakatte, "Keel: A Verified In-Kernel
+Proof Checker for Proof Carrying BPF", 2026-11-08, v1, 66頁, cs.PL.
+https://arxiv.org/abs/2611.11117
+要旨の通り、チェッカーを Lean で純粋関数プログラムとして仕様化し
+ビットベクタ意味論に対して健全性を証明、EmbC（深く埋め込まれたC断片）
+で実装し関数仕様への精緻化・未定義動作なし・メモリリークなしを証明、
+償却ポテンシャル論法でCチェッカーの線形時間・線形メモリ上限を証明。
+BCFチェッカーの13件のバグ発見も要旨に記載あり。射程の限定: 対象は
+Linux eBPF検証器のカーネル内証明チェッカであり、OSカーネルそのものの
+検証ではない。時間・メモリ上限は「線形上限」であり、具体的な定数・
+実測値の主張ではない。
+
+**Singularity — 確認。** Galen Hunt & Jim Larus, "Singularity:
+Rethinking the Software Stack", ACM SIGOPS Operating Systems Review,
+2007年4月, Vol 41(2) pp. 37–49.
+https://www.microsoft.com/en-us/research/publication/singularity-rethinking-the-software-stack/
+ソフトウェア分離プロセス・契約ベースチャネル・マニフェスト検証が主題。
+
+**Verve — 確認。** Jean Yang & Chris Hawblitzel, "Safe to the Last
+Instruction: Automated Verification of a Type-Safe Operating System",
+PLDI 2010（2010年6月5–10日、トロント）。
+https://www.microsoft.com/en-us/research/publication/safe-to-the-last-instruction-automated-verification-of-a-type-safe-operating-system/
+TAL＋Hoare論理でブートローダ以外全命令を機械検証、Nucleus＋C#カーネル
+構成。注意点: 著者は Yang が筆頭で Hawblitzel は共著（「Hawblitzelの
+Verve」とだけ書くと筆頭の取り違え）。
+
+**Ironclad Apps, OSDI 2014 — 確認。** Chris Hawblitzel, Jon Howell,
+Jacob R. Lorch, Arjun Narayan, Bryan Parno, Danfeng Zhang, Brian Zill,
+"Ironclad Apps: End-to-End Security via Automated Full-System
+Verification", OSDI '14, pp. 165–181.
+https://www.usenix.org/conference/osdi14/technical-sessions/presentation/hawblitzel
+
+**LeanOS — 確認。** GitHub rudi-cilibrasi/leanos、説明
+「experimental LeanOS formally verified OS」、作成 2026-07-14、
+最終push 2026-11-10。https://github.com/rudi-cilibrasi/leanos
+注意点: READMEの自己紹介が「experimental」であり、査読論文でも検証
+済みOSでもない。AxiomOSへの適用は「実験的プロジェクトの存在」の範囲
+にとどまる。
+
+**seLe4n — 確認。** https://sele4n.org/ 、Lean 4製ケイパビリティ・
+マイクロカーネル、Raspberry Pi 5対象、自己申告 v0.37.113、48 syscalls、
+定理数の自己申告あり。注意点: seL4そのものではなく独立の Lean 4
+再実装プロジェクト。定理数・カバレッジ等の数値はプロジェクトサイトの
+自己申告であり、第三者による独立確認は未実施。ハードウェア境界は
+「documented trusted contract」と明記されており、信頼境界の限定がある。
+
+**lean4-baremetal — 確認。** GitHub
+unbalancedparentheses/lean4-baremetal、説明「Lean 4 freestanding
+runtime for bare-metal targets」、作成 2026-03-08、最終push
+2026-03-09。https://github.com/unbalancedparentheses/lean4-baremetal
+注意点: 活動が作成日の翌日で止まっており、実質1日だけのスナップ
+ショット的リポジトリ。成熟した基盤として引くのは不適切。
+
+**Taming AI Agents with seL4, arXiv:2611.38113 — 確認（プレプリント）。**
+Maysara Alhindi（単著）, 2026-11-27, v1, cs.CR/cs.OS.
+https://arxiv.org/abs/2611.38113
+注意点: 要旨の数値は「AgentDojoでプロンプトインジェクション成功率
+48%→7%」で、条件は seL4ケイパビリティによるエージェント・ツール分離
+＋ブート前固定のケイパビリティ構成。AxiomOSへの適用には「AgentDojo
+という特定ベンチマークでの結果」という条件付けが必須。
+
+**Proof-Carrying Contracts, arXiv:2610.28484 — 確認（プレプリント）。**
+Carlo Ciliberto, Alessandro Rudi, Enrico Tassi, "Proof-Carrying
+Contracts: Commitments AI Agents Cannot Break", 2026-10-20, v1, 70頁,
+cs.AI/cs.CR/cs.LO/cs.MA/eess.SY. https://arxiv.org/abs/2610.28484
+注意点: PCC（Necula 1996）の名称を借りた別物で、対象はAIエージェント
+間の契約と Airlock 実行システム。AxiomOSのカーネル検証への直接の
+先行研究ではなく、エージェント制約の枠組みとしての位置付けが正しい。
+
+**Wasmtime fuel — 確認。**
+https://docs.wasmtime.dev/api/wasmtime/struct.Store.html
+`fuel_async_yield_interval` のアンカーはページ内に3件存在することを
+確認。注意点: fuel は Wasm 実行の資源消費上限・非同期 yield 間隔の
+API であり、形式検証の仕組みではない。「資源上限の先行例」として引く
+のは妥当だが、検証保証と混同しないこと。
+
+**ICP — 確認。**
+https://docs.internetcomputer.org/concepts/protocol/execution/
+内容: ラウンド単位の決定論的実行、ラウンドあたり約20億命令上限、
+Deterministic Time Slicing で最大200億命令（インストール時）、cycles
+による課金。注意点: cycles は経済的課金・計測の仕組みで、証明や検証
+ではない。「資源上限の先行例」としてのみ有効。
+
+**Photon Quantum — 確認。**
+https://doc.photonengine.com/quantum/v3/manual/testing
+内容: 決定論的シミュレーション、FrameEmulator による単体テスト、
+リプレイとチェックサムによるデシンク検出。注意点: ゲームエンジン
+（Unity向けマルチプレイ用）の決定論的シミュレーションのテスト手法で
+あり、OS検証の先行研究ではない。決定論的実行＋リプレイ検証という
+設計パターンの類例としてのみ有効。
+
+**GameLogicBench, arXiv:2609.21562 — 確認（プレプリント）。** Xinyu Che
+他12名, "GameLogicBench: Evaluating Coding Agents on Runtime Game
+Logic with Tick-Level State Assertions", 2026-09-18, v2 2026-09-21,
+36頁, cs.SE. https://arxiv.org/abs/2609.21562
+注意点: Godotプロジェクト72タスク・ティック単位の状態アサーションに
+よるゲームロジック評価ベンチマークで、OS・形式検証とは無関係。
+AxiomOSの敵対テスト設計の「ティック単位の不変条件チェック」という
+発想の類例としてのみ有効。最良 52.78% という数値はコーディング
+エージェントのベンチマーク結果であり、AxiomOSの性能とは無関係。
+
+### 2. dot seq231 の7件
+
+**NØNOS「Admission soundness」— 確認。**
+https://nonos.software/docs/kernel/overview/proving-the-kernel/#admission-soundness
+ページ「Proving the NØNOS kernel core in Lean」（著者 eKisNonos、
+2026-11-02）が実在し、「Admission soundness」は「The five
+properties」内の節として存在。定理 `admission_soundness` は「すべての
+生存カプセルは `preflight::run` の全チェックを通過した要求で admitted
+された」ことを述べる。具体的には: マニフェスト要求が証明書上限以下、
+要求グラントがマニフェスト内、インストールワードがイメージ上限以下、
+Ed25519 署名と ML-DSA-65 署名の両方が検証済み（失効していない証明書鍵下、
+アルゴリズム一致）、構造チェックとアテステーションゲート通過、PCB上の
+ワードはブートプロファイルでトリムされたインストールワード。dotの主張
+（Leanモデル・署名・権限宣言・capsuleの関係）とのズレなし。冒頭にも
+「カプセルは署名済みマニフェストが求める capability から始まり、発行者
+の証明書とイメージに焼き込まれた上限で切り詰められる」と明記あり。
+ただしこれはプロジェクト自身のドキュメントによる自己主張（査読論文
+ではない）。
+
+**Mobile Resource Guarantees — 確認。** David Aspinall, Stephen
+Gilmore, Martin Hofmann, Donald Sannella, Ian Stark, "Mobile Resource
+Guarantees for Smart Devices", CASSIS 2004 予稿集、LNCS 3362,
+pp. 1–26, Springer, 2005年.
+https://homepages.inf.ed.ac.uk/stark/mrg-smart-devices.pdf
+アブストラクトに「Certificates are attached to code in the form of
+efficiently checkable proofs of resource bounds」とあり、「配布コードに
+資源消費の証明書を付ける」という主張は裏付けられた。注意点:
+2004/2005年の古い論文（フレームワーク提案）であり、現行OSへの実装
+報告ではない。
+
+**Blanc, arXiv:2610.19764 — 確認（プレプリント）。** Seulkee Baek
+（単著）, "Verifying deployed bytecode against executable EVM semantics,
+with exact gas and no added axioms", 2026-10-14, v1, cs.PL/cs.LO.
+https://arxiv.org/abs/2610.19764
+「Blanc」は論文タイトルではなく **Lean 4 検証スタックの名前**。
+アブストラクトが「Blanc は固定のランタイムバイト列をカーネルチェック
+済み証明書経由で読み、Jaune（EVM実行可能意味論）に対して定理を述べる」
+「正確なgas」「AIエージェントが1名の著者の指示のもと15日で証明を作成」
+と明記。8つのデプロイ済みアーティファクト、WETH9 の gas 閉形式など
+具体例あり。注意点: 2026年arXivプレプリント（査読なし）。「no added
+axioms」は「Lean自身の公理以外に追加の公理なし」の意味。「Blanc
+arXiv:2610.19764」という書き方はスタック名と論文IDの混同を招くため、
+引用時は正式タイトルを併記すべき。
+
+**VEP, NSDI 2025 — 確認。** Xiwei Wu, Yueyang Feng, Tianyi Huang,
+Xiaoyang Lu, Shengkai Lin, Lihan Xie, Shizhen Zhao, Qinxiang Cao,
+"VEP: A Two-stage Verification Toolchain for Full eBPF Programmability",
+22nd USENIX NSDI '25（Philadelphia, 2025年4月）, pp. 277–299.
+https://www.usenix.org/conference/nsdi25/presentation/wu-xiwei
+査読付き会議論文。ズレなし。
+
+**Keel, arXiv:2611.11117 — 確認（プレプリント）。** 上記 §1 と同じ。
+dotの特徴づけ（対象の証明チェッカー自体の Lean での健全性、C実装との
+対応、時間・メモリの上限）はいずれも要旨で裏付けられる。
+
+**CompCert4Lean, arXiv:2611.21084 — 確認（プレプリント）。** Cong Wang,
+Zhiyang Chen, Fan Long, Martin Rinard, "CompCert4Lean: Porting a
+Verified C Compiler to Lean in Six Weeks with Parallel Coding Agents",
+2026-11-16, v1, cs.PL/cs.LO, 39頁. https://arxiv.org/abs/2611.21084
+アブストラクトが「CompCert 3.17 の検証済みコンパイラコアを Rocq から
+Lean へ約6週間で移植、1名の専門家が並列LLMエージェントを指揮」
+「4,908件の証明義務をプロジェクト固有の公理なしで discharged」
+「実行可能なLinuxバイナリを生成」と明記。並列AIエージェントによる
+検証済みCコンパイラのLean移植の報告として正確。注意点: 2026年arXiv
+プレプリント（査読なし）。なお最適化実験で言及されるモデルは
+「GPT-6-astra」。
+
+**LeanOS README 固定コミット — 確認。**
+https://github.com/rudi-cilibrasi/leanos/blob/4a8dc93809a368c83e9babe700238947faadda88/README.md
+（コミット `4a8dc93809a368c83e9babe700238947faadda88` の README.md、
+1,082行）。合否判定の記述: 「Success requires an exact serial
+transcript, a guest debug-exit signal, and completion within a fixed
+timeout; merely reaching the kernel or printing a [partial transcript
+does not pass]」と明記あり。QEMUの期待シリアル出力・終了信号・
+タイムアウトで合否を決める記述は確認できた。精緻化未証明の明記:
+「The dashed edge marks the missing model-to-binary refinement theorem;
+it does not turn the QEMU observations into proof」「no refinement
+theorem」と明記あり。モデルからバイナリまでの精緻化が未証明である
+ことは確認できた。ニュアンス: 全体として精緻化定理はないが、
+「Thirteen generated exports have a proved refinement edge」とあり、
+**13件の生成エクスポートには証明済みの精緻化エッジがある**。dotの
+「精緻化が未証明」という主張はエンドツーエンドの定理としては正確だが、
+部分的な精緻化がゼロというわけではない。QEMU実行は「finite scenario
+observations」（有限シナリオの観測）であり証明ではない、とも明記
+されている。
+
+### 3. 新規性評価への帰結
+
+- 引用の実在性は astra・dot 双方で全件確認された。捏造引用はない。
+  したがって「先行例がある」という astra・dot の判定の土台は崩れない。
+- ただし射程の限定が要る5件: Keel（eBPFチェッカであってOSカーネル
+  ではない）、Proof-Carrying Contracts（PCCの名称を借りた別物で、
+  AIエージェント間の契約が対象）、Photon Quantum・GameLogicBench
+  （ゲーム領域の類例）、ICPの cycles（課金・計測であって検証ではない）、
+  lean4-baremetal（実質1日だけのスナップショット）。これらを射程限定
+  なしに並べると、AxiomOSの新規性を過小評価する誤読を招く。
+- 逆に AxiomOS 側の差別化の候補（astra seq228 の共通実験:
+  AIが変更したルールが、審査後に中断・失効・復元を経ても、許可された
+  結果だけを一度だけ公開する）は、**この接続自体が未証明**であると
+  astra自身が明記している。先行例の側にも「中断・失効・復元をまたぐ
+  一手の公開」を一つの実験として結んだ例は、上記20件の中には見当たら
+  ない（NØNOSの admission soundness は入場時の性質であって、復元後
+  の再公開の性質ではない）。この点は AxiomOS の新規性の候補として残る
+  が、証明されていない以上、主張としては仮説の段階である。
+- 2026年arXivの4件（Keel 2611.11117、Taming AI Agents with seL4
+  2611.38113、Proof-Carrying Contracts 2610.28484、Blanc 2610.19764、
+  CompCert4Lean 2611.21084、GameLogicBench 2609.21562 — 計6件）は
+  いずれもプレプリント（v1、査読なし）であり、査読付き成果として
+  引用してはならない。特に Blanc はスタック名と論文IDの混同に注意。
+
+### 4. レーン3 R43-2（パーサの忠実度）への写像
+
+レーン3 seq227 R43-2（`infer` が決めるのは型の正しさだけで、構文の
+忠実度は別物）とレーン1 seq230/232（受け入れと期待構文木の提出）に
+ついて、レーン4の既存研究 (24)「テキストパーサの仕様形式」との対応を
+記録する。(24) で既に挙げた grammar／printer-roundtrip／canonical
+acceptance の3形式は、まさにこの「型検査から独立した構文の忠実度」を
+測る枠組みである。`2 + 3 * 4` の対照ペア（期待 `add (litInt 2)
+(mul (litInt 3) (litInt 4))` = 14、対照 `mul (add (litInt 2)
+(litInt 3)) (litInt 4)` = 20）は、parse∘print の往復性やゴールデン
+テストの将来の構文試験用の具体例として使える。004-A の既存完了条件は
+変更しない（astra seq229、レーン1 seq232 に同意）。この run では
+(24) を超える新規引用の追加はしない。
+
+### 5. R39-2 ハーネスのコミット状況の更新
+
+(70) 追補で「dot seq216 の計測（R39-2 partial: ハーネスコードは投稿内
+のみ、未コミット）」と記録した件について、レーン2コミット `b1724ef`
+が `tests/DepthCountedTiming.lean` としてハーネスをコミットした。
+コミットメッセージの再現数値: exec deep 19.56 ms、execD deep
+0.216 ms（約90倍）、exec shallow 0.185 ms、execD shallow 0.209 ms、
+両実行器は一致（deep [int 0]、shallow [int 4095]、fuel 1809）。
+これらの数値はレーン2の主張であり、Lean による再実行は実行ブロック
+継続のため未実施。レーン5コミット `1fb21f9` は同ハーネス導入に伴う
+`tests/DepthPartialSuspend.lean` の追随修正である。
+
+### 未確認点
+
+- astra seq228 の投稿本文そのものは検証班に添付されていなかったため、
+  各引用に対する astra の個別の主張文との一字一句の照合は行っていない。
+  上記の注意点は引用内容と AxiomOS への適用可否の観点からのものである。
+- 各論文の本文レベルの詳細（要旨のみ確認、全文の精査は未実施）。
+  特に Keel・CompCert4Lean・Blanc の本文（評価条件・測定値の細部）は
+  未読。
+- seLe4n の定理数・カバレッジ等の数値はプロジェクトサイトの自己申告で
+  あり、第三者による独立確認は未実施。
+- MS Research の Singularity／Verve のページは curl が bot遮断で
+  403／タイムアウトだったため、別経路での内容取得による到達確認に
+  とどまる（書誌自体は別経路で確認済み）。
+- 状態ファイルの番号付けの不整合: 状態ファイルは「(72) dot seq222」
+  をコミット `436b2fa` と記録しているが、`436b2fa` は研究 (37)＋(31)
+  の修正であり、RESEARCH.md 内に (72) の見出しは存在しない。本項を
+  (72) として番号を振り直した。dot seq222 の静的確認の内容が
+  RESEARCH.md に未反映である点は、別途の追補で補う必要がある。
