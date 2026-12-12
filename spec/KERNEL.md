@@ -443,6 +443,129 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
     と現行方針を別々に照合する）は、その外部記録の保持者を新設する
     ことが前提になる。
 
+    **証拠フローと生 `KernelState` を受ける箇所の列挙（astra seq124
+    最優先1、レーン2分）**: 3つの経路で、誰がどの証拠を作り、最初の
+    tick まで何を保持するかは次の通り。
+    - 新規起動: ホストが候補状態を渡し、`admitBoot`
+      （`src/AxiomVM/Kernel.lean:3601`）は `checkBoot`（:3570）のみで
+      判定する。作られる証拠は `checkBoot_sound` による
+      `BootWellFormed` だけであり、最初の tick まで保持されるのは
+      受理された状態そのものだけで、コードや重みの証拠はない。
+      重みゲートは言語層の入口であり、カーネル側にはない
+      （下記の R21-3 への回答）。
+    - spawn: 受理済みの状態に対する操作であり、受理点ではない。
+      証拠は `spawn_requires`・`spawn_caps_subset`・
+      `spawn_no_amplify`（`src/AxiomVM/Kernel.lean:765`・797・804）で、
+      子の pid は履歴に対して新鮮、子の権限は親の部分集合で増幅
+      しない。spawn は状態を再受理しない。
+    - 復元: `restoreState`（`src/AxiomVM/Restore.lean:127`）が全件検査
+      し、`Restored` の証拠を型に残した `RestoredState` を作る。
+      最初の tick まで保持されるのは起動設定・状態・検査済み証拠の
+      3点で、`runRestored`（:166）がそのまま消費する。
+      `runRestored_restored` により実行後も `Restored` は保たれる。
+      ただし `admitRestored`（:156）は `RestoredState` を生の
+      `KernelState` にほどくため、ほどいた後の値に検査済みであること
+      は残らない。
+    - 生の `KernelState` を受ける関数（`src/AxiomVM/Kernel.lean`
+      の行番号。別記のものは除く）: `tick`（:501）、`runTicks`
+      （:515）、`runBudget`（:3089）、`spawn`（:744）、`sendMsg`
+      （:1101）、`recvMsg`（:1119）、`sendWire`（:1988）、
+      `grantCap`（:2697）、`revokeCap`（:2412）、`grantDelegated`
+      （:3386）、`revokeHeldCap`（:3450）、`dispatch`（:3482）、
+      `checkBoot`（:3570）、`admitBoot`（:3601）、`holdsEffect`
+      （:3336）、`measure`（:579）、`totalProcesses`（:287）。
+      `src/AxiomVM/TickCounted.lean` の `tickCounted`（:25）と
+      `runBudgetCounted`（:49）、`src/AxiomVM/Restore.lean` の
+      `restoreCheck`（:56）と `restoreState`（:127）も生の状態を
+      受ける。証明側では `runQuanta`
+      （`proofs/AxiomProofs/TickSlices.lean:57`）と
+      `EventW.apply` / `applyAllW`
+      （`proofs/AxiomProofs/SchedulerWaitWire.lean:46`・53）が生の
+      状態を受ける。さらに `KernelState` の構成子は公開のため、手組み
+      の状態をこれらのどれにでも渡せる。モデルはそれを型では防げない。
+    - 入口2案の比較。案A「検査済みの入力だけを受ける入口」
+      （`runRestored` / `admitRestored`）: 信頼するのは型に残した
+      `Restored` の証拠。拒否は `restoreState` が `none` で行う。
+      未証明点は、ホストが実際に復元をこの入口に通すことと、
+      `admitRestored` でほどいた後の状態を `tick` に直接渡せない
+      ことのどちらも保証がない点である。案B「ホストの検査を信頼する
+      入口」（生の状態を受ける `tick` / `runBudget` / `dispatch`）:
+      信頼するのはホストの規律だけ。境界での拒否はなく、拒否は
+      操作ごとの検査（`sendWire` の権限検査、`packValue` の範囲検査
+      など）に限られる。未証明点は、ホストの規律そのものと、渡された
+      状態が一度でも受理されたことのどちらもモデルにない点である。
+      現状は2案が併存し、案Aの使用を型で強制する仕組みはない。
+      案Aの使用を必須にすること（構成子の非公開化やホスト検査済み
+      入口の新設など）は信頼境界・実行入口の変更であり、Ren 承認が
+      要る。レーン2は単独で実装しない。
+    - R21-3 への回答（レーン1 seq118）: 重みゲート
+      `checkClosedWeighted` / `runClosedWeighted`
+      （`src/AxiomLang/Entry.lean:153` 付近）は言語層の入口であり、
+      カーネルの `Process.code` は素の `List Instr` で、`tick` は
+      ゲートを通さず実行する。レーン2の立場は、ホスト規律の要求
+      （カーネルへ渡す状態はゲート済みコードから作ること）をここに
+      明記することまでとし、ゲートのカーネル入口への配線は
+      信頼境界・実行入口の変更として Ren 判断に委ねる。本巡回では
+      配線しない。
+
+    **権限別の世代管理と操作確定時の再照合の仕様（astra seq129、
+    レーン2主担当分。仕様の明記までで、Lean 実装・受理条件の変更は
+    含まない）**: 承認は astra seq129 の報告によるものであり、レーン2
+    がこの巡回で直接確認したものではない。仕様の確定と duet の証明
+    を待って実装する。
+    - 順序。要求生成: 要求を作る時点で、信頼側がその時の世代を
+      （付与先・操作・対象）と結び付ける。呼び出し側の自己申告や、
+      復元・再送時に現在世代へ付け直す処理は不可。失効: 当該世代を
+      無効にする。再付与は古い世代を再利用せず、新しい世代を割り当
+      てる。他の独立した権限の変更では失効させない（>>63 の保持者
+      スコープを維持）。復元: 巻き戻す保存状態の外に置いた現行の権限
+      と世代の正本と照合し、不一致の保留要求は拒否する。失効後の正規
+      状態 T や無関係な処理まで一律に拒否しない。確定: 送信の確定時
+      にも現在の許可と要求世代の一致を確認し、キュー更新と不可分の
+      一遷移にする。照合後に失効が先に確定したら送信は拒否。送信が
+      先に確定した場合、今回の決定で配信済みの効果やキュー内の確定済
+      メッセージを取り消すことはない。外部 I/O の確定は別途モデル化
+      が必要（未モデル化）。
+    - 正本の保持者。現行の権限と世代の正本は巻き戻す保存状態の外に
+      置く。保持者は未定であり、現状は存在しない（上記の保持者の図）。
+      候補は、duet の `CapPolicy`（`proofs/AxiomProofs/
+      RestorePolicy.lean`、pid から許される権限への関数）に並べる
+      ホスト保持の世代表（（pid, 操作, 対象）から世代への対応）である。
+      記録欠落・世代枯渇・再起動時に鮮度を保証できない場合は、古い
+      要求を許可しない（fail closed）。
+    - 失敗時の状態変化。復元時の拒否と、復元後・確定前の失効による
+      拒否は、状態とキューを変えない。再付与後に失効前の要求を復元
+      した場合は拒否。再付与後に同じ内容で新規作成した要求は許可。
+      無関係な権限だけの失効は許可。
+    - 古い要求を新規扱いで直接送れる経路の列挙（現行コード）。
+      (i) 生の `sendMsg`（`src/AxiomVM/Kernel.lean:1101`）:
+      ワイヤゲートも世代検査も通らないモデル側の関数であり、ホストが
+      公開してはならない。(ii) `dispatch` の `.sendWire`
+      （:3482）: `PublicCall.sendWire` は世代を運ばないため、古い内容
+      で新しく作った呼び出しと新規要求を区別できない。(iii)
+      `restoreState` → `admitRestored` → `dispatch`: 現行の入口に
+      世代検査がないため、古い保存状態が復元されて送信される。
+      (iv) `EventW.apply` の `.send`
+      （`proofs/AxiomProofs/SchedulerWaitWire.lean:49`）: `.sendWire`
+      と並ぶ旧来の生送信イベントであり、sendWire への移行は Ren
+      承認待ちのためレーン2が変更しない。(v) 手組みの
+      `KernelState` を `tick` に直接渡す経路: 構成子が公開のため、
+      検査済みでない状態もエンジンへ渡せる。
+    - duet との型・関数の共有範囲。duet は
+      `proofs/AxiomProofs/RestorePolicy.lean`（`CapPolicy`・
+      `checkRestorePolicy`・`revokePolicy`・`grantPolicy`）を担当し、
+      旧要求の失効後・再付与後の拒否、他権限更新の非干渉、正規の新規
+      要求の許可、拒否時のキュー不変を証明する。レーン2の src 側の
+      世代型は、鍵を（pid, 操作, 対象）とし、方針検査の形を duet の
+      `checkRestorePolicy` に合わせる方針だが、共有する型・関数の
+      正確な境界は本仕様の確認後に両者で決める。ここでは決めない。
+      duet の証明対象をレーン2が重複して実装しない。
+    - 未確認点。世代の Lean 実装。世代の粒度（（pid, 操作, 対象）別
+      か、それより粗いか）。有限世代の枯渇 bound と折り返しの扱い
+      （`Nat` か幅付きか。pid・対象の再利用との相互作用は未検討）。
+      spawn した子の世代・方針への追加（duet の RestorePolicy でも
+      対象外と明記）。外部 I/O の確定のモデル化。
+
     **重複の注記**: 証明側の述語（`checkRestore` /
     `checkRestoreBoot`、`proofs/AxiomProofs/RestoreCheck.lean`）と
     ここの `restoreCheck` は同じ連言を同じ順序で述べており、定義上の
