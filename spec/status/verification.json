@@ -1,5 +1,5 @@
 {
   "command": "./scripts/verify.sh",
   "last_run": "2026-12-12",
-  "result": "exit 0, no warnings. Axiom audit enumerates the Lean environment via collectAxioms (1694 declarations in AxiomLang/AxiomProofs/AxiomVM modules, including private/macro-generated) against allowlist [propext, Quot.sound, Classical.choice], and fails if any src/+proofs/ .lean file is not an imported/audited module. Token scan, warning gate and all-tests execution retained."
+  "result": "VERIFY_NO_CACHE=1 ./scripts/verify.sh at e9d8dec: exit 0, no warnings. Axiom audit 6312 declarations, allowlist [propext, Quot.sound, Classical.choice]; all src/+proofs/ modules imported and audited. Token scan, warning gate and all-tests execution retained."
 }
