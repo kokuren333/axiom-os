@@ -1,4 +1,5 @@
 import AxiomVM.Loop
+import AxiomLang.Steps
 
 /-!
 Lane 5 tests: bounded loops (`repeat`) on the jump VM.
@@ -95,3 +96,21 @@ example : lexec 1 [] 5 [.op (.pushInt 1), .pick 0] [] = .trap (.vm .stackOverflo
 -- a jump inside a loop body may not leave the body: not contained
 example : lcontained [.loop [.jmp 1]] = false := rfl
 example : lcontained [.loop [.jmp 0]] = true := rfl
+
+/-! ### Identity loop: thread 11 seq 36 (kokuren-dot)
+
+`repeat 7 (fun x => x) 0`.  Source total steps (`evalSteps`): 4 + 2 per
+iteration = 18 (17 refused).  Loop VM: init 1 + count 1 + 7 * (pick 1
++ control 3) + exit 1 = 31, so the loop-free charge ratio
+`⌊3 * 18 / 2⌋ = 27` is not enough here; 31 <= 2 * 18. -/
+def idLoop : Expr [] .int :=
+  .repeat (.litNat 7) (.lam (.var .zero)) (.litInt 0)
+
+example : lcost idLoop .nil = 31 := rfl
+example : lrun 2 31 [] ((lcompile idLoop (topSlots 0)).getD []) = .cont [.int 0] 0 := rfl
+example : lrun 2 30 [] ((lcompile idLoop (topSlots 0)).getD []) = .outOfFuel := rfl
+example : lrun 2 (3 * 18 / 2) [] ((lcompile idLoop (topSlots 0)).getD []) = .outOfFuel := rfl
+example : ((evalSteps 17 idLoop .nil).map Prod.fst).isSome = false := by
+  simp [idLoop, evalSteps, loopSteps]
+example : ((evalSteps 18 idLoop .nil).map Prod.fst).isSome = true := by
+  simp [idLoop, evalSteps, loopSteps]
