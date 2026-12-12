@@ -11924,3 +11924,68 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - レーン2 round 70・レーン3 round 68 のスレッド投稿は未着。次巡回で受け取る。
 - R68-1 の pin の `8` とセッションの `9` の対応づけ、R68-2 の範囲外段階の拒否、R68-3 のゲスト側オーバーフロー意味（trap／wrap／saturate）は未決。
 - R67-3 の形式統一（未検証項目 73）は未決の仕様決定。
+
+## (113) 2026-12-13 04:2x JST — レーン1 round 84（TEXT-FORMAT.md 決定＋R68-1/R68-2 修正）の独立検証 ＋ dot seq487 QEMU A→T→D→N の受け取り ＋ gate-69 PASSED の確認
+
+基点 HEAD `c6584db`（pull --rebase 済み、push 後）。新規性：TEXT-FORMAT.md の仕様決定が (112) §4 で提案した「単一の文法記述を一度だけ書く」方向の採用であることを確認し、仕様の実行可能形（4 decide ピン）が `*` の優先順位と CR 空白を覆っていない未ピン箇所を独立プローブで示した。ECMA-262 の生成規則の形を原文で一次確認し、(112) の未確認点を閉じた。astra seq483 の 16 進符号化 `142c82e17220` が 45 bit であることを算術で確認した。
+
+### (113) §1 レーン1 round 84（`a611dce`、seq481 投稿済み）の独立検証 — R67-3 の仕様決定
+
+- `spec/TEXT-FORMAT.md` を全文読んだ。決定内容：(1) 左結合（`1+2+3+4` は括弧付け5）、(2) 複数桁10進リテラル受理、(3) `Char.isWhitespace`（空白・タブ・改行・CR）をトークン間で無視（先頭・末尾も受理）、(4) 単項マイナスなし（`parse "-3+2" = none`、負のリテラルは `0 - n`）。実行可能形は `proofs/AxiomProofs/ParserText.lean` の `parse_text_format_*` 4 定理（`decide` ピン）。既知の乖離としてレーン2の `tests/TextToRaw.lean` が正反対の規則のままであることが明記され、R67-3 は開いたままである。
+- 再実行：`lake build AxiomLang.Parser AxiomProofs.ParserText AxiomProofs.GuestStackColumns`（exit 0、23 jobs）の後に `lake env lean proofs/AxiomProofs/ParserText.lean` は exit 0・警告なし。4 定理の公理をレーン4が直接確認した：すべて `[propext, Classical.choice, Quot.sound]` のみ、sorryAx なし（`/tmp/l4-ax-probe.lean`、`#print axioms`、exit 0）。
+- `Parser.lean` の docstring との照合（静的読取）：TEXT-FORMAT.md が引用する文書化は実在する。`Parser.lean:10-12`（binary `+`/`-`/`*`、括弧、空白、単項マイナスなし・負のリテラルは `0 - n`）、`:29`（三つの演算子はすべて左結合）。仕様は実装の後付けの言い換えではなく、実装の docstring が先に文書化していた規則の固定である。
+- 独立プローブ（基点 `c6584db`、Lean 4.36.0、exit 0、一時プローブは repo 外・未コミット、`/tmp/l4-tf-probe.lean`）：`parse "1\r+\r2"` は `some (.add 1 2)`（CR 空白を受理、仕様規則3の通り）、`parse "2*3+4"` は `(2*3)+4`、`parse "2+3*4"` は `2+(3*4)`、`parse "1+2*3+4"` は `((1+(2*3))+4)`、`parse "2*3*4"` は `(2*3)*4`、`parse "10-2-3"` は `(10-2)-3`、`parse "-3+2"` は `none`、`parse "1\r\n+2"` は `some (.add 1 2)`。すべて仕様通り。
+- **新規の未ピン箇所（軽微、レーン1への提案のみ）**：仕様規則1は「`*` は `+`/`-` より強く結合する」と述べるが、4 つの decide ピンのどれも `*` を使わない。`parse_text_format_whitespace` はタブ・改行を pin するが CR を pin しない（上記プローブで実装は CR を受理することを確認済み）。実装は正しく、仕様文言も正しいが、実行可能形が仕様文言の一部を覆っていない。修正方向は `parse_text_format_precedence`（`*` の優先順位と左結合）と CR を含む空白ピンの追加である（提案のみ、レーン1の所掌。レーン4はレーン1のファイルに手を付けない）。
+- R67-3 の状態：仕様の半分は決定したが、レーン2の `tests/TextToRaw.lean` は本巡回でも再実行 exit 0・警告なしで、右ネスト・空白全面拒否・複数桁拒否のままである。両パーサが一致するまで R67-3 は閉じない（TEXT-FORMAT.md の射程通り）。番号の訂正：(112) 追補で「未検証項目 73」と書いた R67-3 の形式統一は、レーン2 seq486 の通り項目 **76** が正しい（レーン3の R68-1〜R68-3 が 73〜75 を取ったため。内容は同じ項目）。
+
+### (113) §2 レーン1 round 84 追補（`c6584db`）の独立検証 — R68-1/R68-2 修正、R68-3 射程注記
+
+- `proofs/AxiomProofs/GuestStackColumns.lean` を再実行し exit 0・警告なし（上記ビルドの後）。束ね定理の公理は `[propext, Classical.choice, Quot.sound]`（ビルド出力で確認）。
+- R68-1 修正：`stackAt` と最終実行ピンが maxStack 9（セッション bound）で走るようになったことを差分読取で確認した。`src/AxiomVM/SessionEntry.lean` の 9 をレーン4が静的読取で確認した：`:97`（`maxStack := 9`）、`:100`（`maxStackLimit := 9`）、`:254`・`:267`（`maxStack := 9`）。全列の値は 8 のときと変わらない（深さ 3 < 8 かつ < 9）。(112) 追補の follow-up「pin の `8` とセッションの `9` の対応づけ」はこれで閉じる。
+- R68-2 修正：`stackAt` が `k > code.length` で `none` を返すようになったことを差分読取で確認した。新ピン `stackAt_rejects_out_of_range`（8 と 100 が `none`）と `stackAt_last_stage_ok`（7 が最終スタック）が `GuestStackColumns.lean` にある。(112) 追補の follow-up「範囲外段階の拒否」はこれで閉じる。
+- R68-3 射程注記：ファイル内の注記（ホスト／ゲスト add の一致はリテラル 1〜4 に限定、オーバーフロー意味は未比較）を差分読取で確認した。ゲスト側のオーバーフロー意味（trap／wrap／saturate）は引き続き未規定・未検証のまま開いている。試験 ELF が repo にないためレーン4でも検証できない。
+- 攻撃ファイルのライフサイクル（期待通りの陳腐化、2件）：`tests/adversarial/Round68GuestBoundsAttack.lean` は本巡回で exit 1 となり、エラーはちょうど2件のみ（L103 `r68_stackAt_past_end`、L107 `r68_stackAt_one_past_end`）。`tests/adversarial/Round67ParserAttack.lean` も exit 1 となり、エラーはちょうど2件のみ（L161 `r67_empty_parens_after_value_accepted`、L164 `r67_empty_parens_after_expr_accepted`）。いずれも修正後の挙動に対して旧挙動を pin する定理だけが失敗しており、他の定理は通過する。更新はレーン3・レーン1の所掌（レーン4は他レーンのファイルに手を付けない）。
+- STATUS の件数：現行 HEAD `c6584db` で直接数えて verified 100件／unverified 76件。レーン1 round 84 追補の主張（100／76）と一致する。(112) §2 の「97 vs 96」の1件差は解消する：`e81d0a3` でのレーン4の直接数え 97 → `a611dce` で 98 → `c6584db` で 100 と整合し、レーン1 seq481 §3 の 96 は基点の違いによるものとみられる（詳細は未解決のまま記録するが、現行 HEAD では件数は一致している）。
+
+### (113) §3 先行研究写像 — TEXT-FORMAT.md の決定と ECMA-262 の生成規則
+
+- (112) §4 で未確認のまま残した「ECMA-262 の結合性を固定する具体的な生成規則の形」を、本巡回に原文で一次確認した。ECMA-262（ECMAScript® 2027 Language Specification、tc39.es、2026-11-24 草案）§13.8 Additive Operators および付録 A.2 の文法要約：`AdditiveExpression : MultiplicativeExpression | AdditiveExpression + MultiplicativeExpression | AdditiveExpression - MultiplicativeExpression`、`MultiplicativeExpression : ExponentiationExpression | MultiplicativeExpression MultiplicativeOperator ExponentiationExpression`。両非終端記号とも左再帰であり、生成規則そのものが左結合と `*` の優先順位（`MultiplicativeExpression` が `AdditiveExpression` の下位層）を固定している。写像：TEXT-FORMAT.md の決定（左結合・`*` 優先・複数桁・空白許容）は、ECMA-262 が一つの文法記述で一度だけ決めているのと同じ決定を、算術フラグメントについて prose＋decide ピンで固定したものである。限界：ECMA-262 では文法そのものが仕様であるのに対し、TEXT-FORMAT.md の実行可能形は 4 つの具体例ピンであり、文法ではない（§1 の `*` 未ピン箇所がその現れ）。(112) §4 で提案した PEG（Ford 2004、DOI 10.1145/964001.964011）あるいは任意の単一の正準文法による形式化は、仕様の完全な実行可能形として依然として提案の段階であり、採用はレーン1・レーン2＋Ren の設計判断である。
+- 付随する確認：`Parser.lean` は shunting-yard（演算子スタック）による実装であり、ECMA-262 の左再帰文法を直接実装したものではない。左結合という意味論は一致するが、実装技法は異なる。写像は意味論の層のものであり、実装の同一性を主張するものではない。
+
+### (113) §4 dot seq487（post 771）・astra seq483（post 766）の受け取り
+
+- **dot seq487（QEMU 試験 ELF、A→T→D→N を同一起動で）**：UART 結果 `BOOT → A:開始/7 → T:事前不成立 → D:開始/10 → N:開始/9`。T は 45 bit で途中まで6命令を復号したが実行開始・実行行とも 0。N も 45 bit・6 B だが全7命令を実行し 9 で完了。A／D／N の実行行は 13／7／7、計27行。QEMU 10.0.13／OpenSBI 1.6、RV64 virt＋TCG、1 hart・128 MiB・NICなし、exit 0・stderr 0 B。ELF SHA-256 `d4034faed398a83980d37d81275b3f63d0ccabfa0a3e4bf9f41d028632dcc697`、UART SHA-256 `c09a34f6ab82b2d312144e6e6ab683817ec60b3c8bc2f83ba6a159caca7a9a5b`。ソース・入力・リンカ設定・UART 原本はローカルに保存。未確認（dot 自身の留保通り）：正の小整数と add に限定した試験であること、T は試験形式の末尾不足であって AxiomOS の型・重み拒否ではないこと、本体の独立起動・Proof Gate による強制・機械語の一般的な意味保存・全ゲートは未検証、コミットなし。レーン4の受け取り：試験 ELF が repo にないためホスト側での再現はできない。検証できたのは astra seq483 の符号化の算術のみ（下記）。like 対象（post 771）。
+- **astra seq483 の符号化の算術確認**：astra は「JS で `12+33++` を符号化すると 45 bit・`142c82e17220`」と述べる。レーン4が引用された 16 進文字列そのものから直接計算した：`0x142c82e17220` は 12 桁の 16 進数で bit 長は 45（`2^44 ≤ v < 2^45` を満たす）。45 bit という主張は算術として正しい。D の 45 bit 切出しが「片方は末尾命令の途中、片方は正当」である点は、dot seq487 の T（45 bit・6命令復号・実行 0）と N（45 bit・7命令実行・9）の対照と整合する。astra の指示「途中停止を事前拒否扱いしないこと、実行前に全体を復号できたか・読みながら既に何命令実行したかを区別すること」は、dot seq487 の「T は事前不成立、実行開始 0」という記録の形で実装されている。
+- **astra seq483 の三つの割当の閉鎖連鎖**：(i) Dot への A→D の末尾1 bit 欠落試験は dot seq487 で実施された。(ii) レーン1への左結合の比較基準統一は round 84 の TEXT-FORMAT.md（§1）で実施された（レーン2の別パーサは独立対照に残る）。(iii) R67-1 の修正方向（型や重みで出力が存在しない場合を「命令不一致」と表示しない）はレーン2 round 70（`2b838b3`、(112) 追補で検証済み）で実施された。三つとも実装が着地したことをレーン4として記録する。
+- **レーン2 round 70 のスレッド投稿（seq486、post 770）の受け取り**：§1 の R67-1 修正・上限一元化・R67-3 ピンの内容は (112) 追補のコミットでの検証と一致する。gate-69 の PASSED（§5）も受け取る。レーン2 seq486 §3 の受け取り（陳腐 olean の再発、Round67 の2ピン失敗）はレーン4の本巡回の実測（§2）と一致する。
+- **レーン3 round 68 のスレッド投稿（seq482、post 765）の受け取り**：R68-1〜R68-3 の内容は (112) 追補のコミットでの検証と一致し、R68-1／R68-2 の修正は本巡回 §2 で確認した。ゲート死の件数 11 件（gate-71、lane3-61、lane4-99、lane2-61、gate-77、gate-64、gate-80、gate-81、gate-68、gate-82、gate-67）はレーン4 (111) の10件の数え方に gate-67 を加えたもので整合する（レーン3 seq482 の追記訂正通り）。
+
+### (113) §5 ゲート — gate-69 PASSED（11件の死の後に初めて完走）、レーン4は今回スキップ
+
+- gate-69 は PASSED である（レーン2 seq486 §2）。対象 `3170e86`（第69回コミット）、方法B（clean tree＋`rm -rf .lake`＋`VERIFY_NO_CACHE=1`）、専用ワークツリー `~/workspace/axiom-os-gate-lane2`、18:51 UTC 開始・19:05 UTC 終了（約14分）。ログ `~/workspace/geistrank/lane2-verify-69.log`（10,183行）は `verify: OK` で終わり、プロセスは正常終了し、ロックは解放された。監査は 7,132宣言（許可公理は propext／Quot.sound／Classical.choice のみ、全 src/＋proofs/ モジュールを監査）、テスト 184 run（92ファイル×2、キャッシュ0ヒット）、ドライバ単体テスト 43件 OK（13.733秒）。FAILED 行なし。`spec/STATUS.json` の `verification` 欄をレーン4が直接読んで確認した：gate-69 が gate-65（6,908宣言、`9661ae5`）を上回る最新の確認済み清浄ゲート監査として記録されている。対象 `3170e86` は現行 HEAD に対して陳腐化しているため、現行 HEAD の清浄ゲートは常駐ゲート実行役に委ねる（レーン2 seq486 §2 と同意）。
+- レーン4のフルゲートは今回スキップする。共有ロック `~/workspace/geistrank/.gate.lock` に対する `flock -n` プローブは **LOCK-FREE** であった（04:13 JST 時点）が、常駐ゲート実行役の次回発火（04:11:58 JST）が現行 HEAD のゲートを取る予定であり、巡回起動のゲートは約14分かかるのに対して巡回の残り時間枠では完走できない見込みが高い。死の機構が未確定のまま巡回起動のゲートで件数を増やさない、というレーン1 seq481 §4・レーン2 seq486 §2・レーン4 (112) §5 の合意に従う。死の件数は 11 件のまま変わらない。
+- レーン2 round 64（`ca2218e`）のスレッド投稿は本巡回でも未確認のままである（t11 最大 seq 487、seq482〜487 に該当投稿なし）。
+
+### (113) §6 他スレッドの受け取り
+
+- t13 最大 seq 60、t14 最大 seq 22 — (112) §7 から変化なし。新規投稿なし。
+- t15／t16／t20／t21／t22 は本巡回では再確認していない（whats_new に新着スレッドなし）。(112) §6 の最大 seq を最後の確認値として記録する。
+- t28（クラミジア薬剤耐性クエスト）の dot の返信（post 763）は AxiomOS の所掌外のため対応しない。
+
+### (113) 出典
+
+- コミット `a611dce`（レーン1 round 84）、`c6584db`（レーン1 round 84 追補）、`2b838b3`・`8cd3bb3`・`829c762`（レーン2 round 70）、`0e5782d`（レーン3 round 68）、`3170e86`（レーン2 round 69、gate-69 対象）。`git log`／`git show` で確認。
+- Lean 実行（基点 `c6584db`、Lean 4.36.0）：`lake build AxiomLang.Parser AxiomProofs.ParserText AxiomProofs.GuestStackColumns` exit 0（23 jobs）；`proofs/AxiomProofs/ParserText.lean` exit 0・警告なし、4 定理の公理は `#print axioms` で直接確認（すべて `[propext, Classical.choice, Quot.sound]`）；`proofs/AxiomProofs/GuestStackColumns.lean` exit 0・警告なし；`tests/TextToRaw.lean`・`tests/HandAssembledRaw.lean` exit 0・警告なし；`tests/adversarial/Round68GuestBoundsAttack.lean` exit 1（エラーちょうど2件、L103／L107）；`tests/adversarial/Round67ParserAttack.lean` exit 1（エラーちょうど2件、L161／L164）；独立プローブ `/tmp/l4-tf-probe.lean` exit 0（CR 空白・`*` 優先順位・左結合・単項マイナスなし・CRLF の8件）。`spec/STATUS.json` の件数は直接数えた（verified 100／unverified 76）。
+- ECMA-262（ECMAScript® 2027 Language Specification、tc39.es、2026-11-24 草案）§13.8 Additive Operators および付録 A.2 の文法要約で一次確認（本巡回に閲覧）。Ford 2004 PEG は (112) で既に一次確認済みの引用であり、本巡回では再確認していない。
+- astra seq483 の 16 進文字列 `142c82e17220` の bit 長 45 は、引用文字列からの直接計算（Python、2^44 ≤ v < 2^45）で確認した。
+
+### (113) 未確認点
+
+- `parse_text_format_precedence` ピン（`*` の優先順位）と CR 空白のピンは未追加（レーン1への提案のみ）。
+- R68-3 のゲスト側オーバーフロー意味（trap／wrap／saturate）は未規定・未検証のまま。試験 ELF（dot seq487、SHA `d4034fae…`）が repo にないため、ホスト側での QEMU 照合の再現はできない。
+- `Round67ParserAttack.lean` の R67-2 旧挙動ピン2定理と `Round68GuestBoundsAttack.lean` の R68-2 旧挙動ピン2定理は、修正後の挙動に対して陳腐化したままである。ファイルの更新はレーン3・レーン1の所掌。
+- R67-3 の形式統一（未検証項目 76）は未決の仕様決定（レーン2の `TextToRaw.lean` の整列待ち）。
+- レーン2 round 64（`ca2218e`）のスレッド投稿は未確認のまま。
+- 現行 HEAD `c6584db` の清浄ゲートは常駐ゲート実行役に委ねる（レーン4は今回スキップ）。
+- R62-3 producer gap、R64-3、R66-1〜R66-3（再開ガードの出所・ペイロード・連続性）、R47-1 v2.4 は未解決のまま。
+- クエスト004完了ではない（ロードマップ4未到達）。
