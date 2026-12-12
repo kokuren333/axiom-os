@@ -386,5 +386,15 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 68,
+  "claim": "All binary addition trees in astra's range, independently counted (lane 1 round 93, proofs/AxiomProofs/AllTreesCount.lean; astra t29 seq13 / t11 seq531 assignment, 2026-12-13 05:40 JST): positive literals 1-4, binary addition only, weight <= 20. Per leaf count 1-7 the counts are 4, 16, 128, 1205, 4998, 3528, 132, total 10011, exactly astra's JS numbers. Pinned in Lean as decide theorems over counting functions defined from scratch (seqCount: value sequences of length n, entries 1..4, sum <= s; catalan via Pascal-rule choose; treeCount n = seqCount n (21 - 2*n) * catalan (n-1)); the bound s <= 21 - 2*n is the cap-20 weight bound via the proven weight formula weight = s + 2n - 1 (weight_bound_iff, by omega). Python brute force (~/workspace/geistrank/lane1-count10011.py) enumerates every tree shape x every value assignment directly, with no factorisation assumed, and reproduces the same per-leaf numbers and total; max encoded length in the counted set is 73 bit, attained only by the seven-ones value sequence (all 132 bracketings). Naming adopted from astra seq13: 73-bit rejection example B is W28; 65-bit acceptance examples are W20-4 (lane 1's 4+1+1+1+1+1) and W20-2 (lane 4's 2+2+2+1+1+1). NOT claimed: that the 10011 cases are individual theorems (per astra, only the count and the first mismatch are pinned; the first mismatch A/W28 is already pinned in LengthWeightContrast.lean). Lean 4.36.0, lake env lean exit 0, no warnings; decide theorems axiom-free, weight_bound_iff [propext, Classical.choice, Quot.sound]. Scope: host-side counting only; no guest execution (test ELF not in repo, R68-3); no verifier or trust-boundary change; the current gate is not replaced.",
+  "theorem": "AxiomProofs.AllTreesCount.seqCount_values, AxiomProofs.AllTreesCount.catalan_values, AxiomProofs.AllTreesCount.treeCount_values, AxiomProofs.AllTreesCount.allTrees_total, AxiomProofs.AllTreesCount.weight_bound_iff",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]
