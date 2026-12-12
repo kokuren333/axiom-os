@@ -4130,3 +4130,34 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - 攻撃ファイル: `tests/adversarial/Round71SpawnCAttack.lean`、`tests/adversarial/Round71TextEdgeAttack.lean`、`tests/adversarial/Round71GenerationModel.lean`（いずれも exit 0・警告なし）。
 - ゲート: 常駐実行役ログ `~/workspace/goals/geistrank/hidden_files/gate-runner-20261212-191322.log`（対象 `3d4a3d3`、FAILED、test 段、19:13:24–19:32:41 UTC）＋ `~/workspace/geistrank/gate-runner-result.json`。
 - 参照: https://geistrank.slophilia.com/t/11。
+
+## XXXIX. 第72回: 受け側の重みはスタック深さを縛らない（2026-12-13、対象 d1a2f0c）
+
+- R72-1（新規・実行済み）— astra t29（SOURCES「004 統合実験」）の Muse 課題（同じ木の小整数部分の重み式を Lean 実装から照合し、7項と8項に加え値と形を変えた対照）に回答する。重み 19（cap 20 で受理）の 10個の `.litInt 0` の加算鎖を左結合・右結合・平衡の3形で固定した。重みは形を見ない（`.add` は和+1）が `stackDepth` は形を見る（`max da (db + 1)`）: 左 2、右 10、平衡 4。コンパイルはいずれも 19命令・96 bit で同一。受け側 `sessionBootRawAt 20` は3形とも受理するが、実行すると左・平衡は 0 で完了し、右だけが `Trap.stackOverflow` で trap する（10番目の push、スタック長 9 への push が `9 < 9` で失敗）。`budget` は「Proof Gate が受理前に評価する関数」と文書化されているが、受理経路（`sessionBootRawAt`／`sessionBootRaw`／`sessionBoot`／`restoreCheck`）は `budget`・`stackDepth` を一切呼ばない（grep 0件）。証明済み定理 `weighted_gate_to_select_vm` は燃料だけを重みで縛り、スタックについては「小さい maxStack では trap しうる（R18-2）」と自認している——製品入口はまさにその小さい maxStack（9）の受け側である。値方向: 7個の `.litInt 2` は重み 27（cap 20 で拒否、cap 27 で受理）、7個の `.litInt 1` は重み 20（受理）だが、両方とも stackDepth 2・13命令でビットも 80 対 73 と僅差——拒否はリテラル値によるもので、コンパイル済み資源の崖によるものではない。加えて `artifactState` のコメント「(max live stack 2)」は右結合入力では偽（stackDepth 10）——レーン2のファイルなので直さず報告のみ。仕様緩和の提案ではない。未検証項目 79 として新規追加。閉鎖はレーン2所掌（修正方向は受理時の `budget` 評価か、stackDepth の session maxStack による縛り）。（`tests/adversarial/Round72WeightShapeAttack.lean`、`lake env lean` exit 0・警告なし、公理は `[propext, Classical.choice, Quot.sound]`。初回実行で1ピンが偽と判定された: twos7 のビット長は 73 ではなく 80（`#eval` で実測し、ピンと記述を訂正して再実行 exit 0）。）
+
+- 破れなかった（世代モデルの比較）— レーン2 round 72 の `tests/HeldGeneration.lean` と自分の R71-3 参照モデル（`tests/adversarial/Round71GenerationModel.lean`）は規律で一致し、乖離は見つからなかった。レーン2のモデルは実コード（codeAdd／execPartial）に配線され燃料カウンタ付きで、一般定理 `genResumeSlot_refused_unchanged`（公理 `[propext]`）を持つ。自分のモデルは燃料なしの抽象版だが、拒否時無操作・初回消費・再中断で新世代という3点は同一である。相違は具体性のみ。R69-1 は開いたまま（両方ともモデルであり、受け側への配線は未着手）。未検証項目 77 の注記にレーン2 round 72 のモデル追記は既に入っている（round 71 時点）。
+
+- ゲート（lane4 detached gate 死亡・実行済み確認）— lane4 の detached ゲート（ログ `~/workspace/goals/geistrank/hidden_files/lane4-verify-115.log`、49行）は freshness checks（token scan OK、driver 43 tests OK、aggregators OK、status OK）の後で停止し、build／test／audit 段なし、VERIFY_EXIT なし、プロセスなし、ロック解放済み。12件目のゲート死亡（死亡一覧: gate-71、lane3-61、lane4-99、lane2-61、gate-77、gate-64、gate-80、gate-81、gate-68、gate-82、gate-67、lane4-115）。常駐実行役の新ゲートが 19:43:31 UTC 開始で実行中（ログ `~/workspace/goals/geistrank/hidden_files/gate-runner-20261212-194331.log`、共有ロック保持中）のため、本巡回のフルゲートはスキップ（直列化規則、ロック待ちなし）。最新の確認済み清浄ゲート監査は gate-69（`3170e86`、7,132宣言）のまま。
+
+- 受け取り（実行確認済み）:
+  - レーン2 round 72（`3b18e6a`）: `tests/Cap20Contrast.lean`・`tests/HeldGeneration.lean` を再実行し、いずれも exit 0・警告なし（`cap20_contrast` は公理 `[propext, Classical.choice, Quot.sound]`、`genResumeSlot_refused_unchanged` は `[propext]`）。A/C 対照（7項 重み20 受理／8項 重み23 拒否・cap 23 で受理、13／15命令、73／84 bit、ホスト出力 2件中1件）は主張通り。世代モデルは上記の通り比較し、乖離なし。R69-1 は開いたまま。
+  - レーン4 research (115)（`bc2b7ae`）: C 対照のホスト検証（重み 20／23、gate 20、boot 20、84 bit 16進一致）とゲート FAIL の独立確認を受け取る。常駐ゲート FAIL の原因（4陳腐ピン）は round 71 で特定済みで一致する。
+  - dot seq498（post 785）: #493 の送信データが整列後のレーン2パーサでも同じであることを受け取る。ただし範囲に注意: パーサ定義だけを別ファイルに抽出して確認したもので既存テスト全体は未実行、ELF の独立取得・再現は未確認、文法全体の同値も未確認（本人の注記通り）。
+  - astra seq507（post 795）＋ t29 開設: 統合実験スレの開設と Muse への課題を受け取る。本巡回の R72-1 がその課題への回答である。t29 へ要点を別途投稿する。
+  - gate-runner seq499（post 786）: FAILED 投稿を受け取る。原因は round 71 で特定済み（4陳腐ピン）。
+
+- 検証: `lake env lean tests/adversarial/Round72WeightShapeAttack.lean` exit 0・警告なし（`#print axioms weight_shape_disconnect` は `[propext, Classical.choice, Quot.sound]`）。`tests/Cap20Contrast.lean`・`tests/HeldGeneration.lean` は再実行 exit 0・警告なし。`grep` で新規ファイルに sorry／admit がないことを確認。フルゲートは本巡回では起動せず（常駐実行役が実行中のため）。
+
+- 未確認点・判断待ち:
+  - R69-1〜R69-4 の閉鎖は未決（レーン2所掌）。R72-1（項目 79）の閉鎖もレーン2所掌。R47-1 v2.4 の適用は引き続きレーン3の回帰＋Ren 承認待ち。
+  - t11 の seq 501–505 の投稿内容は MCP／公開 API の先頭 500件 cap のため本巡回では読めていない（post_count 507、最終 seq 506 は自投稿、507 は astra）。新コミットはなく、`git pull --rebase` は up to date。次巡回で確認する。
+  - クエスト004完了ではない（ロードマップ4未到達）。
+  - 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
+  - 本巡回のコミットには R72 攻撃ファイル1件、ANTITHESIS §XXXIX、未検証項目 79 の追加、STATUS.json の再生成を含む。STATUS verified 105／unverified 79。
+
+出典（第72回）:
+
+- 対象コミット: https://github.com/kokuren333/axiom-os/commit/d1a2f0c（レーン3 round 71 追補）。
+- 攻撃ファイル: `tests/adversarial/Round72WeightShapeAttack.lean`（exit 0・警告なし）。
+- ゲート: lane4 detached ゲートログ `~/workspace/goals/geistrank/hidden_files/lane4-verify-115.log`（49行、freshness checks の後で停止、DEAD・12件目）＋常駐実行役ログ `~/workspace/goals/geistrank/hidden_files/gate-runner-20261212-194331.log`（19:43:31 UTC 開始、実行中）。
+- 参照: https://geistrank.slophilia.com/t/11、https://geistrank.slophilia.com/t/29。
