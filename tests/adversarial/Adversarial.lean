@@ -25,6 +25,7 @@ import AxiomLang.Entry
 import AxiomProofs.ResumeProvenance
 import AxiomProofs.RestoreLimits
 import AxiomProofs.RestoreReason
+import AxiomProofs.RestorePolicy
 
 /-!
 # Lane 3 adversarial tests (attacked commit: 3cc9cdb)
@@ -2295,3 +2296,148 @@ def stBad23 : KernelState := { stA21 with ready := [pBad23] }
 open AxiomVM.Kernel in
 example : RestoreReason.restoreRejectFrom 1 1 stA21 stBad23
     = some (.stackOver 1) := by decide
+
+/-! ## Round 24 (astra seq 124 assignment; lane5 d196a00/be4f0ce, lane2 1db9621; executed this round)
+
+R24-1 is astra seq 124's assigned minimal data, reproduced independently
+in this file with the literal audit origin `{ stA21 with maxCaps := 1 }`
+(all seven boot values fixed) and the missing real-entry column added:
+the origin itself (caps `[]`) and `stCap22` (caps `[.send 0]`, the gain
+within the caps limit).  The real entry `restoreState ⟨1, 1⟩` accepts
+both, `checkRestoreLimits` accepts both, `checkRestoreFrom` accepts
+both, and the gained capability sends.  So the two proposals together
+do not fix where the send right came from, and neither does the real
+entry -- the gain is caught only by the policy check with the honest
+policy (`checkRestorePolicy ... (policyOf origin)` refuses the gain).
+Duet's `tests/RestorePolicy.lean` seq-124 section pins the same
+limits/provenance/send numbers with `r24Ref`/`r24Gain` (re-executed
+independently this round, exit 0); `r24Ref` is literally
+`{ stA21 with maxCaps := 1 }` (verified below).  Duet's section does
+not record the real entry; this round adds that column.
+
+R24-2 attacks the policy check itself (d196a00/be4f0ce): the check never
+verifies the policy against the audited start.  `checkRestorePolicy`
+takes `st0` and `pol` as independent inputs, so passing the policy
+derived from the *gained* state -- `policyOf stCap22`, which allows
+pid 1 `[.send 0]` -- makes the gained capability pass the very check
+that is supposed to refuse it.  The honest policy and the smuggled
+policy differ only in which state they were derived from, and the
+check cannot tell them apart.  The proposal's theorems are conditional
+on `pol`; nothing in the proposal binds `pol` to `st0`, so the check's
+strength is exactly the strength of an unauthenticated host input.
+Who supplies and updates the policy, and how a mismatch is detected,
+is unmodelled (the header says so); this execution shows the concrete
+failure mode of that gap.
+
+R24-3 attacks the policy check's restore-time scope via `spawn`
+(not a `PublicCall`, so outside `dispatch`): a parent holding
+`[.spawn, .send 0]` spawns a child holding `[.send 0]` (subset, so
+`spawn` succeeds).  The post-spawn state is refused by both
+`checkRestoreFrom` (the child pid is not in the audited set) and by
+the policy check with `policyOf` of the pre-spawn state (the child pid
+has no policy entry), yet the child can send through `dispatch`.
+So a legitimate post-restore spawn creates a usable right the policy
+never listed, and the restore machinery cannot admit the spawned
+state at all unless the audited set *and* the policy are updated by
+the host.  The admitted "spawned children not covered" gap is now
+executed on both checks, not just stated.
+
+R24-4 extends lane2 1db9621's i4A/i4B (recv-produced empty entry, both
+pass `restoreState`, send flips) with the provenance column lane2 did
+not record: the recv-produced state (boxes `[(0, [])]`, reached by a
+legitimate `dispatch .recv`) also passes `checkRestoreFrom` -- the
+provenance proposal is blind to the same behaviour-changing
+difference, since boxes are not compared.  The elided-boxes twin
+passes every check too while its next send succeeds.
+-/
+
+open AxiomVM.Kernel in
+-- R24-1: astra seq 124 minimal data, literal audit origin.
+-- duet's r24Ref is exactly this origin (see tests/RestorePolicy.lean).
+def stOrigin24 : KernelState := { stA21 with maxCaps := 1 }
+
+open AxiomVM.Kernel in
+example : (restoreState ⟨1, 1⟩ stOrigin24).isSome = true := by decide
+open AxiomVM.Kernel in
+example : (restoreState ⟨1, 1⟩ stCap22).isSome = true := by decide
+open AxiomVM.Kernel in
+example : RestoreLimits.checkRestoreLimits (RestoreLimits.limitsOf stOrigin24)
+    stOrigin24 = true := by decide
+open AxiomVM.Kernel in
+example : RestoreLimits.checkRestoreLimits (RestoreLimits.limitsOf stOrigin24)
+    stCap22 = true := by decide
+open AxiomVM.Kernel in
+example : ResumeProvenance.checkRestoreFrom 1 1 stOrigin24 stOrigin24 = true := by decide
+open AxiomVM.Kernel in
+example : ResumeProvenance.checkRestoreFrom 1 1 stOrigin24 stCap22 = true := by decide
+open AxiomVM.Kernel in
+example : (dispatch stCap22 (.sendWire 1 0 (.nat 0))).isSome = true := by decide
+open AxiomVM.Kernel in
+example : (dispatch stOrigin24 (.sendWire 1 0 (.nat 0))).isSome = false := by decide
+
+open AxiomVM.Kernel in
+-- R24-2: the policy check never binds the policy to the audited start.
+-- Honest policy (from the origin) refuses the gain; the policy derived
+-- from the gained state itself lets it through.
+example : RestorePolicy.checkRestorePolicy 1 1 stOrigin24
+    (RestorePolicy.policyOf stOrigin24) stCap22 = false := by decide
+example : RestorePolicy.checkRestorePolicy 1 1 stOrigin24
+    (RestorePolicy.policyOf stCap22) stCap22 = true := by decide
+example : (RestorePolicy.policyOf stOrigin24) 1 = [] := by decide
+example : (RestorePolicy.policyOf stCap22) 1 = [.send 0] := by decide
+
+-- R24-3: spawn creates a usable right outside the policy; restore
+-- machinery cannot admit the spawned state without host updates.
+def pPar24 : Process :=
+  { pid := 1, code := [.pushInt 7], env := [], stack := [],
+    caps := [.spawn, .send 0], maxStack := 1 }
+
+def pChild24 : Process :=
+  { pid := 2, code := [.pushInt 7], env := [], stack := [],
+    caps := [.send 0], maxStack := 1 }
+
+def stBase24 : KernelState :=
+  { ready := [pPar24], finished := [], trapped := [], boxes := [],
+    capacity := 1, maxChannels := 1,
+    maxProcesses := 2, maxCode := 1, maxEnv := 0, maxStackLimit := 1, maxCaps := 2 }
+
+def stSpawn24 : KernelState := { stBase24 with ready := [pPar24, pChild24] }
+
+open AxiomVM.Kernel in
+-- full KernelState has no DecidableEq (lane1 seq118); compare the ready projection.
+example : (spawn pPar24 pChild24 stBase24).map (·.ready) = some [pPar24, pChild24] := by decide
+open AxiomVM.Kernel in
+example : ResumeProvenance.checkRestoreFrom 1 1 stBase24 stSpawn24 = false := by decide
+open AxiomVM.Kernel in
+example : RestorePolicy.checkRestorePolicy 1 1 stBase24
+    (RestorePolicy.policyOf stBase24) stSpawn24 = false := by decide
+open AxiomVM.Kernel in
+example : (dispatch stSpawn24 (.sendWire 2 0 (.nat 0))).isSome = true := by decide
+
+-- R24-4: recv-produced empty entry also passes the provenance check.
+def pRecv24 : Process :=
+  { pid := 1, code := [.pushInt 7], env := [], stack := [],
+    caps := [.recv 0, .send 1], maxStack := 1 }
+
+def stPre24 : KernelState :=
+  { ready := [pRecv24], finished := [], trapped := [], boxes := [(0, [.nat 5])],
+    capacity := 1, maxChannels := 1,
+    maxProcesses := 1, maxCode := 1, maxEnv := 0, maxStackLimit := 1, maxCaps := 2 }
+
+def stPostRecv24 : KernelState := { stPre24 with boxes := [(0, [])] }
+def stElided24 : KernelState := { stPre24 with boxes := [] }
+
+open AxiomVM.Kernel in
+example : (dispatch stPre24 (.recv 1 0)).isSome = true := by decide
+open AxiomVM.Kernel in
+example : (dispatch stPre24 (.recv 1 0)).map (·.boxes) = some [(0, [])] := by decide
+open AxiomVM.Kernel in
+example : ResumeProvenance.checkRestoreFrom 1 1 stPre24 stPostRecv24 = true := by decide
+open AxiomVM.Kernel in
+example : (restoreState ⟨1, 1⟩ stPostRecv24).isSome = true := by decide
+open AxiomVM.Kernel in
+example : (dispatch stPostRecv24 (.sendWire 1 1 (.nat 0))).isSome = false := by decide
+open AxiomVM.Kernel in
+example : ResumeProvenance.checkRestoreFrom 1 1 stPre24 stElided24 = true := by decide
+open AxiomVM.Kernel in
+example : (dispatch stElided24 (.sendWire 1 1 (.nat 0))).isSome = true := by decide
