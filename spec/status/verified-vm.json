@@ -527,5 +527,14 @@
       "Classical.choice",
       "Quot.sound"
     ]
+  },
+  {
+    "_order": 66,
+    "claim": "R64-3 resume-entry shape guard (lane 2 round 66, lane 3 round 64 R64-3 + lane 1 addendum 142db8a): src/AxiomVM/SessionEntry.lean (ResumeVerdict / isSuspended / historyDecisionShaped / resumeHistoryCheck) + tests/SessionResumeHistory.lean (new): a restored history is decision-shaped iff every entry is a suspension (.suspended); a history carrying a .done or .trapped entry anywhere (not just leading) is refused (.refusedBadHistory). The R64-3 contrast pair ([.done] vs [.trapped] at suspension count 0) is both refused at the entry, so the kind-policy split between them can no longer enter through this entry. General theorems: resumeHistoryCheck_accepted_iff (acceptance iff all entries suspended), resumeHistoryCheck_refused_of_mem_done / _of_mem_trapped, single-entry pins resumeHistoryCheck_refused_done_single / _trapped_single, empty history and two-suspension history accepted. Scope: the shape check at the entry only; the ObsK-level determination theorems stay lane 1's, and no resume path consumes this guard yet -- restoring code + stack from a saved continuation is still unmodelled. Full gate lane2 gate-66 SKIPPED (lock held by lane3 gate-65, target 9661ae5).",
+    "theorem": "AxiomVM.Kernel.resumeHistoryCheck_accepted_iff / resumeHistoryCheck_refused_of_mem_done / resumeHistoryCheck_refused_of_mem_trapped / resumeHistoryCheck_refused_done_single / resumeHistoryCheck_refused_trapped_single / resumeHistoryCheck_accepted_suspended_pair (src/AxiomVM/SessionEntry.lean); r64_3_done_history_refused / r64_3_trapped_history_refused / resume_guard_exact (tests/SessionResumeHistory.lean)",
+    "axioms": [
+      "propext",
+      "Quot.sound"
+    ]
   }
 ]

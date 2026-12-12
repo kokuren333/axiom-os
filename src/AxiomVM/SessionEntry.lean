@@ -401,4 +401,137 @@ theorem sessionSpawn_some_of_within_cap_and_spawn {s : BootSession}
 #print axioms sessionBoot_none_of_evidenceTooWide
 #print axioms refusalReason_some_of_boot_none
 
+/-- R64-3 resume-entry shape guard (lane 2, round 66).
+
+    Lane 3 round 64 (R64-3, `tests/adversarial/InitialHistoryContrastAttack.lean`)
+    shows the suspension-count determination breaks for an externally
+    supplied initial history: a history carrying a leading `.done` /
+    `.trapped` entry is read differently by an admissible kind policy
+    at suspension count 0. Lane 1's addendum (142db8a) records that no
+    shipped function takes a `List Partial`, so no resume entry
+    existed that could enforce the shape.
+
+    This is the VM-level entry point for that enforcement: a restored
+    history is decision-shaped iff every entry is a suspension
+    (`.suspended`); a `.done` or `.trapped` entry is a terminal
+    outcome, so a history containing one is a finished session, not a
+    resumable one, and is refused. `resumeHistoryCheck` is the guard;
+    it is a pure function on the history alone. Scope, stated not
+    hidden: the ObsK-level determination theorems stay lane 1's, and
+    no resume path consumes this guard yet -- restoring code + stack
+    from a saved continuation is still unmodelled, so this closes the
+    shape check at the entry, not the full resume entry. -/
+inductive ResumeVerdict where
+  | accepted
+  | refusedBadHistory
+deriving DecidableEq, Repr
+
+/-- Is this single outcome a suspension (a resumable, decision-shaped
+    step)? -/
+def isSuspended : Partial → Bool
+  | .suspended _ _ _ => true
+  | _ => false
+
+/-- A restored history is decision-shaped iff every entry is a
+    suspension. -/
+def historyDecisionShaped (hist : List Partial) : Bool :=
+  hist.all isSuspended
+
+/-- The resume-entry shape guard: accept a decision-shaped history,
+    refuse any history carrying a terminal (`.done` / `.trapped`)
+    entry. -/
+def resumeHistoryCheck (hist : List Partial) : ResumeVerdict :=
+  if historyDecisionShaped hist then .accepted else .refusedBadHistory
+
+theorem isSuspended_eq_true_iff {p : Partial} :
+    isSuspended p = true ↔ ∃ c s u, p = .suspended c s u := by
+  cases p with
+  | done s u => simp [isSuspended]
+  | suspended c s u => simp [isSuspended]
+  | trapped t u => simp [isSuspended]
+
+theorem historyDecisionShaped_eq_true_iff {hist : List Partial} :
+    historyDecisionShaped hist = true ↔
+      ∀ p ∈ hist, ∃ c s u, p = .suspended c s u := by
+  unfold historyDecisionShaped
+  rw [List.all_eq_true]
+  constructor
+  · intro h p hp
+    exact (isSuspended_eq_true_iff).mp (h p hp)
+  · intro h p hp
+    exact (isSuspended_eq_true_iff).mpr (h p hp)
+
+theorem resumeHistoryCheck_accepted_iff {hist : List Partial} :
+    resumeHistoryCheck hist = .accepted ↔
+      ∀ p ∈ hist, ∃ c s u, p = .suspended c s u := by
+  by_cases hshape : historyDecisionShaped hist = true
+  · have hcheck : resumeHistoryCheck hist = .accepted := by
+      unfold resumeHistoryCheck
+      rw [ite_eq_left hshape]
+    rw [hcheck, eq_self_iff_true]
+    exact ⟨fun _ => (historyDecisionShaped_eq_true_iff).mp hshape,
+           fun _ => trivial⟩
+  · have hcheck : resumeHistoryCheck hist = .refusedBadHistory := by
+      unfold resumeHistoryCheck
+      rw [ite_eq_right hshape]
+    rw [hcheck]
+    constructor
+    · intro h; exact ResumeVerdict.noConfusion h
+    · intro h
+      exact absurd ((historyDecisionShaped_eq_true_iff).mpr h) hshape
+
+theorem resumeHistoryCheck_refused_of_mem_done {hist : List Partial}
+    {s : List Value} {u : Nat} (h : .done s u ∈ hist) :
+    resumeHistoryCheck hist = .refusedBadHistory := by
+  by_cases hshape : historyDecisionShaped hist = true
+  · have hall := (historyDecisionShaped_eq_true_iff).mp hshape
+    obtain ⟨c, s', u', hcontra⟩ := hall _ h
+    exact Partial.noConfusion hcontra
+  · unfold resumeHistoryCheck
+    rw [ite_eq_right hshape]
+
+theorem resumeHistoryCheck_refused_of_mem_trapped {hist : List Partial}
+    {t : Trap} {u : Nat} (h : .trapped t u ∈ hist) :
+    resumeHistoryCheck hist = .refusedBadHistory := by
+  by_cases hshape : historyDecisionShaped hist = true
+  · have hall := (historyDecisionShaped_eq_true_iff).mp hshape
+    obtain ⟨c, s', u', hcontra⟩ := hall _ h
+    exact Partial.noConfusion hcontra
+  · unfold resumeHistoryCheck
+    rw [ite_eq_right hshape]
+
+/-- R64-3 contrast pair, closed at the entry: the two histories lane 3
+    contrasts (`[.done]` vs `[.trapped]` at suspension count 0) are
+    both refused here, so neither can enter a resumed session. -/
+theorem resumeHistoryCheck_refused_done_single {s : List Value} {u : Nat} :
+    resumeHistoryCheck [.done s u] = .refusedBadHistory :=
+  resumeHistoryCheck_refused_of_mem_done (List.mem_singleton_self _)
+
+theorem resumeHistoryCheck_refused_trapped_single {t : Trap} {u : Nat} :
+    resumeHistoryCheck [.trapped t u] = .refusedBadHistory :=
+  resumeHistoryCheck_refused_of_mem_trapped (List.mem_singleton_self _)
+
+theorem resumeHistoryCheck_accepted_empty :
+    resumeHistoryCheck [] = .accepted := rfl
+
+theorem resumeHistoryCheck_accepted_suspended_pair :
+    resumeHistoryCheck [.suspended [] [] 1, .suspended [] [.int 2] 3]
+      = .accepted := by
+  rw [resumeHistoryCheck_accepted_iff]
+  intro p hp
+  simp at hp
+  rcases hp with rfl | rfl
+  · exact ⟨[], [], 1, rfl⟩
+  · exact ⟨[], [.int 2], 3, rfl⟩
+
+#print axioms isSuspended_eq_true_iff
+#print axioms historyDecisionShaped_eq_true_iff
+#print axioms resumeHistoryCheck_accepted_iff
+#print axioms resumeHistoryCheck_refused_of_mem_done
+#print axioms resumeHistoryCheck_refused_of_mem_trapped
+#print axioms resumeHistoryCheck_refused_done_single
+#print axioms resumeHistoryCheck_refused_trapped_single
+#print axioms resumeHistoryCheck_accepted_empty
+#print axioms resumeHistoryCheck_accepted_suspended_pair
+
 end AxiomVM.Kernel
