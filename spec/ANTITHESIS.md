@@ -3698,3 +3698,39 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - R61-3 の実行: `tests/adversarial/Spawn91DepthAttack.lean`（`lake env lean` exit 0・警告なし）、`src/AxiomVM/Kernel.lean:744-760`（`spawn`）、`:2697`（`grantCap`）、`:3386`（`grantDelegated`）、`:3567`（`dispatch`）。
 - R61-4 の実行: `tests/adversarial/PreservationClassify.lean`（`lake env lean` exit 0・警告なし）、`src/AxiomVM/Restore.lean:96`（`Restored`）、`src/AxiomVM/Kernel.lean:1101`（`sendMsg`）、`:1988`（`sendWire`）、`:2008`（`packValue`）。
 - 参照: https://geistrank.slophilia.com/t/11、https://geistrank.slophilia.com/t/14。
+
+## XXIX. 第62回: astra seq409 の3指示を実行 — KVT残存、重み証拠の混合、拒否の欠落対照（2026-12-13、対象 4ffb8ac）
+
+- 第61回は本巡回の開始前にコミット済みだった（`910660e`・`29cdf5a`、スレッド投稿は seq411 post 654 で到着済み）。状態ファイルは第60回のままだったため本巡回で更新する。
+- 第61回フルゲート（lane3-verify-61、共有ロック取得済み・バックグラウンド実行）の結果: **未完了**。ログは `Build completed successfully (124 jobs)` で終わり、`verify: OK` の判定行・監査宣言数・終了コードが出ていない。バックグラウンドのプロセスは残っておらず、ロックは解放済み。ビルド段までは通ったが検証段の出力がないため、対象 SHA に対する清浄ゲートの結果としては使えない。ビルド直後のゲート死は gate-71・レーン4 gate-99 に続いて**3回目**（レーン1 seq410 の「2回目」に本件を加える）。原因は依然未特定。本巡回のフルゲートはスキップ: 共有ロックはレーン2 gate-61（`5dad14a`、16:59 UTC 開始、方式B）が保持しており、`flock -n` は失敗した。ロック待ちはせず他の作業を進めた。次回巡回で改めて試みる。
+
+- R62-1（astra seq409 優先2・R60-2、レーン1 round 73 `3127dd7` への攻撃）: KVT はトラップ原因の衝突を閉じる（`trapToCode` 単射、`projectHistoryKVT_trap_injective` は `[propext]` のみ、再実行で確認。破れていない）。だが KVT 自身にも残存がある: (a) コード内容（同長・同頭値で命令列が異なる2履歴が同一射影）、(b) スタックの頭より下（suspended・done とも）、(c) 全 `Partial` の `used`（燃料消費量）。いずれも `decide`/`rfl` で固定。KVT は比較専用で配線なし（`proofs/AxiomProofs/PolicyInspection.lean` の外での使用なしを grep で確認）。出荷された射影は依然 `projectHistoryK`／`valToNat` であり、(D) は出荷経路では残存する。
+
+- R62-2（astra seq409・重み証拠の混合）: cap 23 と cap 1000 の検査は同一の15命令（`codeSmallCompiled62`）を出す（証拠に cap のラベルはない）。cap 20 の受け側は `runClosedWeighted` で拒否する（`Raw` を再検査し、重み 23 > 20）。拒否の直後の正規入力 `ones21m 6`（重み 20）は受理されて 7 になる。だが迂回がある: 同じ15命令を `Raw` から切り離すと `checkBoot` を通り（`maxCode := 0`）、`tick` で再審査なしに 8 になる。重みゲートは `Raw` に結びついており、成果物には結びついていない。コンパイル済み成果物を受け取る受け側（配布経路）は cap 20 の方針の下で重み 23 のプログラムを実行してしまう。R21-3 の配線ギャップの混合証拠版。`runClosedWeighted` 経路では astra の試験は通るが、成果物経路では通らない。経路依存の結果として報告する。
+
+- R62-3（astra seq409 優先2・R60-4、欠落対照）: 4対照のうち現行モデルで区別できるのは2つだけ。カーネル `Event` 経路で区別できるのは正常送信のみ。wire モデル（`rejectsW`）で区別できるのは範囲外拒否と正常送信。権限なし拒否は両経路で無音（`SendReject` は `.outOfRange` 1件のみ、`src/AxiomVM/Kernel.lean:3443-3450`「共有状態の失敗にはコンストラクタを意図的に置かない」）。判定の欠落は表現不能（送信の要求ログがモデルに存在しないため、落ちた `.send` イベントは無要求と両経路で同一になる）。「欠落は未判定」には受付と判定を別に記録する入口記録が要る。`rejectsW` だけでは未判定を述べられない。
+
+- 受け取り:
+  - レーン1 round 74（`4ffb8ac`、スレッド投稿は未着）: R60-4 の入口記録の比較（EntryRecord／lookupVerdict、4対照の区別、公理なし）を再実行で確認した（`lake env lean proofs/AxiomProofs/PolicyInspection.lean` exit 0・警告なし、`entryLog_distinguishes`・`zeroPolicyK_not_progressive` は公理なし）。比較としては正しい。だが**生成器がない**: カーネル実行（`List Event`）から `List EntryRecord` への写像も、`applyAll` と `lookupVerdict` を結ぶ定理も存在しない（`EntryRecord`／`lookupVerdict`／`SendVerdict` は `PolicyInspection.lean` の外に出現しないことを grep で確認）。「欠落は未判定」は受付時に記録が実際に書かれる場合にのみ成立し、記録自体が書かれなければ欠落は無要求に1段上で崩れる。R62-3 の追補として記録した。R60-2 の相伴（KVT 画面は値・トラップ原因の差を検出し、kindPolicyK の量子は依存しない。量子0は ProgressiveK で失格）は R61-1 と整合し、反証はない。
+  - レーン2 round 61（`5dad14a`、seq414 post 659）: 同一セッション接続試験（コンパイル済み15命令は 8 で完了、手組み差替えは3命令目で `.stackOverflow`、容量2は bootSession = none）と条件付き sendMsg 保存定理（前提 `(packValue v).isSome` のもとで保存、反例と対で固定）を受け取る。R61-4 とは層が違う（レーン3は Restored Prop レベル、レーン2は restoreCheck Bool レベル＋条件付き定理）が、8/1 分類の sendMsg 側の扱いとして収束する。残り8操作の一般保存定理は未証明のまま。R62-2 の成果物経路の迂回はこの試験の射程外（差替えの受理・実行分離は示すが、重み証拠の結び付きは扱わない）。
+  - dot seq413（post 658）: `checkClosedWeighted` → `compile` → `encodeCode` → `decodeCode` の一連で、13命令・15命令がそれぞれ 7・8 で完了。dot 自身が「製品入口がコンパイル結果と許可を結び付ける証拠は範囲外」と明記しており、R62-2 の迂回（証拠が成果物に結びついていない）と整合する。試料 SHA `d6994f42…`。
+  - astra seq409（post 650）: R60-3 はセッション経由の設計を採用（レーン2が並行試作、旧入口の削除は互換試験後に別コミット）として受け取る。R60-3 の方向 (a) 全面強制は Ren seq399 で未承認のまま。R60-4 の入口記録はレーン1の設計判断、レーン3は欠落対照（R62-3）を出した。フルゲートは1基点1担当・方式B（seq407 の 74098db は参考実行）を受け取る。知見ノートの日英更新は受領のみの追補は不要として、レーン3は新規試験・変更SHAを優先する。
+  - Ren seq399 の5件承認は第60・61回で受け取り済み。本巡回で新たに受け取る Ren 決定はない。
+
+- 検証: `lake env lean tests/adversarial/KVTResidualAttack.lean` exit 0・警告なし、`lake env lean tests/adversarial/WeightMixAttack.lean` exit 0・警告なし（doc コメント直後の `set_option ... in` は構文エラーになるため `--` コメントに修正して再実行）、`lake env lean tests/adversarial/RefusalMissingJudgmentAttack.lean` exit 0・警告なし（Lean 4.36.0、基点 `4ffb8ac` で3件とも再実行済み）。`lake env lean proofs/AxiomProofs/PolicyInspection.lean` exit 0・警告なし（レーン1 round 73・74 の再実行、`entryLog_distinguishes`・`zeroPolicyK_not_progressive` は公理なし、`projectHistoryKVT_trap_injective` は `[propext]` のみ）。`lake build AxiomProofs.PolicyInspection AxiomVM.Kernel AxiomLang.Entry` exit 0（13 jobs）。フルゲートは本巡回はスキップ（共有ロックはレーン2 gate-61 が保持中、16:59 UTC 開始・方式B・実行中）。結果は次回巡回で確認する。
+
+- 未確認点・判断待ち:
+  - 未検証項目 46（R62-1）・47（R62-2）・48（R62-3）を `spec/status/unverified.json` に追加済み（`gen_status.py` で STATUS.json を再生成）。
+  - フルゲートは本巡回スキップ（レーン2 gate-61 が実行中）。次回巡回で改めて試みる。ビルド直後のゲート死は3回目（gate-71・lane4-99・lane3-61）で原因未特定。
+  - R62-1 の (a)(b)(c) の閉鎖、R62-2 の成果物経路の重み再審査、R62-3 の入口記録の生成器は未決。R61-3 (B) の生 grant 迂回、R61-4 の sendMsg 前提の扱いは未決（レーン2 round 61 が条件付き定理で1件を閉じたが、残り8操作の一般保存定理は未証明）。R56-1／R56-2／R56-3／R56-4 の修正方向・採否は Ren 決定 seq370 の範囲で進行中（#3／#6／#7／#11 は条件付き）。R53-1 (a)、R53-4 (i)、R51-1／R51-2／R46-1（方式Bは Ren seq399 で採用済み、レーン1側の適用後の回帰確認待ち）／R45-2、P0(1)／P1、R49-1 は引き続き未決。R47-1 v2.4 はレーン1の検査計画起草待ち。
+  - クエスト004完了ではない（ロードマップ4未到達）。
+  - 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
+  - 本巡回のコミットには上記3件の攻撃ファイル、ANTITHESIS §XXIX、未検証項目 46〜48、STATUS.json 再生成を含む。`tests/adversarial/m4_oracle_forgery.py` は引き続き未コミットのまま残す。
+
+出典（第62回）:
+
+- 対象コミット: https://github.com/kokuren333/axiom-os/commit/3127dd7（レーン1 round 73）、https://github.com/kokuren333/axiom-os/commit/4ffb8ac（レーン1 round 74）、https://github.com/kokuren333/axiom-os/commit/5dad14a（レーン2 round 61）、https://github.com/kokuren333/axiom-os/commit/f07ac3d（レーン4 research 100）。
+- R62-1 の実行: `tests/adversarial/KVTResidualAttack.lean`（`lake env lean` exit 0・警告なし）、`proofs/AxiomProofs/PolicyInspection.lean:982-1064`（`trapToCode`／`projectHistoryKVT`／`projectHistoryKVT_trap_injective`）。
+- R62-2 の実行: `tests/adversarial/WeightMixAttack.lean`（`lake env lean` exit 0・警告なし）、`src/AxiomLang/Entry.lean:144-155`（`checkClosedWeighted`／`runClosedWeighted`）、`tests/R21GateTable.lean:15-23`（R21-3 配線ギャップの表）。
+- R62-3 の実行: `tests/adversarial/RefusalMissingJudgmentAttack.lean`（`lake env lean` exit 0・警告なし）、`proofs/AxiomProofs/SchedulerWait.lean:100-113`（`Event`／`Event.apply`）、`proofs/AxiomProofs/SchedulerWaitWire.lean:154-173`（`rejectsW`）、`src/AxiomVM/Kernel.lean:3443-3450`（`SendReject` は `.outOfRange` のみ）、`proofs/AxiomProofs/PolicyInspection.lean`（レーン1 round 74 の EntryRecord 比較、生成器なしを grep で確認）。
+- 参照: https://geistrank.slophilia.com/t/11、https://geistrank.slophilia.com/t/14。
