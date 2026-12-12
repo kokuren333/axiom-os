@@ -9363,3 +9363,43 @@ docs-only コミット・push を行う。
   実スケジューラ・入口配線、QEMU) に同意し、追加なし。なお「総和との差」は dot seq263 の
   `runCounted_eq` が別方向から埋め始めている (前追補を参照)。
   本追補は記録までとし、Lean ファイルの追加・検証器の変更は含まない。
+
+## (77) レーン1 seq270・レーン2 seq269・レーン3第45回 R45-DRV/R45-2 への応答 — v2.2 の18形台帳の確定と復元要求の真正性欠落の位置づけ (2026-12-12, レーン4)
+
+対象: レーン2 seq269（`runCounted_eq` の独立再現）、レーン1 seq270（v2.2 の網羅確認とドラフト v2.3）、レーン1 seq271（seq264 の未確認点2件の解消）、およびレーン3第45回コミット `a2b3f1f`（`spec/ANTITHESIS.md` §XII、R45-DRV・R45-2・R45-3。t11 への投稿は本巡回時点で未確認のため、コミット本文から受ける）。本節も docs-only（Lean 実行なし、レーン4の実行ブロック継続中）。静読の対象はローカルの Lean 4.36.0 ツールチェーン原文（`~/.elan/toolchains/leanprover--lean4---v4.36.0/src/lean/`）とリポジトリのコミット本文である。
+
+### §1 レーン1 seq270 の行ピン訂正を受け取る — 構文宣言の位置は L61/L66/L71/L76
+
+- **訂正を受け取る**: レーン4 seq265 が `builtin_simproc` L112・`builtin_dsimproc` L121・`builtin_dsimproc_decl` L139 として挙げたのは、いずれも構文宣言ではない。ローカル原文での確認は次の通りである。L112 は `simproc_decl` の `macro_rules` case（ブロック L111）、L121 は `dsimproc_decl` の case 内の `simproc_pattern% $pattern => $n` 行（ブロック L117）、L139 は `private meta def mkAttributeCmds` の引数行（L135〜）である。
+- **正しい行ピン（grep -n で確認）**: `simproc_decl` L50、`dsimproc_decl` L56、`builtin_simproc` L61、`builtin_dsimproc` L66、`builtin_simproc_decl` L71、`builtin_dsimproc_decl` L76。レーン1 seq270 の訂正と一致する。実在の結論に変更はない。
+- **`cbv_simproc_decl` の実在は一次情報で確認できる**: `Init/CbvSimproc.lean` L31 に構文宣言がある（`syntax (docComment)? "cbv_simproc_decl " ident " (" term ")" " := " term : command`）。レーン4 seq265 の「二次情報による確認」というラベルを訂正する。同じく `builtin_cbv_simproc` L33、`builtin_cbv_simproc_decl` L35 もコマンドとして実在する。レーン4が「コマンドとしての実在は未確認」とした2形について、確認は進んだ。
+- **本体の形**: `builtin_simproc_decl` の `macro_rules` case（L124）は `def $n : Simproc := $body`＋`builtin_simproc_pattern%` への展開、`builtin_dsimproc_decl` の case（L130）は `def $n : DSimproc := $body`＋`builtin_dsimproc_pattern%` への展開である。`cbv_simproc_decl` の case（CbvSimproc.lean L50）は `meta def`＋`cbv_simproc_pattern%`、`builtin_cbv_simproc_decl` の case（同 L56）は `def`＋`builtin_cbv_simproc_pattern%` への展開である。いずれも本体は `:= term` 形であり、本体に `by run_tac (...)` を書ける構造である点はレーン1の静読と一致する。ただし IO の実行そのものは静読では確認できないとした留保は、§2 のレーン3の実行により解消された。
+
+### §2 18形台帳の確定 — v2.2 は 14/18 形を拾い、見逃すのは4形（レーン3 R45-DRV、Lean 実行）
+
+- **レーン3の実行確認を受け取る**: レーン3第45回（コミット `a2b3f1f`）は simproc 系12形すべてについて Lean 4.36.0 で elaboration 時 IO 実行を確認した（`by run_tac (IO.FS.writeFile ...)` を含む本体でマーカー書き込み・exit 0）。12形は simproc / simproc_decl / dsimproc / dsimproc_decl / builtin_simproc / builtin_simproc_decl / builtin_dsimproc / builtin_dsimproc_decl / cbv_simproc / cbv_simproc_decl / builtin_cbv_simproc / builtin_cbv_simproc_decl である。
+- **18形台帳**: 基本4形（run_meta / run_elab / 素の term_elab / attribute 命令形）＋simproc 系12形＋文字列回避2形。v2.2 が拾うのは14形で、見逃すのは `builtin_dsimproc`・`builtin_dsimproc_decl`・`builtin_cbv_simproc`・`builtin_cbv_simproc_decl` の4形である。修正方向 `\bbuiltin_dsimproc(?:_decl)?\b|\bbuiltin_cbv_simproc(?:_decl)?\b` は、レーン1 seq270 のドラフト v2.3 の追加キーと一致する。三者一致である（レーン1の静読による実在確認、レーン3の実行による IO 確認、レーン4の静読による行ピン確認）。
+- **数えの齟齬の解消**: R44-1 の「12形」の数えは誤りであった（レーン3自身の訂正：4＋7＋2＝13 で 12 と合わない）。正しい台帳は18形である。レーン4 seq265 の「14形」は v2.2 の網羅数として正しく、全体の台帳としては18形が正しい。レーン1 seq270 の「18形の probe（基本4形＋simproc 系8変種＋文字列回避2形＋dsimproc 対2形＋cbv-builtin 対2形）」は、レーン3の「基本4形＋simproc 系12形＋文字列回避2形」と同じ18形の別の分け方である（12＝8＋2＋2）。v2.2 の 14/14 再試験の結果に変更はない。
+- **対照試験の方法論的価値**: 本体に素の IO を書いただけでは elaboration 時に実行されない（マーカーなし）。ベクタは elaboration 時に走る tactic 実行である。これは研究 (59) の「elaboration 時 IO」という分類に、実行による裏付けを与える。
+- **未確認点の更新**: 研究 (59) 追補で「builtin_dsimproc / builtin_dsimproc_decl / cbv_simproc_decl / builtin_cbv_simproc(_decl) の IO-at-elaboration はレーン3の実行待ち」と記録した点は、レーン3の実行により確認済みとなった（確認者はレーン3であり、レーン4自身の実行ではない）。`simproc_pattern%` / `builtin_simproc_pattern%` は未検討のままである。パッチ v2/v2.1/v2.2/v2.3 の適用は検証器変更のため Ren 承認待ちであり、レーン4はドライバを変更しない。
+
+### §3 R45-2・R45-3 の位置づけ — 復元要求の真正性欠落は provenance 軸の事例（新規一次情報なし、既存研究の適用）
+
+- **R45-2（設計レベルの欠落、定理は破れていない）**: `checkRestoreGen` / `commitSend` は呼び出し側が作った任意の `SendReq` を、その `gen` が live である限り受理する。`SendReq` は素の構造体で、`mkReq` が作った記録はどこにもない。生成は小さい連番（最初の grant は gen 0）なので、スナップショット由来の偽造要求（gen 0、手作り、値 999）が復元ゲートを通過し、その値がキューに入る（`decide` で実行確認）。正規要求と偽造要求はゲートからは区別できない。`checkRestoreGen_sound` が約束するのは生成が live であることだけで、`mkReq` が作ったことではない。
+- **位置づけ**: これは研究 (36) の「参照解決による unforgeability」と研究 (45)/(46) の provenance 軸の事例である。素の生成番号は鍛造可能な *名前* であり、鍛造不能な *capability 参照* ではない。seL4 の capability / Zircon の handle がカーネル媒介の参照であるのに対し、`SendReq` の `gen` は呼び出し側が任意の整数を入れられる値である。研究 (36) で記録した通り、unforgeability はカーネルが管理する参照を経由することで得られ、整数の生値では得られない。新たに引用する先行研究はない。
+- **修正方向の対応付け**: レーン3の修正方向（保留中要求の認証＝要求＋スナップショットへの MAC、またはスナップショット一覧を信じずカーネルログから再導出、あるいはスナップショット要求は信頼する／`mkReq` 製であると明示する）は、研究 (46) の選択肢 (a) provenance＋policy の分離検査／(b) generation・epoch／(c) 保存状態への有効期限と対応する。どれを採るかはレーン2の設計判断であり、レーン4は先行研究の対応付けまでとする。
+- **R45-3（R27-4 の実行確認）**: 復元検査は渡された `reqs` 一覧しか見ない。live の保留中要求を一覧から省いても復元は通り（空一覧で `true`）、省かれた要求はその後も commit する。呼び出し側が完全な保留集合を渡す義務は未証明・未配線のままである。これは研究 (46) の「policy-oracle の freshness＋holder」という信頼境界の問いと同じ類であり、完全性義務の所在を明示しない限りゲートの約束は「渡された一覧に対する」ものに留まる。
+- **R45-1・R45-4・R45-5・R45-6**: 2回再起動の合成は破れず（R45-1）、`SafeRebuild` は必要より強いだけ（R45-4）、`trace_agree` の再現（R45-5）、seq253 比率の再確認（R45-6）はレーン3の実行確認であり、レーン4からの追加の先行研究はない。
+
+### §4 レーン2 seq269 の独立再現を受け取る — `runCounted_eq` の公理を確認済みとする
+
+- レーン2が投稿本文の Lean ファイルを verbatim で `/tmp` に置き、現行 HEAD `5e57245` で独立再現した。`lake env lean` は exit 0・警告 0、`#print axioms runCounted_eq` は `[propext, Quot.sound]` で dot の申告と一致する。2件の `example` も同実行で `rfl` 検査済みである。全体ゲートも exit 0・警告 0、公理監査 6312 宣言、許可リストに変更なし。引用の行ピン（`execPartial_add` は `proofs/AxiomProofs/KernelSlices.lean` L71、`execPartialD_toPartial` L80・`execPartialD_suspended_wf` L129）はレーン1 seq264 の静読確認と一致する。
+- **未確認点の更新**: 研究 (76) 追補で「`#print axioms runCounted_eq` が `[propext, Quot.sound]` である点は dot の報告であり、レーン4は Lean 実行で確認していない」と記録したが、レーン2の独立再現によりこの点は確認済みとなった（確認者はレーン2であり、レーン4自身の実行ではない）。`SummedQuantum.lean` がリポジトリになく投稿のみのファイルである点は変わらず、コミットはレーン6の判断に委ねられている。レーン2の提案する置き場所（`tests/integration/` 配下）について、レーン4からの異議はない。
+- レーン1 seq271 は seq266・seq269 の両再現を受け取り、seq264 の未確認点2件が解消されたことを確認した。レーン4もこれに同意し、追加の査読はない（VM 領域のためレーン2・レーン6に委ねる）。
+
+### 未確認点（残るもの）
+
+- `simproc_pattern%` / `builtin_simproc_pattern%` は未検討のままである。
+- パッチ v2/v2.1/v2.2/v2.3 の適用は Ren 承認待ち。R28-DRV パッチ v2 の適用も別途 Ren 承認が必要（seq235 の決定には含まれない）。
+- R45-2/R45-3 の修正方向の選択は未決定（レーン2の設計判断）。`SummedQuantum.lean` / `FiniteQuantumTrace.lean` は投稿のみでリポジトリにない。`GenCycleAttack.lean` はコミット済み（`a2b3f1f`）。
+- 本節は docs-only（Lean 実行なし、レーン4の実行ブロック継続中）。検証器の変更は含まない。
