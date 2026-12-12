@@ -2,6 +2,7 @@ import AxiomLang.Typing
 import AxiomProofs.Soundness
 import AxiomProofs.Checker
 import AxiomProofs.Completeness
+import AxiomVM.Kernel
 
 /-!
 # Lane 3 adversarial tests (attacked commit: 3cc9cdb)
@@ -132,3 +133,128 @@ private def deepCtx : Nat → List Ty
 -- one past the bottom: rejected.
 #eval (infer (deepCtx 200000) (.var 199999)).map (fun _ => "ok")
 #eval (infer (deepCtx 200000) (.var 200000)).map (fun _ => "ok")
+
+/-! ## Round 3 (2026-12-12): Kernel / IPC attacks (target ddd470f)
+
+The capability theorems are about the `Process` *values* handed to
+`spawn` / `sendMsg` / `recvMsg`.  Nothing checks that such a value is
+a process that exists in the kernel state, so authority can be
+fabricated by constructing the value.  These examples pin that down;
+see `spec/ANTITHESIS.md` §H.  They do not refute
+`spawn_no_amplify` / `sendMsg_requires_cap` as stated -- they show
+the statements quantify over caller-supplied values, not over
+processes in `KernelState`. -/
+
+open AxiomVM.Kernel
+
+private def forgedParent : Process :=
+  { pid := 99, code := [], env := [], stack := [],
+    caps := [.spawn, .send 7, .recv 7], maxStack := 4 }
+
+private def emptyState : KernelState :=
+  { ready := [], finished := [], trapped := [] }
+
+-- Attack SUCCEEDED: a parent that exists nowhere in the (empty)
+-- kernel state spawns a child holding send/recv on channel 7.
+example :
+    (spawn forgedParent
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.send 7, .recv 7], maxStack := 4 }
+      emptyState).map (fun st => st.ready.map Process.caps)
+      = some [[.send 7, .recv 7]] := by decide
+
+-- Attack SUCCEEDED: duplicate pid.  The child reuses pid 1 already
+-- present in `ready`; `tick_caps_preserved`'s existential pid match
+-- is then ambiguous between the two processes.
+example :
+    let resident : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [resident], finished := [], trapped := [] }
+    (spawn forgedParent
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [], maxStack := 4 } st).map
+        (fun st' => st'.ready.map Process.pid)
+      = some [1, 1] := by decide
+
+-- Attack SUCCEEDED: child admitted with stack already over its own
+-- bound (3 values, maxStack 0).  `execPartial_stack_bound` assumes
+-- the bound initially; spawn does not establish it.
+example :
+    (spawn forgedParent
+      { pid := 2, code := [], env := [],
+        stack := [.nat 1, .nat 2, .nat 3], caps := [], maxStack := 0 }
+      emptyState).map
+        (fun st => st.ready.map
+          (fun p => (p.stack.length, p.maxStack)))
+      = some [(3, 0)] := by decide
+
+-- Attack SUCCEEDED: fabricated sender/receiver.  Neither process is
+-- in any kernel state (mailboxes are not even part of KernelState),
+-- yet send succeeds and a fabricated receiver steals the message.
+example :
+    (sendMsg forgedParent 7 (.nat 42) []).map
+        (fun boxes => queueOf boxes 7)
+      = some [.nat 42] := by decide
+example :
+    (recvMsg forgedParent 7 [(7, [.nat 42])]).map Prod.fst
+      = some (.nat 42) := by decide
+
+-- Attack SUCCEEDED: duplicate channel entries shadow messages.
+-- With two entries for channel 7, receive takes the first queue's
+-- head and the second queue's message becomes unreachable
+-- (queueOf reports empty): loss, despite recvMsg_fifo.
+example :
+    (recvMsg forgedParent 7 [(7, [.nat 1]), (7, [.nat 2])]).map
+        (fun r => (r.1, queueOf r.2 7))
+      = some (.nat 1, []) := by decide
+-- Sending likewise appends only to the first entry; the shadowed
+-- [.nat 2] is invisible to queueOf afterwards.
+example :
+    (sendMsg forgedParent 7 (.nat 3) [(7, [.nat 1]), (7, [.nat 2])]).map
+        (fun boxes => queueOf boxes 7)
+      = some [.nat 1, .nat 3] := by decide
+
+-- Attack SUCCEEDED: quantum 0 makes no progress, forever.  After
+-- 10 ticks the process is still ready with its code unexecuted and
+-- nothing finished; no progress/liveness theorem excludes this.
+example :
+    let p : Process :=
+      { pid := 1, code := [.pushNat 1], env := [], stack := [],
+        caps := [], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [p], finished := [], trapped := [] }
+    (runTicks 0 10 st).ready.map Process.pid = [1]
+      ∧ (runTicks 0 10 st).finished = []
+      ∧ (runTicks 0 10 st).ready.map Process.code
+          = [[.pushNat 1]] := by decide
+
+-- Queue bound: 20 sends all succeed and accumulate (bound absence
+-- is disclosed in spec/KERNEL.md; pinned here so a future bound is
+-- a visible behaviour change, not a silent one).
+private def spam : Nat → Mailboxes
+  | 0 => []
+  | n + 1 =>
+      match sendMsg forgedParent 7 (.nat n) (spam n) with
+      | some boxes => boxes
+      | none => spam n
+
+example : (queueOf (spam 20) 7).length = 20 := by decide
+
+/-! Attacks that FAILED in round 3 (scope: the stated theorems):
+amplified spawn is rejected, a process without the channel cap can
+neither send nor receive, and receiving does not touch other
+channels. -/
+example :
+    (spawn forgedParent
+      { pid := 3, code := [], env := [], stack := [],
+        caps := [.send 8], maxStack := 4 } emptyState).isNone
+      = true := by decide
+example :
+    let outsider : Process :=
+      { pid := 4, code := [], env := [], stack := [],
+        caps := [.send 8, .recv 8], maxStack := 4 }
+    (sendMsg outsider 7 (.nat 1) []).isNone = true
+      ∧ (recvMsg outsider 7 [(7, [.nat 1])]).isNone = true := by
+  decide
