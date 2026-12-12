@@ -71,14 +71,37 @@ def olean_file(module: str):
 # (measured: `/- c -/ import Init` elaborates, exit 0), so the scan
 # first blanks comments/strings (nested /- -/, --, "...", raw
 # strings, Char literals, «...») and only then applies the regex.
-# Blanked text can only *add* matches for imports Lean rejects
-# (e.g. after a doc comment, which Lean refuses with a parse
-# error); that widens the closure, which is conservative (extra
-# cache misses, never stale hits).  The one direction that must
-# never happen is blanking real code: a '"' Char literal must not
-# open a phantom string, hence Char literals are blanked first
-# (same bug class as ANTITHESIS section K in verify.sh).
-IMPORT_RE = re.compile(r"^\s*import\s+([A-Za-z0-9_.«»-]+)", re.M)
+# Lean also accepts several imports on one line (measured:
+# `import AxiomLang.Core import AxiomLang.Surface` elaborates and
+# the second module's definitions resolve, exit 0), so the regex
+# is not line-anchored: it finds every `import` in the blanked
+# text (R20-2; the old `^\s*import` with re.M dropped the second
+# import on the same line).  `import` is a reserved keyword, so
+# after blanking it can only occur as the import command; a match
+# the elaborator would reject (e.g. after a doc comment, which
+# Lean refuses with a parse error) only widens the closure, which
+# is conservative (extra cache misses, never stale hits).  The one
+# direction that must never happen is blanking real code: a '"'
+# Char literal must not open a phantom string, hence Char literals
+# are blanked first (same bug class as ANTITHESIS section K in
+# verify.sh).
+IMPORT_RE = re.compile(r"\bimport\s+([A-Za-z0-9_.«»-]+)")
+
+# Elaboration-time execution (R19-3): `#eval` is not the only way a
+# file can run code while it is elaborated.  `run_cmd` runs
+# MetaM/CommandElabM code at elaboration time and can do arbitrary
+# IO without any `#eval` in the file (measured: a file with only
+# `run_cmd do IO.FS.readFile ...` flips exit 0/1 with the content
+# of the file it reads, Lean 4.36.0).  The `elab` command defines
+# elaborators that run at their use sites.  A seed containing any
+# of these is therefore keyed on every .lean file, exactly like a
+# `#eval` seed.  The check is on the raw text: a token inside a
+# comment still triggers the blanket, which only widens the key
+# (conservative).  Residual (R17-8(h)): an elaborator or macro
+# imported from another module can read files outside the repo
+# that no key covers; closing that needs a sandbox, and CI /
+# release runs use VERIFY_NO_CACHE=1.
+ELAB_EXEC_RE = re.compile(r"#eval|\brun_cmd\b|\belab\b")
 
 CHAR_LITERAL_RE = re.compile(
     r"'(?:\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)"
@@ -236,10 +259,13 @@ def job_key(kind, seed_files, extra=""):
     for mod in sorted(modules):
         parts.append(f"mod:{mod}={file_sha(module_file(mod))}"
                      f"/{file_sha(olean_file(mod))}")
-    # Tests using #eval may read arbitrary files; key them on every
-    # .lean file so any change re-runs them.
+    # Tests that execute code at elaboration time (#eval, run_cmd,
+    # elab) may read arbitrary files; key them on every .lean file
+    # so any change re-runs them (R19-3: the old `#eval`-only
+    # check missed `run_cmd` elaboration-time IO).
     for f in seed_files:
-        if f.exists() and "#eval" in f.read_text(encoding="utf-8"):
+        if f.exists() and ELAB_EXEC_RE.search(
+                f.read_text(encoding="utf-8")):
             for lean in sorted(ROOT.glob("src/**/*.lean")) + \
                     sorted(ROOT.glob("proofs/**/*.lean")) + \
                     sorted(ROOT.glob("tests/**/*.lean")):

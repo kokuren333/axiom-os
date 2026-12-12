@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Unit tests for scripts/verify_driver.py import-closure scanning.
+"""Unit tests for scripts/verify_driver.py import-closure scanning
+and the elaboration-execution cache blanket.
 
 Run: python3 scripts/test_verify_driver.py  (also run by verify.sh).
 
@@ -8,6 +9,11 @@ after a block comment on the same line; the closure scan must find
 both.  It must not be fooled by imports inside comments/strings,
 and a '"' Char literal must not hide the following code (same bug
 class as ANTITHESIS section K in verify.sh).
+Covers R20-2: several imports on one line are honoured by Lean;
+the scan must find all of them, not just the first.
+Covers R19-3: a seed that runs code at elaboration time via
+`run_cmd` or the `elab` command (not only `#eval`) must be keyed
+on every .lean file, so no change can stale-hit it.
 """
 import pathlib
 import sys
@@ -69,6 +75,27 @@ class TestStripAndFind(unittest.TestCase):
             self.finds("def q := '\"'\nimport AxiomLang.Core\n"),
             ["AxiomLang.Core"])
 
+    def test_same_line_double_import(self):
+        # R20-2: Lean honours `import A import B` on one line
+        # (measured exit 0, second module's definitions resolve);
+        # the old ^\s*import regex dropped the second import.
+        self.assertEqual(
+            self.finds("import AxiomLang.Core import AxiomLang.Surface\n"),
+            ["AxiomLang.Core", "AxiomLang.Surface"])
+
+    def test_same_line_double_import_after_comment(self):
+        self.assertEqual(
+            self.finds(
+                "/- c -/ import AxiomLang.Core import AxiomLang.Surface\n"),
+            ["AxiomLang.Core", "AxiomLang.Surface"])
+
+    def test_import_inside_string_after_real_import_not_found(self):
+        self.assertEqual(
+            self.finds(
+                'import AxiomLang.Core\n'
+                'def s := "import AxiomLang.Surface"\n'),
+            ["AxiomLang.Core"])
+
     def test_doc_comment_same_line_over_matches(self):
         # Lean rejects `/-- doc -/ import ...` with a parse error,
         # so matching it only widens the closure (conservative);
@@ -99,6 +126,59 @@ class TestImportClosure(unittest.TestCase):
                 vd.ROOT = old_root
             self.assertTrue(ok)
             self.assertEqual(modules, {"AxiomLang.A", "AxiomLang.B"})
+
+
+class TestElabExecBlanket(unittest.TestCase):
+    """R19-3: a seed that executes code at elaboration time must be
+    keyed on every .lean file, so changing an unrelated file
+    changes its cache key; a plain seed's key must not change."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = pathlib.Path(self.tmp.name)
+        (root / "src" / "AxiomLang").mkdir(parents=True)
+        (root / "proofs").mkdir()
+        (root / "tests").mkdir()
+        (root / "src" / "AxiomLang" / "Core.lean").write_text(
+            "def c := 1\n", encoding="utf-8")
+        self.other = root / "src" / "AxiomLang" / "Other.lean"
+        self.other.write_text("def o := 1\n", encoding="utf-8")
+        self.seed = root / "tests" / "X.lean"
+        self.old_root = vd.ROOT
+        vd.ROOT = root
+
+    def tearDown(self):
+        vd.ROOT = self.old_root
+        vd.GLOBAL_PARTS = None
+        self.tmp.cleanup()
+
+    def key_for(self, seed_text):
+        self.seed.write_text(seed_text, encoding="utf-8")
+        vd.GLOBAL_PARTS = None
+        return vd.job_key("test-plain", [self.seed], "tests/X.lean")
+
+    def key_changes_when_unrelated_file_changes(self, seed_text):
+        before = self.key_for(seed_text)
+        self.other.write_text("def o := 2\n", encoding="utf-8")
+        return before != self.key_for(seed_text)
+
+    def test_run_cmd_seed_key_covers_unrelated_files(self):
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\nimport Lean.Elab.Command\n"
+            "run_cmd do IO.FS.readFile \"/tmp/marker\" >>= IO.println\n"))
+
+    def test_elab_seed_key_covers_unrelated_files(self):
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "elab \"foo\" : term => `(1)\n"))
+
+    def test_eval_seed_key_still_covers_unrelated_files(self):
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n#eval 1 + 1\n"))
+
+    def test_plain_seed_key_ignores_unrelated_files(self):
+        self.assertFalse(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\ndef x := 1\n"))
 
 
 if __name__ == "__main__":
