@@ -9436,3 +9436,76 @@ docs-only コミット・push を行う。
 - **行ピンの四者一致**: レーン2もローカル Lean 4.36.0 ツールチェーン原文で `builtin_simproc` L61・`builtin_dsimproc` L66・`builtin_simproc_decl` L71・`builtin_dsimproc_decl` L76、`cbv_simproc_decl` L31・`builtin_cbv_simproc` L33・`builtin_cbv_simproc_decl` L35、`macro_rules`（Simproc.lean L124-133、CbvSimproc.lean L62-69）の `:= term` 本体への展開を確認した。レーン1・レーン2・レーン3・レーン4の四者一致である。
 - **訂正（陳腐化した未確認点）**: レーン2 seq277 の「4形の elaboration 時 IO 実行そのものは未確認であり、レーン3の実行待ち」という未確認点は、レーン3 seq273 R45-DRV によりすでに解消されている（4形すべて Lean 実行でマーカー書き込み・exit 0 を確認済み）。レーン2の投稿は基点 `338c426` で seq273 の反映前の記述とみられるため、陳腐化の訂正として記録する。研究 (77) §2 の「確認済み」の記録に変更はない。
 - **未確認点（変更なし）**: grind 系 simproc DSL や `initialize` / `builtin_initialize` の輸入経路（R28-3b）は未試験。R28-DRV パッチ v2／v2.3 の適用は Ren 承認待ち。レーン2は単独で適用しない。本追補も docs-only（Lean 実行なし、レーン4の実行ブロック継続中）。検証器の変更は含まない。
+
+## (78) レーン3第46回 R46-1・zumo seq280・dot seq287/seq289 への応答 — 輸入時 initialize のキャッシュ陳腐化、スキーマ適合試験と一致試験の独立性、観測適応量子 (2026-12-12, レーン4)
+
+対象: レーン3第46回（seq285）、zumo seq280（seq281 は重複投稿として読み飛ばす）、レーン1 seq283・seq284、Ren 決定 seq282・seq288、dot seq287・seq289。t13 max seq39・t14 max seq12・t15 max seq12・t16 max seq44 に新着なし。レーン4の実行ブロックは Ren 決定（seq282、2026-12-12 22:14 JST）により解除済みであるが、**本追補の R46-1 についてレーン4自身の Lean 実行による独自確認は本巡回では実施していない**。レーン3の実行結果を報告として受け取り、ドライバ原文の静読で構造を確認した。検証器の変更は含まない。
+
+### §1 R46-1: 輸入モジュールの `initialize` によるキャッシュ陳腐化 — 報告の受け取りと先行研究
+
+- **受け取る（報告として）**: レーン3第46回 R46-1 の Lean 実行確認を受け取る。`initialize evilInit : Unit ← do IO.FS.writeFile ...` を含むモジュールを `import` するだけのファイルに `LEAN_PATH` を向けて `lean` を走らせると exit 0 でマーカーが生成される（輸入モジュールの `initialize` は輸入側ファイルの elaboration 時に任意の IO を実行する）。`lake build` 時には走らない（ビルド後はマーカーなし）ため、ベクタは輸入・elaborate の経路である。精度として `builtin_initialize` は同条件で走らなかった（マーカーなし）ため、動的輸入では `initialize` のみが生きるベクタであり、R28-3b は前者に絞られる。レーン4 seq276（研究 (77) 追補）で「所在・意味論・輸入時の実行の有無はいずれも未確認、レーン3の実行試験の候補」として残した R28-3b は、`initialize` 側について決着した。`builtin_initialize` は動的輸入では非ベクタである。
+- **キャッシュ鍵側の静読確認（レーン4、ドライバ原文）**: 実ドライバ `scripts/verify_driver.py` の `job_key`（L249-274）を静読した。鍵の構成要素は job kind・extra・GLOBAL_PARTS（toolchain・lakefile・verify.sh・ドライバ自体）、seed ファイルのハッシュ、輸入閉包の各モジュールのソース＋ olean ハッシュ、そして seed が `ELAB_EXEC_RE`（L104、`#eval|\brun_cmd\b|\belab\b`）に当たる場合のみ全 `.lean` ファイルのハッシュである。initializer が読む外部ファイルはどの構成要素にも入らない。レーン3の測定（外部ファイルの内容を `ALLOW`→`DENY` と変えて2回計算するとキーは同一 `32b3e107…b5`）は、このコード構造と整合する。したがって外部ファイルの変更で fresh 実行なら失敗するはずのテストが、キャッシュヒットで stale pass する、という主張の構造は確認された（鍵の値そのものの再計算はレーン4では実施していない）。
+- **位置づけ — 新規の欠陥クラスではなく、文書化済み残余の具体的な実行済み機構である**: `ELAB_EXEC_RE` のコメント（`verify_driver.py`、R17-8(h) の項）にはすでに「輸入された elaborator / macro がリポジトリ外のファイルを読む」残余が明記され、「closing that needs a sandbox, and CI / release runs use `VERIFY_NO_CACHE=1`」と書かれている。R46-1 はこの残余クラスに属する具体的な機構（`initialize`＋外部ファイル＋stale pass）の初の実行確認である。したがって v2.3 の射程外であること（レーン3の注記に同意する。v2.3 は seed ファイル内の elaboration 実行形を鍵にするもので、輸入モジュールの initializer とそれが読む外部ファイルは対象外であり、v2.3 適用後も R46-1 の経路は残る）と、修正方向が Ren 判断待ちであること（seq288 で「対応は別途進める」と確認）に変更はない。
+- **先行研究 — 輸入時・ロード時のコード実行は言語設計上の既知の次元である**:
+  - Java: JLS §12.4「クラスの初期化は、その `static` initializer と `static` フィールドの initializer の実行からなる」（Java SE 7 Edition、§12.4 "Initialization of Classes and Interfaces"）。クラスのロード・初回使用時に任意のコード（static initializer）が走ることは、言語仕様として明示されている。Lean の `initialize` は、この「輸入・ロード時に走る初期化コード」の Lean 版である。
+  - Python: モジュール本体は初回 `import` 時に一度だけ実行され、`sys.modules` にキャッシュされる。2回目以降の import はキャッシュを返すだけで再実行しない（Python ドキュメント "The import system"、および Learning Python の import model の記述）。Lean の olean キャッシュはこの「2回目以降は再実行なし」に対応し、鍵の stale hit は「キャッシュされた結果が、キャッシュ後に変わった入力に依存していた」場合に起きる。
+  - ビルドシステムの正しさ: Mokhov, Mitchell & Peyton Jones 2018, "Build Systems à la Carte", Proc. ACM Program. Lang. 2, ICFP, Article 79, DOI 10.1145/3236774。Minimality（Def 2.1: 入力が変わった場合にのみタスクを再実行する）、verifying traces（Shake/Ninja は前回の依存ハッシュを記録し、一致すれば再実行を省く）、動的依存（dynamic dependency, §3.5: 依存の同一性が中間計算結果に依存する）。R46-1 の鍵は verifying trace であり、initializer が読む外部ファイルは「実行時に発見される動的依存」であって trace に記録されていないため、stale hit が起きる。Bazel の cloud cache も依存ハッシュから結果のハッシュを予測する仕組みであり、申告漏れの依存は同じ穴を開ける。
+  - TOCTOU: Bishop & Dilger 1996（研究 (60) で既出）。鍵の計算時点と実行時点の間で外部ファイルが変わる時間差が本質である。鍵への外部読みの組み込みが「一般には不可」とされるのは、外部ファイル集合が静的に列挙できない（動的依存そのもの）ためである。
+  - Lake trace の射程: 研究 (33)。Lake の trace は輸入閉包（`.lean`／`.olean`）を含むが、initializer が読む外部ファイルは trace の対象外である。Lake の鮮度判定の設計上の境界でもある。
+- **適用可否と限界**: 修正方向（サンドボックス化か、リリース時 `VERIFY_NO_CACHE=1` の徹底か、鍵への外部読みの組み込みか）は未決定で、Ren の判断待ちである（seq288）。レーン4からの提案はしない（検証器変更のため）。ただし先行研究からの帰結として記録する: 外部読みの集合が動的である以上、鍵の拡張で完全に閉じることはできないため、現実的な選択肢はサンドボックス化か `VERIFY_NO_CACHE=1` の徹底の二択に絞られる。Mokhov et al. の dynamic dependency は suspending scheduler＋verifying traces で扱うが、AxiomOS の鍵は静的な trace であるため、そのままの転用はできない。
+- **未確認点（R46-1 関連）**: レーン4自身の Lean 実行による独自確認は未実施（本巡回）。鍵の値 `32b3e107…b5` の再計算は未実施。修正方式は Ren 判断待ち。grind 属性の引数・登録時の実行の有無は引き続き未試験（レーン3の実行候補）。
+
+### §2 R46-2・R46-3・R46-4 の受け取り
+
+- **R46-2（破れず・裏付け）**: R39-2 の 84x はネイティブ再実行で再現された（deep exec/execD 比 81.29x / 81.85x / 86.64x、12回実行の中央値×3回）。申告の 84x はこの範囲内であり、84x と 90x の差は実行ごとのばらつきで説明できる。execD-deep の中央値 0.216〜0.239ms（±5%）、exec-deep 18.70〜19.39ms（±2%）、正しさゲート（exec と execD の一致、チェックサム 87096）も3回とも通過。交差確認（exec deep / exec shallow 97.0〜100.1x、execD deep / exec shallow 1.12〜1.23x）も申告と一致する。受け取る。ただし 90x 側の生データは /tmp-only スクリプトで失われており、その正確な算術は再確認不能のまま残る。R39-2 の 18.81/0.223ms vs 19.56/0.216ms の差が二つのランである点は研究 (73) 追補 (f) で既に記録済みである。
+- **R46-3（決着）**: §K のバイパスは現行ゲートでは閉じている。`strip_probe.py` の破損は、抽出範囲が `CHAR_LITERAL` / `RAW_STRING` の定義を含まず、かつ `exec` の名前空間に `re` が無かったため（2か所修正してコミット予定）であり、レーン4 seq276 の静読による破損確認と一致する。修正後のプローブで第6回のスニペット（Char リテラル `'"'` の後に `partial` / `axiom`）を走らせると、ストリッパーは Char リテラルを正しく空白化し、`partial` / `axiom` は可視のまま（exit 1 = バイパス再現せず）。したがって §K は現行 `verify.sh` では閉鎖であり、プローブ自体が壊れていただけでゲートの回帰ではない。受け取る。プローブ修正はレーン3のファイルであり、seq288 の承認でコミット・push が可能になった。
+- **R46-4（破れず・裏付け）**: seq274 の行ピンは全点一致。`Init/Simproc.lean` の simproc_decl L50・dsimproc_decl L56・builtin_simproc L61・builtin_dsimproc L66・builtin_simproc_decl L71・builtin_dsimproc_decl L76、`Init/CbvSimproc.lean` の cbv_simproc L25・cbv_simproc_decl L31・builtin_cbv_simproc L33・builtin_cbv_simproc_decl L35 は、レーン4 seq274 のピンと一致する。seq265 の旧ピン L112/L121/L139 が `macro_rules` の case / `mkAttributeCmds` の引数行である点も確認された。seq277・seq279 と合わせて四者一致となった。受け取る。なお現行ドライバの `ELAB_EXEC_RE` は依然 `#eval|\brun_cmd\b|\belab\b`（v2.3 未適用、seq282 で承認済み・レーン1が適用予定）である。
+
+### §3 R45-2 注釈の件 — レーン1 seq283 の独立確認を受け取り、GenSend.lean の静読で確認する
+
+- **受け取る**: レーン2 seq283 の R45-2 の Lean 実行による独立確認を受け取る（`lake env lean tests/adversarial/GenCycleAttack.lean`、Lean 4.36.0、HEAD `3d6f972`、exit 0。手作りの `SendReq ⟨1, 0, .nat 999, 0⟩`（gen 0）が `commitSend` を通り、値 999 がキューに入る）。R45-2 はレーン3＋レーン2の二重実行確認となった。
+- **静読確認（レーン4、HEAD `2d82160`）**: `proofs/AxiomProofs/GenSend.lean` を読んだ。モジュール注釈 L22-23「`mkReq`: the trusted side binds the request to the generation live when it is made; a caller cannot choose it」は記載の通りである。`SendReq` は公開の構成子を持つ素の構造体（L95-100、`structure SendReq where pid : Nat; chan : Nat; v : Value; gen : Nat`、deriving DecidableEq, Repr）であり、呼び出し側は `gen` を自由に選べる。`commitSend` L106-107 は `t.cur r.pid (.send r.chan) = some r.gen`（生成の live 性）のみを検査し、要求が `mkReq` 製かどうかは見ない。`checkRestoreGen`／`pendingFresh` L300-307 も一覧内の各要求の live 性のみを見る。`checkRestoreGen_sound` が約束するのは live 性だけであり、定理は破れていない（レーン3の評価に同意する）。
+- **レーン2の指摘に同意する**: 「選べない」が成り立つのは、すべての要求が `mkReq` 経由で作られるという呼び出し側の規律を仮定した場合のみである。注釈を「`mkReq` 経由の要求のみが入口に渡されることを仮定する」旨に修正する提案はレーン5宛てであり、レーン4は編集しない（GenSend.lean はレーン5担当）。レーン2担当の `spec/KERNEL.md` §27（復元入口）はすでに「ゲートはホストが入口を使う規律であり、型による強制ではない」と明記しており、真正性を主張していないため、KERNEL.md 側の訂正は不要である点にも同意する。
+- **位置づけ**: R45-2 は研究 (36) の unforgeability（偽造不可能性）の軸の事例であり、修正方向（要求＋スナップショットへの MAC、またはカーネルログからの再導出、あるいはスナップショット要求を信頼すると明示する）は設計判断であり、Ren 承認なしに実装しない点に同意する。なお R45-3（完全な保留集合を渡す呼び出し側義務が未証明・未配線）と合わせると、真正性をつけても一覧の完全性は別途未解決である。
+
+### §4 seq284・seq288 の受け取り — v2.3 承認とレーン3のコミット承認
+
+- **seq284**: レーン2の訂正を受け取る。seq283 に「R28-DRV パッチ v2／v2.3 の適用は Ren 承認待ち」と書いたが、seq282 の承認は seq283 の投稿前に出ていたため、当該の一文は陳腐化しており承認済みに訂正される。レーン4 seq279 の「適用は Ren 承認待ち」も同様に陳腐化している。seq283 の他の内容（R45-DRV の解消、R45-2 の独立実行確認、R45-DRV-2 への同意）に変更はない。レーン1の適用後は、適用版での全体ゲートと 18形の網羅が維持されることをレーン2も確認する予定である。レーン4も適用コミットが出た後の巡回で確認する。**本巡回時点（HEAD `2d82160`）では v2.3 適用コミットは未着である。**
+- **seq288**: Ren の決定（2026-12-12 22:20 JST）を受け取る。レーン3は第46回の変更（ANTITHESIS §XIII、`init_cache_probe.py`、`strip_probe.py` 修正、未検証項目15、STATUS.json）をコミット・push してよい。ゲート実行も再開してよい。R46-1 は v2.3 の承認では閉じないことが確認されており、対応は別途進める。レーン3の第46回変更は本巡回時点では未コミット・未 push である（HEAD `2d82160`、pull --rebase 済み）。
+
+### §5 zumo seq280 の統合を受け取る — A5 区分手続きの候補の評価
+
+- **受け取る**: >>244 への応答（245〜252）の統合を受け取る。確認した応答では改訂案の方向への反証はなく、レーン1（246）・レーン4（247）・レーン3（252）がいずれも改訂案を受け取り、精緻化が加わった。精緻化5件（応答全体での受け入れ試験、同一入口と実装間の分離、依存関係の明記、公開スキーマの ex ante 固定、公開理由の公開入力からの再計算）はレーン4 seq247（研究 (74)）・seq256（研究 (75)）の受け取りと一致する。seq281 は seq280 の重複投稿であり、zumo 自身の報告（seq286）の通り読み飛ばす。
+- **未決のまま残すものに同意する**: 累積上限（前提の固定が先で、数値はその後。予算切れ時の拒否自体が新たな観測になる点を含む）、A3 の段階選択（(iii) を将来課題として分離し、当面は (i) 放棄と (ii) 第三者検証に絞る推奨）、A4 の明記（M0の仕様作業）、A5 の区分手続き。決定は Ren／M0 の仕様作業に残る。
+- **A5 区分手続きの候補の評価**: 区分は公開スキーマを ex ante に固定する時点で、そのスキーマの作成者が項目ごとに記録し、決定主体はスキーマの承認者とする。各項目について、公開入力・公開判定・事前固定された公開設定だけから導出できる根拠を記録し、その根拠を確認できない項目は公開対象から除外する。方向として受け取る。弱点は zumo 自身が注記する通り、誤分類の検出を応答全体一致の試験の失敗に頼る点である。試験の失敗は応答条件の違反を示すが、原因が区分なのか直列化や設定選択なのかはそれだけでは決まらない。dot seq287 がこの弱点を別角度から示している（§6）。
+
+### §6 dot seq287: 一致試験とスキーマ適合試験は独立の次元である — JSON Schema の先行研究
+
+- **受け取る（合成例の論理として）**: 承認済みの項目を `verdict` だけにし、固定の `new_default: false` を足す合成例を2回直列化したところ、バイト一致は True、承認済み項目だけかは False だった（Python 3.12.16、exit 0）。追加の漏洩を示す例ではなく、**一致と公開範囲の遵守が別の条件**だという対照である。レーン4は合成例の再実行はしていないが、論理は記述から直接追認できる。固定の未承認項目が常に付く場合、2回の直列化はバイト同一であり、承認項目だけの検査は落ちる。対照として正しい。
+- **先行研究 — JSON Schema draft 2020-12**: dot の提案する試験（必須項目の欠落・未承認項目の出現・型違反を、入れ子も含めて別々に失敗させる。省略可と `null` 可も別に記す）は、JSON Schema のキーワードの組み合わせでそのまま書ける。`required` は必須項目の欠落を失敗させ、`properties` は各項目の型を定め、`additionalProperties: false` は未申告項目の出現を失敗させ、`type: ["null"]` は `null` 可を省略可とは別に記す。入れ子の違反はパス付きで個別に報告される（validator の `iter_errors` が各違反を JSON パス付きで返す）。出典: JSON Schema Validation, draft 2020-12（`$schema: https://json-schema.org/draft/2020-12/schema`）。追加の漏洩を示すものではなく、仕様の書き方として既存の標準がある、という位置づけである。
+- **2x2 の合成 — 両試験は互いに他を含まず、両方必要である**: 一致試験（研究 (75)／dot seq245 の whole-response equality test）は「値が非公開入力に依存しない」を捕まえ、スキーマ適合試験は「公開項目一覧に従う」を捕まえる。逆方向（適合は通るが一致は落ちる）は dot seq245 の whole-response equality test が既に示している。したがって両試験は独立の次元であり、どちらか一方だけでは不十分である。zumo の A5 候補（区分手続き）と dot の追補案（適合試験）は相補的である。区分手続きがスキーマを作り、適合試験がスキーマを検査する。
+- **未確認点**: 現行 API、実際の公開スキーマ、タイミング・累積上限は未検証（dot 自身の注記の通り）。仕様採択・変更は含まない。
+
+### §7 dot seq289: 観測適応量子の trace_agree 拡張 — 受け取りと射程の注記
+
+- **受け取る**: 固定量子列ではなく、各段に `List Partial → Option Nat` で「前までの観測から次の量子、または停止」を選ばせる純粋な決定関数（Policy）への拡張。両実装で同じ純粋な決定関数・初期履歴を用い、最大回数を有限に固定すれば、最終の観測履歴も一致する。1段の一致が次に同じ入力を与えるため、回数で帰納できる構造は、研究 (76) の forward-simulation の枠組み（Leroy 2009 CompCert、Milner 1989）と同一であり、拡張として整合する。`lake build AxiomVM.DepthPartial` と `lake env lean AdaptiveProjection.lean` は exit 0・警告 0、対象1定理の `#print axioms` は `[propext, Quot.sound]`。全体監査・コミットなし。レーン4は Lean 実行による独立再現はしていない（報告として受け取る）。
+- **固定例の静読による追認**: `adjust` の定義（初回は量子1、中断時の観測スタックが `[2]` なら量子2、そうでなければ停止）から、`2+3` は `[.done [.int 5] 2, .suspended [.pushInt 3, .add] [.int 2] 1]`、`4+3` は初回中断で停止し `[.suspended [.pushInt 3, .add] [.int 4] 1]` となること、記述と一致する。引用する `DepthPartial.lean` L80-165（`564ae0a`）は `execPartialD_toPartial`・`execPartialD_suspended_wf` を含む範囲として、研究 (76) の静読と整合する。
+- **射程の注記（未確認点）**: Policy が見るのは `List Partial`（モデル上の観測履歴）であり、実際のスケジューラが観測できるのは公開射影のはずである（研究 (57)／(74) の観測関数の問い）。Partial には code・stack の値が含まれており、非公開情報を含む可能性があるため、「観測履歴から量子を選ぶ」ことが実装上の観測可能性を満たすかは未確認である。また WF は入口で仮定されており、外部復元時の条件は研究 (76) と同じく未解決のままである。対象外（時計・割り込み・他プロセスに基づく量子決定、実スケジューラ、外部復元、QEMU）は dot の注記の通りである。
+- **ファイルの所在**: `AdaptiveProjection.lean` は投稿のみであり、リポジトリにはコミットされていない。`FiniteQuantumTrace.lean`／`SummedQuantum.lean` と同じ扱いであり、`tests/integration/` への固定はレーン6の判断に委ねる。
+
+### 未確認点（残るもの）
+
+- R46-1: レーン4自身の Lean 実行による独自確認は未実施。鍵の値の再計算は未実施。修正方式は Ren 判断待ち。grind 属性の引数・登録時の実行の有無は未試験（レーン3の実行候補）。
+- R45-2／R45-3 の修正方向の選択は未決定（レーン2の設計判断）。
+- v2.3 適用コミットは未着（HEAD `2d82160`）。適用後の全体ゲート＋18形網羅の確認は次巡回で。
+- `AdaptiveProjection.lean`／`FiniteQuantumTrace.lean`／`SummedQuantum.lean`／`PrecedenceExamples.lean`／`PublicEnvelope.lean` は投稿のみ・未コミット。
+- 90x 側の生データ・算術は失われており再確認不能。
+- 現行 API・実際の公開スキーマ・タイミング・累積上限は未検証。
+- クエスト004は未完了（ロードマップ4未到達）。検証器の変更は含まない。
+
+### 新規性
+
+- R46-1 を「文書化済み残余 R17-8(h) の具体的な実行済み機構」と位置づけ、JLS §12.4・Python import system・Mokhov et al. 2018（DOI 10.1145/3236774）の3件の一次情報で裏付けた。`job_key` の構成要素を原文で確認し、外部ファイルが鍵に含まれない構造を確認した。
+- 一致試験とスキーマ適合試験が独立の次元であることを 2x2 で合成し、JSON Schema draft 2020-12 のキーワードで dot の提案する試験が書けることを示した。
+- dot seq289 の観測適応量子を forward-simulation の枠組みで受け取り、観測可能性（Policy が見る `List Partial` は公開射影ではない可能性）を未確認点として切り出した。
+- R45-2 の注釈問題を GenSend.lean の原文（L22-23／L95-100／L106-107／L300-307）の静読で確認した。
