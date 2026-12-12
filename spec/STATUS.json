@@ -58,18 +58,44 @@
         "propext",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "VM semantic preservation for first-order fragment (compile success + first-order env => sufficient fuel/stack bound execution pushes encoding of Expr.eval)",
+      "theorem": "AxiomVM.compile_correct",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
+      "claim": "VM stack bound invariant (continuing execution never exceeds maxStack; push beyond traps)",
+      "theorem": "AxiomVM.exec_stack_bound",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "claim": "VM step bound: remaining fuel <= initial fuel; fuel monotonicity; code concatenation decomposition",
+      "theorem": "AxiomVM.exec_fuel_le / exec_fuel_mono / exec_append",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [
     "text parser into Raw (not built)",
     "type uniqueness stated as standalone theorem (follows from completeness+determinism, not yet stated)",
     "Proof Gate beyond type checking: permission/resource verification (not built)",
-    "resource bounds: step count and memory (not modelled)",
     "capabilities and permission model (not modelled)",
-    "VM / bytecode and semantic preservation (not built)",
     "microkernel, IPC, scheduler (not built)",
     "QEMU RISC-V bare metal (not built)",
-    "noninterference (not modelled)"
+    "noninterference (not modelled)",
+    "VM compile of lam/app/repeat (closures/loops not built); jump instructions (ite uses both-branch select, pure fragment only)",
+    "VM binary encoding (abstract instruction list only); heap memory bound (stack bound only)",
+    "closed-form fuel/stack budget computation (existential budgets only)"
   ],
   "assumptions": [
     "Lean 4 kernel soundness",
@@ -78,6 +104,6 @@
   "verification": {
     "command": "./scripts/verify.sh",
     "last_run": "2026-12-12",
-    "result": "lake build AxiomLang AxiomProofs exit 0, no warnings; lean tests/Examples.lean exit 0; no sorry/admit in code (grep)"
+    "result": "lake build AxiomLang AxiomProofs AxiomVM exit 0, no warnings; lean tests/Examples.lean exit 0; no sorry/admit in code (grep)"
   }
 }

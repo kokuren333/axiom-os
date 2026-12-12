@@ -10,3 +10,6 @@ lean_lib AxiomLang where
 
 lean_lib AxiomProofs where
   srcDir := "proofs"
+
+lean_lib AxiomVM where
+  srcDir := "src"
