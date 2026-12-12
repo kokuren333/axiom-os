@@ -414,5 +414,14 @@
    "Quot.sound",
    "Classical.choice"
   ]
+ },
+ {
+  "claim": "per-capability generations checked again at send commit (proofs/AxiomProofs/GenSend.lean, lane 5; thread 11 seq 129 Ren-approved directive, lane 5 part; proposal, not wired; kernel, restore entry and public send unchanged): GenTable is the authoritative record outside the snapshot with the live generation and the next unused one per (pid, capability); grantG gives a fresh generation, revokeG clears only that key, next never decreases so generations are not reused (wf_ops); mkReq binds the generation live when the request is made; commitSend checks it and runs sendWire in one step. A request made now commits exactly when sendWire does (commitSend_of_mkReq); refusal keeps the state (commitStep_refused_keeps); once the key is revoked after the request no later grants or revokes make it commit (commit_after_revoke); updates of other keys do not change the verdict (commit_unrelated); after revoke then re-grant a new request commits exactly when sendWire does (fresh_after_regrant); checkRestoreGen adds live pending requests to checkRestorePolicy and equals it with none pending (checkRestoreGen_nil, checkRestoreGen_sound). Not covered: persistence and freshness across restart, a finite counter, agreement with kernel caps, receive, external I/O",
+  "theorem": "AxiomVM.Kernel.GenSend.GenTable / grantG / revokeG / applyOps / mkReq / commitSend / commitStep / commitSend_of_mkReq / commitStep_refused_keeps / commit_after_revoke / commit_unrelated / fresh_after_regrant / wf_ops / pendingFresh / checkRestoreGen / checkRestoreGen_nil / checkRestoreGen_sound / commit_of_restored",
+  "axioms": [
+   "propext",
+   "Quot.sound",
+   "Classical.choice"
+  ]
  }
 ]

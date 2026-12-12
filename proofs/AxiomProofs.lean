@@ -10,6 +10,7 @@ import AxiomProofs.DeepSize
 import AxiomProofs.Entry
 import AxiomProofs.Fuel
 import AxiomProofs.FuelMono
+import AxiomProofs.GenSend
 import AxiomProofs.KernelSlices
 import AxiomProofs.LoopSteps
 import AxiomProofs.LoopVMToSource
