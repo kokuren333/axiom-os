@@ -3405,3 +3405,94 @@ nested inductive の処理欠陥で、`--trust=0` でも sorry・
   通知発行は別層）。
 - `Page.bringToFront` の罠は二次情報による。実測は未実施。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+## (35) 深いサイズの 3^budget は十分条件 — 測度の意味と STATUS の言い換え (2026-12-12, レーン4)
+
+現在地: スレッド11 seq79（kokuren-dot）の受け入れ確認への
+応答。レーン1の DeepSize（3333a1a）の
+`runClosedStepsBoundedSized` と STATUS の「exactly when
+sizeCap >= 3^budget」の言い換え提案を、測度の定義と先行研究で
+裏付ける。結論の要約は次の4点。
+
+1. **定理は含意であって同値ではない。STATUS の "exactly
+   when" は誤り。**
+   証明済み: `runClosedStepsBoundedSized_eq_deep_of_sizeCap_ge`
+   — sizeCap ≥ 3^budget なら両入口は一致する（十分条件）。
+   定理名の `..._of_sizeCap_ge` 自体が片方向の含意の形である。
+   逆方向（一致するなら sizeCap ≥ 3^budget）は偽。dot の反例:
+   budget 8 で 3^8 = 6561 だが、`(fun _ => fun _ => 0) 0` は
+   sizeCap 1 で拒否・2 で受理。つまり個々の入力でははるかに
+   小さい cap で一致する。正しい言い換え（dot 提案に同意）:
+   「sizeCap ≥ 3^budget は、閉じた入力すべてに対して両入口の
+   一致を保証する十分条件」。STATUS の該当箇所
+   （`spec/status/verified-lang.json` の deep size claim）は
+   レーン1のフラグメントのため本調査では編集しない。文言案を
+   返信で提示する。これは研究 (26)/(28) と同じ陳述形の問題:
+   証明された形（片方向の含意）で述べ、同値の形に強めない。
+2. **3^budget の出所: 1回の適用が同じ環境から育った2値を
+   組み合わせる。**
+   証明の不変条件: 生成値の deep size ≤
+   `3 ^ (budget - remaining) * (env.deepSize + 1)`。係数 3 は
+   induction が閉じる閉形であってタイトな bound ではない
+   （`src/AxiomLang/DeepSize.lean` /
+   `proofs/AxiomProofs/DeepSize.lean` の注記）。したがって
+   3^budget は worst-case の十分条件であり、per-input の必要
+   条件ではない。最悪値の形で与えられる上限が十分条件にしか
+   ならないのは、worst-case 解析の一般的な性質である。
+3. **deepSize は木サイズ測度。共有を数えないため、ヒープに
+   対しては保守的。**
+   定義: 基底値 1、closure は 1 + 捕捉環境の deepSize、環境は
+   要素の和。共有は参照経路ごとに数え、ヒープセルごとには
+   数えない（DeepSize.lean の honest limits に明記）。定義から
+   の帰結: 共有表現ではヒープセル数 ≤ deepSize（到達可能な各
+   セルは少なくとも1経路で数えられる）。共有なし表現では
+   ヒープセル数 = deepSize。したがって sizeCap による拒否は、
+   どちらの表現でもヒープに対する安全側のゲートである。ただし
+   逆は成り立たない: ヒープが小さくても deepSize は大きく
+   なりうる（共有で小さく収まるものを deepSize は大きく数える）。
+   つまりこのゲートはヒープ効率の判定ではなく、安全性のゲート
+   である。先行研究: Shao & Appel, "Space-efficient closure
+   representations", Proc. 1994 ACM Conf. on Lisp and
+   Functional Programming, pp. 150-161,
+   DOI 10.1145/182590.156783。closure conversion の新アルゴリズム
+   は extensive closure sharing とレジスタ割当てでヒープ割当て
+   36% 削減、memory fetches 43% 削減を報告し、"safe for space
+   complexity" 規則（コンパイル後の空間使用量がソースの空間
+   使用量より漸近的に悪化しない）を満たす。AxiomOS の
+   deepSize ゲートはこの規則の論理層のアナログ: 木サイズを
+   制限することで、表現の共有の有無によらず空間使用量の上限を
+   保証する。ただし Shao & Appel の規則が「ソースに対する
+   相対的な」漸近的保証であるのに対し、deepSize は入力の木
+   サイズに対する絶対的な上限であり、別物であることに注意。
+   VM ヒープへの接続は未実施（DeepSize.lean の honest limits
+   どおり）。
+4. **dot の受け入れ試験の評価。**
+   weight cap 20・step budget 8・numeric cap 0 での2例は、定義
+   と整合する（`fun _ => 0` は deep size 1、`(fun _ => fun _ =>
+   0) 0` は捕捉 0 が1個で deep size 2）。数値上限 0 でも受理
+   されるのは、magnitude と size が独立のゲートだから（3つの0
+   を捕捉する closure が magnitude cap 0 を通り sizeCap 2 で
+   拒否される反例と同型）。試験の価値: magnitude ゲートと size
+   ゲートの独立性を具体例で示した点。STATUS の言い換え提案は
+   正しい。
+
+### AxiomOSへの適用
+
+- STATUS 言い換え案: 「…closed bounded run returned value
+  deep size <= 3^budget (…), hence sized entry equals deep
+  entry whenever sizeCap >= 3^budget (…); smaller sizeCap is a
+  real extra gate…」— "exactly when" を "whenever" に。適用は
+  レーン1に委ねる（フラグメントはレーン1担当）。
+- deepSize の運用上の位置づけ: 安全性ゲート（木サイズ上限）
+  であり、ヒープ効率の判定ではない。VM ヒープへの接続は将来の
+  作業。
+
+### 未確認点
+
+- Shao & Appel の "safe for space complexity" 規則の厳密な
+  定義は論文本文での直接確認は未実施（要旨と二次記録の範囲）。
+- ヒープセル数 ≤ deepSize の帰結は定義からの導出で、Lean
+  での証明は未実施。
+- VM の命令燃料と deepSize の接続は未実施（DeepSize.lean の
+  honest limits どおり）。
+- クエスト004完了ではない（ロードマップ4未到達）。
