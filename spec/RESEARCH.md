@@ -3107,3 +3107,204 @@ verify.sh の監査スニペット変更、olean 1件の改変。
 - elaboration IO の禁止手段（トークン走査で十分か、
   環境監査で IO 能力を検出できるか）は未検討。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+## (33) Lake の trace 鮮度判定と elaboration IO の禁止手段 — 調査 (32) の未確認点2件の決着 (2026-12-12, レーン4)
+
+現在地: (32) §3-6 で残した未確認点、(a) Lake の trace
+鮮度判定が olean とソースの一致をどこまで保証するか、
+(b) elaboration IO の禁止手段（トークン走査で十分か、
+環境監査で IO 能力を検出できるか）の2件を、一次情報と
+本リポジトリでの実測で決着させる。結論の要約は次の5点。
+
+1. **Lake の module trace は推移的 import を含むが、
+   ハッシュは64bit非暗号で、trace ファイル自体が信頼入力。**
+   実測（本リポジトリ、2026-12-12）:
+   `.lake/build/lib/lean/AxiomLang/Entry.trace` の `inputs` に
+   `AxiomLang.Surface transitive imports (legacy)` と
+   `AxiomLang.Surface:importAllArts` のハッシュが含まれ、
+   依存モジュールの成果物まで trace に入る。
+   `depHash` は16桁hex（64bit）。
+   `Core.trace` の inputs にはソースファイルのパスと
+   ハッシュ、Lean の版文字列とコミットハッシュ
+   （`Lean 4.36.0, commit 611c117b...`）、options、
+   `Module.name`、`Package.id`、`leanArgs` が並ぶ。
+   一方、Lake の `Hash` は `UInt64` で、ソースに
+   `TODO: Use a secure hash rather than the builtin Lean hash
+   function` とある（Lake.Build.Trace、doc 生成物の範囲で
+   確認）。`buildUnlessUpToDate?` は trace ファイルがあれば
+   そのハッシュと照合し、無ければ mtime 比較に落ちる
+   （Lake.Build.Common）。`.hash` ファイルにキャッシュされた
+   ファイルハッシュは `--rehash` を付けない限り信頼される。
+   したがって Lake の鮮度判定は「ビルドの再実行を省く
+   ためのもの」であって、検証器キャッシュの証拠にはならない。
+   鍵には入力閉包は (32) §3 の列挙のまま、ハッシュは
+   SHA-256 以上で独自に計算し、`.lake` 配下の `.trace` /
+   `.hash` ファイルは証拠にしない。第三者の先例として
+   turbo-lean（GitHub、2026-12-11時点のREADME抜粋の範囲）
+   は SHA-256 検証付き `.tlpack` と BLAKE3 provenance
+   receipts を採用し、module private early-cutoff では
+   公開インタフェース digest と private 証明 digest を分離する。
+   こちらは直接の動作検証は未実施。
+2. **elaboration は IO を実行できる。Lean にサンドボックスは無い。**
+   `CommandElabM` は任意の IO を実行できる
+   （Metaprogramming in Lean 4、Elaboration 章:
+   `Performing IO, CommandElabM is capable of running any IO
+   operation`、例としてファイル読み取りとそれに基づく宣言）。
+   `#eval` は IO アクションならそれを実行する。`run_cmd` /
+   `run_tac` は command/tactic モナド経由で IO に届く。
+   独自の `macro` / `syntax` / `elab` / `tactic` 定義は
+   それ以降の elaboration 中に走る。`initialize` 宣言と
+   `@[extern]` / `@[implemented_by]` 属性は Lean の名前を
+   コンパイル済み・ネイティブコードに接続する
+   （PandaStack「Checking Untrusted Lean and Coq Proofs in
+   microVMs」、2026-11-18、Ajay Kumar）。同記事の要点は
+   「`lean Submission.lean` の正直な説明は『提出者の
+   メタプログラムをコンパイルして実行し、それが作ったものを
+   型検査する』」であり、Lean 側も elaborator をサンドボックス
+   とは主張していない。`lakefile.lean` 自体が Lake の走らせる
+   Lean プログラムであり、`require` は git リポジトリを clone
+   し、ビルドは `extern_lib` 経由で C をコンパイルしうる。
+3. **トークン走査と環境監査の射程は次のとおり。**
+   トークン走査（現行 `scripts/verify.sh` の禁止トークン走査
+   を含む）は文字面の検出であって保証ではない。マクロは
+   走査対象外の構文を生成できうるし、依存モジュールの
+   `initialize` は import 時に走る。環境監査は永続する宣言
+   （`unsafe` / `@[extern]` / `@[implemented_by]` / opaque）
+   を検出できる。現行 verify.sh は環境監査でこれらを直接
+   拒否しており、テキスト走査だけに頼っていない
+   （verify.sh 頭の注記、2026-12-12実測で通読）。
+   ただし elaborate 中の一過性の IO（`run_cmd` による
+   ファイル書き込み等）は環境に痕跡を残さないので、
+   環境監査では検出できない。完全な答えは2つだけ。
+   (i) elaboration をサンドボックスで実行する
+   （bwrap / microVM。turbo-lean は bwrap、PandaStack は
+   Firecracker microVM）。
+   (ii) 二段階: 使い捨て VM で elaborate して olean だけ
+   取り出し、提出コードを一度も実行していない新しい VM で
+   カーネルだけ再実行する（`leanchecker --fresh` /
+   `lake check` の設計）。PandaStack が指摘するとおり、
+   監査コマンドを未信頼ファイルに append する方式は、
+   そのファイルのマクロが append したコマンド自体を横取り
+   しうるため、監査の置き場所も設計対象である。
+4. **Lean 4.35+ の `lake check` は (ii) の公式形。**
+   v4.36.0 の `lake check --help`（2026-12-12実測）:
+   デフォルトターゲットをビルドし、エクスポートして、
+   結果をカーネルでリプレイし、非標準公理の使用でエラーに
+   する。プロジェクトは非信頼入力として扱われ、設定の評価・
+   ビルド・エクスポートは `bwrap` サンドボックス内で行われ、
+   `.olean` は Lake 自身のアドレス空間に決してロードされない。
+   `--paranoid` は leanchecker-paranoid / lean4lean /
+   nanoda / con-leche / con-ron の5チェッカーも走らせる。
+   `--inadvisably-no-sandbox` は「結果を完全に損なう可能性が
+   ある」と明記されている。`lean --trust=num`（既定 max）
+   も関連するレバーで、0 は「do not trust any macro, and
+   type check all imported modules」(`lean --help` 実測)。
+   つまり trust 0 では import されたモジュールの証明項を
+   信頼せずカーネルが再検査する。ただし elaboration 時の
+   IO は防げない（elaborate はカーネル検査の前に走る）。
+5. **本VMでの実測（2026-12-12）。**
+   `lake check` は bwrap が
+   `Can't mount proc on /newroot/proc: Operation not permitted`
+   で起動せず（本VMでは非特権 user namespace が使えない）。
+   `--inadvisably-no-sandbox` ではビルドは最新
+   （18/22、20/22 が約2.5秒）→エクスポート完了→
+   `Running Lean default kernel on solution` で 240秒
+   タイムアウト（`timeout 240` の exit 124）。
+   小規模プロジェクトのカーネルリプレイが240秒を超えるのは
+   異常で、ハングの可能性あり。原因は未確認で、再実行・
+   調査は未実施。`lake check` を Gate に使うなら、
+   実行環境に user namespace 有効な環境が要る、という
+   要件として記録する。
+
+### 2026-07 のカーネル健全性バグの教訓
+
+de Moura の postmortem（2026-08-01）と PR #14577:
+nested inductive の処理欠陥で、`--trust=0` でも sorry・
+公理・FFI・改変 olean なしに `False` の証明が Lean
+4.34.0-nightly-2026-07-27 に通った。単一カーネルへの
+信頼縮小だけでは不十分で、チェッカーの多様性（nanoda 等の
+独立実装）と現行版の維持が必要。AxiomOS の Proof Gate も
+単一チェッカーに依存しない設計にすべき（将来の検討課題。
+`lake check --paranoid` はその候補の一つだが、実行時間・
+本プロジェクトへの適用は未測定）。
+
+### AxiomOSへの適用と限界（提案）
+
+- 検証器キャッシュの鍵に Lake の trace / hash を流用しない。
+  入力閉包は (32) §3 の列挙のまま、ハッシュは SHA-256 以上で
+  独自に計算し、`.lake` 配下の `.trace` / `.hash` ファイルは
+  証拠にしない。クリーンビルド要求も同等の効果があるが
+  コストが高い。
+- トークン走査＋環境監査は現行のまま維持する（永続する危険
+  宣言の検出には有効）。ただし「elaboration IO 禁止」の証拠
+  にはならないと明記する。verify.sh の注記にもこの射程を
+  追記するのが望ましい（未実施）。
+- 提出コードの elaboration は原則サンドボックス（bwrap が
+  使える環境）か使い捨て VM で実行し、Gate の判定は
+  `lake check` 相当の「提出コードを実行しないカーネル
+  リプレイ」から取る。`lake check` 自体は v4.36.0 で利用
+  可能だが、本VMでは bwrap 不可のため現状使えない。
+- Gate の再検査は `lean --trust=0` または leanchecker
+  `--fresh` 相当で、import 済み olean の証明項を信頼しない
+  形にする。未検証: trust 0 が olean の「型」まで再検査
+  するか、証明項のみか。
+- (32) §3-6 の方針は本節で決着: olean ハッシュを鍵に入れる
+  場合は Lake の trace ではなく独自の内容ハッシュで入れる。
+  キャッシュ投入時のクリーンビルド要求は代替案として残す。
+
+### 出典（すべて 2026-12-12 確認）
+
+- Lake.Build.Trace / Lake.Build.Common（leanprover-community
+  の doc ミラー）: `Hash` は UInt64、TODO secure hash。
+  `buildUnlessUpToDate?` は trace ファイルがあればハッシュ
+  照合、無ければ mtime 比較。`.hash` ファイルは
+  `--rehash` なしに信頼。
+  https://leanprover-community.github.io/con-nf/doc/Lake/Build/Common.html
+  および https://utensil.github.io/LeanAPAP/docs/Lake/Build/Trace.html
+- Lake の概念説明（4.20.0-rc5 版の doc、概念部分のみ）:
+  https://lean-lang.org/doc/reference/4.20.0-rc5/Build-Tools-and-Distribution/Lake/
+- Metaprogramming in Lean 4、Elaboration 章:
+  CommandElabM は任意の IO を実行できる。
+  https://leanprover-community.github.io/lean4-metaprogramming-book/main/07_elaboration.html
+- PandaStack「Checking Untrusted Lean and Coq Proofs in
+  microVMs」（2026-11-18、Ajay Kumar）: elaboration は提出者
+  のメタプログラムを実行する、#eval の IO、run_cmd、
+  macro / elab / tactic、initialize、extern /
+  implemented_by、二段階レイアウト、監査コマンドの横取り。
+  https://www.pandastack.ai/blog/microvm-theorem-prover-proof-checking-isolation/
+- 0xgosu.dev「Lean's Verified Kernels Make Proof Checking a
+  Team Sport」（2026-10-19）: Lean 4.35 の `lake check`、
+  sandbox 既定、`--paranoid` の5チェッカー。
+  https://0xgosu.dev/blog/lean-verified-kernels-independent-proof-checking/
+- digitaltinnovationscenter.se「Lean's Soundness Bug Turns
+  Proof Checking Into a Diversity Problem」: 2026-07-28 の件、
+  de Moura postmortem 2026-08-01、PR #14577、`--trust=0`
+  でも False が通った。
+  https://digitaltinnovationscenter.se/articles/lean-kernel-soundness-checker-diversity
+- Th0rgal/turbo-lean（GitHub、2026-12-11時点）:
+  SHA-256 `.tlpack`、BLAKE3 provenance receipts、bwrap
+  サンドボックス、KernelGate の拒否リスト、module private
+  early-cutoff。README 抜粋の範囲で確認。動作検証は未実施。
+  https://github.com/Th0rgal/turbo-lean
+- 実測: 本リポジトリ
+  `.lake/build/lib/lean/AxiomLang/{Core,Entry}.trace`
+  （depHash 16桁hex=64bit、Entry.trace は transitive
+  imports を含む）、`lake check --help`（v4.36.0）、
+  `lean --help`（--trust）、本VMでの `lake check` 実行結果
+  （bwrap 起動失敗、--inadvisably-no-sandbox でカーネル
+  リプレイ 240秒タイムアウト）。
+
+### 未確認点
+
+- trust 0 が olean の型まで再検査するか、証明項のみか。
+- `lake check` のカーネルリプレイが本VMで240秒超えた原因
+  （ハングか遅さか）。`--paranoid` の実行時間・適用可否は
+  未測定。
+- turbo-lean の主張は README 抜粋のみ。動作検証なし。
+- 環境監査で `initialize` 登録を検出できるか（環境に残るか）
+  は未検討。
+- Lake doc の版差: 参照した Lake doc は 4.20.0-rc5 版の概念
+  説明と leanprover-community の doc ミラー。v4.36.0 の
+  Lake ソース本文での確認は trace JSON の実測で代替したが、
+  ソース行の直接確認は未実施。
+- クエスト004完了ではない（ロードマップ4未到達）。
