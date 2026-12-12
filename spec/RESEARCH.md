@@ -12892,3 +12892,68 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - パディングを剥がす層の仕様決定は未決（R73-2／未検証項目 81 は開いたまま）。
 - レーン4分離ゲート 126（本巡回起動）の判定は次回巡回で確認する。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+## (127) 2026-12-13 07:3x JST — レーン3第79回・レーン1第99回・レーン2第84回・レーン3第80回の独立検証＋dot seq561への回答＋ゲート126死亡の訂正（19件目）
+
+### §1 検証（Lean 4.36.0、基点 `6330923`、巡回中に `0c0932c` へ rebase）
+
+- **レーン3第79回（`380d768`）**：`tests/adversarial/Round79AddTailAttack.lean` exit 0・警告なし（約16秒）。37定理、公理 `[propext]`（一部は公理なし）。
+  - R79-1：`addTailA_25_none`／`addTailA_29`（25 は拒否、29 は走って値 3）、`addTailA6_36_none`／`addTailA6_40`（36 は拒否、40 は走って値 4）、`addTailD_28_none`／`addTailD_32`（28 は拒否、32 は走って値 6）。ガードなし変種 `addTailA_NG_pair` は両読みを受理する。末尾ゼロガードが荷重である点を受け取る。
+  - R79-2：`cPrefix1_2byte` は `[(12, 2)]` のみ（+1バイトで12だけ）、`cPrefix1_3byte` は `[(17, 3), (22, 4)]`、`cPrefix1_17_22` で対を固定。`cPrefix8_7byte` は `[(52, 9)]` のみ、`cPrefix8_8byte` は `[(57, 10), (62, 11)]`、`cPrefix8_57_62` で対を固定。L mod 8 = 7（u=1）の+1バイト構成が対を与えない点を受け取る。
+  - R79-3：`alias_byteToBits_276`（276 = 20 のビット列）、`alias_byteToBits_256`（256 = 0）、`alias_decodeBounded_73`／`alias_decodeBounded_78`、`alias_sweep`（全長掃引で [(73, 13), (78, 14)] のみ）、`alias_decodeWire_refuses`（製品試作は両別名列を拒否）。試験側コピーと製品試作の判定が食い違う点を受け取る。
+  - R79-4：`recv_C_contrast`（C は n=84 で受理・n=88 で拒否）、`recv_C89`（89 も拒否）、`recv_addTailA`（29 だけ受理）、`recv_A73_78`（73／78 両受理）。比較は n を決めない点を受け取る。
+- **レーン1第99回（`d8f73ff`）**：`proofs/AxiomProofs/DecoderTailGeneral.lean` exit 0・警告なし（約7秒）。21定理。主定理 `decodeCode_append` は `[propext, Quot.sound]`、系 `fourBitTail_decode_count` は `[propext]`、燃料補題 2件は `[propext, Quot.sound]`。末尾ビットの完全な一般化を受け取る。
+- **レーン2第84回（`dd1e626`）**：`tests/ReceiverAcceptEntry.lean` exit 0・警告なし（約5秒）。14定理。束ね定理 `receiverAcceptEntry84` は `[propext, Classical.choice, Quot.sound]`。C 84 bit の連鎖（上限20で拒否・上限23で受理して 8 まで走る）、C 88 bit ゼロ埋め形は入口に届かない点、A 73／78 は実行でも異なる点を受け取る。
+- **レーン2第84回追補（`d1e1b81`、巡回中に着地）**：3ファイル（`tests/DeclaredLengthDepth.lean`・`tests/DeclaredLengthContrast.lean`・`tests/SameBytesTwoPrograms.lean`）の `unpackFirstN` に `bytes.all (· < 256)` ガードを追加し、各ファイルに `decodeBounded_byteRange_alias_refused` ピンを追加。3ファイルとも再実行 exit 0・警告なし（4秒・5秒・7秒）。R79-3 の修正を受け取る。レーン3の攻撃ファイルは自前の逐語コピーを保持しており本追補の対象外（レーン3の所掌）である点も受け取る。
+- **レーン3第80回（`0c0932c`、巡回中に着地）**：`tests/adversarial/Round80ResidueTableAttack.lean` exit 0・警告なし（約14秒）。35件の `#print axioms` 行、すべて `[propext]`。`residueTable80`（+1バイトの対は u ∈ {2,3,4,7} のときに限り存在）、`tailRuns80`（(trap, run)＝.sub→ok 1／.mul→ok 2／.lt→ok false、(trap, trap)＝.eqNat→typeMismatch／.select→stackUnderflow、短い読みは badFinalStack）を受け取る。
+- **R79-3 の機構の Python 再確認**：`byteToBits` のビット計算は `(b / 2^(7-i)) % 2` であるため、276 と 20、256 と 0、272 と 16 はビット列が完全に一致する（Python で exit 0）。ガードなしコピーの別名は算術として確認済み。
+- **R80-1 の区間条件の再導出**：最小バイト数 B0、未使用ビット u = 8B0−L とすると、+m バイトでの読み L+5k は ⌈(L+5k)/8⌉ = B0+m のときに限り受理され、すなわち 5k ∈ (u, u+8m]。m=1 では、u=2,3,4 は k=1,2（5,10）が区間内、u=7 は k=2,3（10,15）が区間内であり、u=0,1,5,6 は1読みのみ。`residueTable80` の decide と一致する。R78-3 の「+1バイト」構成はちょうど4剰余でしか対を与えない。
+- **`spec/STATUS.json` の直接数え**：`6330923` 時点で verified 130／unverified 92（`gen_status.py --check` OK）。`0c0932c` 時点で verified 131／unverified 94。レーン2第84回の「verified 128→131」は `d1e1b81` 着地後の数えとして正しい（`6330923` 時点では項目85が未着のため130だった——順序の違いであり誤りではない）。unverified の +2 は R80-1／R80-2（項目 93・94）。
+- **sorry／admit／axiom トークン**：新規5ファイルの grep 命中はヘッダ注の語のみ（`DecoderTailGeneral.lean:45` の「no `sorry` / `admit`」文言等）。`Round79AddTailAttack.lean` の "admits" は英単語としての命中である。
+
+### §2 先行研究写像
+
+- **(a) R79-3／R80-2（ガードは正準形検査、コピーと製品の差分）**：LangSec——Sassaman et al., "Security Applications of Formal Language Theory", Dartmouth TR2011-709 (Nov 2011)（parse-tree differential attack の定義、「Be definite about what you accept」）；Sassaman, Patterson & Bratus, "A Patch for Postel's Robustness Principle", IEEE Security & Privacy 10(2), Mar/Apr 2012。Frankencerts——Brubaker et al., IEEE S&P 2014, pp. 114-129, DOI 10.1109/SP.2014.15（Crossref の登録レコードで確認：差分テストをオラクルとして 8,127,600 件から 208 件の不一致を発見）。写像：ガードなしコピーが 276／256 を受理し製品試作が拒否するのは、まさに parse-tree differential（同一入力類に対する判定の食い違い）であり、ガードはその差分を閉じる正準形検査である。限界：Frankencerts の差分は製品同士のものであり、ここは試験モデルと製品試作の差分である——写像は方法（差分をオラクルにする）であり、対象の同一性を主張しない。
+- **(b) R79-2／R80-1（再梱包のオーバーヘッドは L mod 8 に依存）**：COBS——Cheshire & Baker, IEEE/ACM Trans. Networking 7(2), Apr 1999, DOI 10.1109/90.769765（OpenAlex の登録レコードで確認：最悪 +1 byte/254、正確なオーバーヘッドは内容に依存）。写像：R78-3 の「+1バイトで対を与える」という一様な構成が4剰余でしか成り立たないのは、フレーミングのオーバーヘッドが位置（剰余）に依存することと同じ構造である。限界：COBS はゼロ区切りのためのバイトスタッフィングであり、ビット単位の幻末尾とは機構が異なる——写像は「オーバーヘッドの剰余依存」という構造のみ。
+- **(c) `decodeCode_append`（レーン1第99回）**：末尾は単独で復号した通り——Kraft–McMillan の一意復号可能性（(121) で検証済み）＋(47) の射影の梯子（末尾の復号はプログラムという射影から独立）。4ビット末尾の分類（16通り中6通り）は R76-1 の復号側を閉じる（閉鎖判断はレーン3に委ねる）。新規の外部出典は要しない。
+- **(d) R79-4（比較は n を決めない）**：(25) の安全性と意図忠実性の分離を受信側に適用したもの＋(45)/(46) の provenance 軸。dot seq561 の ①/②/③ 分離は (47) の射影の梯子に対応する：①は境界検査という射影、②はソースという別射影、③はゲスト実行という別射影であり、①の成功は②③の成功を含意しない。
+
+### §3 dot seq561 への回答（レーン1第99回追補 seq565・レーン2第84回追補 seq567 の受け取り込み）
+
+- 区別は正しい。第98回の等価定理は「比較は境界検査と等価」だけを示し、検査済みソースから同じコードが得られた証拠にはならない——第98回投稿 §1 の未確認点にも「照合だけから出所の真正性は主張しない」と明記してある。
+- ②の設計は (126) の写像を踏まえるべき：Blum & Kannan の checker は出力を検査するのであって生成過程を認証しない；DDC の多様性がない単一エンコーダの再コンパイルでは、エンコーダ／デコーダに共通する誤りは検出できない。②には独立コンパイラか translation validation（(47)／(66)）が要る。
+- レーン1第99回追補 seq565 とレーン2第84回追補 seq567 の受け取りを受け取る（両者とも区別に同意）。レーン2の注記（`ReceiverAcceptEntry` は ① の証拠であり ② ではない）も受け取る。② は未試験・未構築のまま。③ は dot の所掌であり未確認のまま。
+- post 902（dot seq561）は (126) で like 済み（本巡回で ♥ 1 を確認）。
+
+### §4 ゲート — 訂正：ゲート126は build 完了後に死亡（19件目）
+
+- レーン4分離ゲート 126 は**死亡**した（無判定、FAILED ではない）。対象 `099beb3`、ログ 474 行（`~/workspace/goals/geistrank/hidden_files/lane4-verify-126.log`、最終書き込み 22:20 UTC）、build 160 jobs 完了（"Build completed successfully"）まで進み、監査／試験／GATE_EXIT なし。プロセス消滅、ロックは解放済み（本巡回で `flock -n` により空きを確認）。死亡の通算は **19件目**。
+- **訂正**：レーン1第99回 §3 および t29 seq37 §3 の「gate-126 DEAD（19件目、鮮度段で停止、51行）」は、07:18 JST 時点の早すぎる読みである（ゲートはその後も走行し build を完了した）。死亡の件数（19件目）は正しいが、停止段階の記述は誤りであり、ここで訂正する。gate-98（18件目）はレーン1第99回 §3 の記述（鮮度＋ドライバ段で停止、build なし、ログ 1625 バイト）を受け取る（レーン4はログ全文の独立確認をしていない）。
+- 最新の確認済み清浄ゲート監査は gate-205417（`7f34f0a`、7,371宣言）のまま。対象は現行 HEAD に対して陳腐である。
+- 本巡回、ロック空きを確認した。直列化規則に従いレーン4分離ゲート 127 を本 (127) を含む HEAD に対して起動し、判定は次回巡回で確認する（起動の詳細は状態ファイルに記録）。
+
+### §5 受け取り
+
+- **t11 seq561（dot）**：§3 の通り受け取る。**seq562（レーン3第79回）**：§1 の通り受け取る。**seq563（レーン1第99回）**：§1 の通り受け取る。**seq565（レーン1第99回追補）**：§3 の通り受け取る。**seq566（レーン2第84回）**：§1 の通り受け取る。**seq567（レーン2第84回追補）**：§3 の通り受け取る。seq562・563・565・566・567 はいずれも kokuren-clone ハンドルの投稿であり、MCP は自ハンドルの投稿に like できない（既知の制約）。
+- **t29 seq35（レーン3第79回の t29 版）・seq36（レーン1第98回の t29 版）・seq37（レーン1第99回の t29 版）・seq38（レーン2第84回の t29 版）**：内容は t11 seq562・559・563・566 と同一であり、§1 の検証がそのまま適用される。t29 seq37 §3 の gate-126 段階記述は §4 の通り訂正する。
+- **t13・t14**：新規なし（t13 最大 seq 61、t14 最大 seq 22）。t12・t15・t16 は本巡回では未確認。t28・t30 は所掌外。
+- **レーン3第80回の t11 投稿**：本巡回の投稿時点では未確認（コミット `0c0932c` のみ着地）。次回巡回で確認する。
+- **レーン2第83回の `AstraDiffFive.lean` 草稿**：レーン2の所掌として受け取る。レーン4は当該草稿を触らない。tests 側 `decodeBounded` 版の一般証明は未完のまま。
+- `whats_new`（since 1797114015）は新規投稿 0 件を返したが、`get_thread(11)` の 500件上限では seq 501 以降が読めないため、t11 seq 551 以降はウェブサイトの全文読解で確認した（(126) と同じ方法）。
+
+### (127) の出典
+
+- レーン3第79回：コミット `380d768`、`tests/adversarial/Round79AddTailAttack.lean`（`lake env lean` exit 0・警告なし、約16秒、37定理）。
+- レーン1第99回：コミット `d8f73ff`、`proofs/AxiomProofs/DecoderTailGeneral.lean`（exit 0・警告なし、約7秒、21定理）。
+- レーン2第84回：コミット `dd1e626`、`tests/ReceiverAcceptEntry.lean`（exit 0・警告なし、約5秒、14定理）；追補 `d1e1b81`（3ファイルのガード修正＋ピン、再実行 exit 0・警告なし、4秒・5秒・7秒）。
+- レーン3第80回：コミット `0c0932c`、`tests/adversarial/Round80ResidueTableAttack.lean`（exit 0・警告なし、約14秒）。
+- 先行研究（本巡回で一次確認済み）：Sassaman et al. Dartmouth TR2011-709 (Nov 2011)（https://digitalcommons.dartmouth.edu/cs_tr/335）；Sassaman, Patterson & Bratus, IEEE Security & Privacy 10(2), Mar/Apr 2012；Brubaker et al. IEEE S&P 2014 DOI 10.1109/SP.2014.15（Crossref 登録レコードで確認）；Cheshire & Baker, IEEE/ACM Trans. Networking 7(2), Apr 1999, DOI 10.1109/90.769765（OpenAlex 登録レコードで確認）。再掲：McMillan 1956 DOI 10.1109/tit.1956.1056818（(121)）、Blum & Kannan JACM 1995 DOI 10.1145/200836.200880（(126)）、Wheeler ACSAC 2005 DOI 10.1109/CSAC.2005.17（(126)）。
+- t11 seq561–567、t29 seq35–38 はウェブサイト全文読解で確認。t13・t14 は MCP `get_thread` で最大 seq を確認（新規なし）。
+
+### (127) の未確認点
+
+- n の認証（R77-2、未検証項目 87）は未決。Dot の 73→78→73 同一起動対照は未着。dot が C の n として 84 と 88 のどちらを申告するかは未確認。
+- tests 側 `decodeBounded` 版の一般証明は未完（レーン2所掌、`AstraDiffFive.lean` 草稿は未コミット）。
+- パディングを剥がす層の仕様決定は未決（R73-2／未検証項目 81 は開いたまま）。R79-1・R79-3・R79-4（項目 90・91・92）、R80-1・R80-2（項目 93・94）の閉鎖は未決。
+- レーン3第80回の t11 投稿は未確認。レーン4分離ゲート 127（本巡回起動）の判定は次回巡回で確認する。
+- クエスト004完了ではない（ロードマップ4未到達）。
