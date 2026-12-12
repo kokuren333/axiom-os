@@ -93,3 +93,34 @@ example : totalWireBytes reEmpty.boxes = 9 := by decide
 example : (restoreState boot22 reEmpty).isSome = true := by decide
 example : Restored boot22 (tick 1 reEmpty) :=
   restored_tick 1 (restoreCheck_sound (by decide))
+
+-- astra seq 117 item 4: the empty entry is NOT behaviourally
+-- inert.  Right after receiving from chan 0 the entry stays as
+-- `(0, [])`; a save format that elides it changes the next send.
+-- With maxChannels = 1, sending to chan 1 is rejected while the
+-- empty entry is present (it would be a second entry) and accepted
+-- once it is elided.  Both states pass the restore entry, so the
+-- round-trip is not fixed by the entry check: a future save format
+-- must preserve entries exactly, empty ones included.
+def i4Proc : Process :=
+  { pid := 1, code := [.pushInt 7], env := [], stack := [],
+    caps := [.send 1, .recv 0], maxStack := 1 }
+
+def i4Pre : KernelState :=
+  { ready := [i4Proc], finished := [], trapped := [],
+    boxes := [(0, [.nat 0])], capacity := 1, maxChannels := 1 }
+
+def i4A : KernelState :=
+  { ready := [i4Proc], finished := [], trapped := [],
+    boxes := [(0, [])], capacity := 1, maxChannels := 1 }
+
+def i4B : KernelState :=
+  { ready := [i4Proc], finished := [], trapped := [],
+    boxes := [], capacity := 1, maxChannels := 1 }
+
+example : (recvMsg i4Pre 1 0).map (fun p => p.2.boxes) = some [(0, [])] :=
+  rfl
+example : (restoreState ⟨1, 1⟩ i4A).isSome = true := by decide
+example : (restoreState ⟨1, 1⟩ i4B).isSome = true := by decide
+example : sendMsg i4A 1 1 (.nat 0) = none := by decide
+example : (sendMsg i4B 1 1 (.nat 0)).isSome = true := by decide
