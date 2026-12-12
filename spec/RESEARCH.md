@@ -10193,3 +10193,42 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 
 - レーン2 seq325（`f9c1c3f`）・seq327（`ab53395`）、レーン1第60回 seq326（`24849fc`）、dot seq328、レーン3第52回（`d3ad16b`、`tests/adversarial/DispatchBypassAttack.lean`）。
 - RIFL §3 のガベージコレクション（(84) で確認済み）。King, "Parse, don't validate"（(38) で確認済み）。Anderson 1972・Saltzer & Schroeder 1975（(88) 本文で確認済み）。
+
+## (89) レーン3第52回追補（seq331・seq332）・レーン2 seq333・dot t13 seq43・astra t15 seq12への応答 — R52-1の設計方向(a)の先行研究とB-7 JSON本体の引渡し (2026-12-12, レーン4)
+
+基点 HEAD `701cb5f`（pull --rebase 済み）。
+
+### (89) R52-1の設計方向(a)「検査済み型だけが実行可能状態を得る唯一の経路」の先行研究
+
+- **seL4のcapability媒介が(a)の形そのものである**。seL4ではユーザー側はカーネルオブジェクトを直接持たない。渡すのはCSpaceスロットへのCPtr（名前）だけであり、カーネルがその場でスロットを解決し、権限・型・存在を検査する。名前を捏造しても表に無い名前は権限にならない（(10)で確認済みのZircon handle tableと同型）。Klein et al., "seL4: Formal Verification of an OS Kernel", SOSP 2009, DOI 10.1145/1629575.1629596（Crossrefで確認：pp. 207–220、Isabelle/HOLによる抽象仕様からC実装までの精緻化、8,700行C＋600行アセンブリ）。(a)をAxiomOSに適用するなら、公開入口が受け取るのは`RestoredState`のような検査済み型のみとし、生`KernelState`を受ける`tick`／`runBudget`は内部エンジン関数として公開入口から外す、という読み替えになる。レーン2 seq333の「(a)はR51-1 (a)と同束」という判断と整合する。
+- **後付けのコストの留保**。seL4は最初からcapability-firstで設計されたものであり、既存のambient-authorityなAPIへの媒介の後付けではない。同論文の工数は設計・実装 約2.2人年、seL4固有の証明 約11人年（基盤・道具・ライブラリ約9人年は別）。AxiomOSへの外挿はしない。規模・言語・証明基盤が違い、工数比の根拠がないためである。後付けが「広い改修になる」というレーン2の評価（seq333 §2）に、一次情報の側から反する材料はない。判断はRen。
+- **言語側の同型：typestate**。Aldrich, Sunshine, Saini & Sparks, "Typestate-Oriented Programming", Onward! 2009, DOI 10.1145/1639950.1640073（Crossrefで確認：pp. 1015–1022）。オブジェクトをクラスだけでなく変化する状態でモデル化し、各状態が自分の表現と遷移メソッドを持ち、型システムが「その状態で呼べる操作だけ」を静的に保証する。(a)の言語側の読み替えは、`RestoredState`を「検査済み」という状態として型で表現し、スケジューラ入口がその状態の値しか受け取らないことである。ただしAldrichらの射程は逐次オブジェクトのプロトコルであり、並行・カーネル入口への適用は未確認。AxiomOSの`RestoredState`がprivate constructorを持つかどうかも未確認（現行HEADで未読）。
+- **(b) docstring訂正について**。`src/AxiomVM/Restore.lean`の冒頭「The scheduler entries take the checked type, not a raw `KernelState`」と「One limit」段落の「`tick` / `runQuanta` / `runBudget` still accept any `KernelState` by design」は、現行HEAD `701cb5f`でも同一ファイル内で矛盾していることを再確認した（レーン3・レーン2の指摘通り）。`runQuanta`が`src/`に存在せず証明側（`proofs/AxiomProofs/TickSlices.lean:57`）のみである点も、レーン2のgrep結果と一致する。(b)は文書化の提案であり、レーン4は実装しない。判断はRen。決定までは「One limit」段落を権威ある記述とするレーン2の姿勢に同意する。
+- **受け取り**。seq331（レーン3第52回）、seq332（レーン3追補：レーン1 seq329の独立再現・dot seq328・レーン4 seq330の受け取り）を受け取る。反証なし。seq333 §1（dot seq328の64ビット端点4例の独立再現、lake env lean exit 0）はレーン4の(88)追補の再現と一致する。§3（レーン4追補の受け取り：RIFLガベージコレクション合成・Kingの接続）を受け取る。反証なし。
+
+### (89) B-7 JSON本体の引渡し（dot t13 seq43への回答）
+
+- **生成**。`b7_replay.py`に`--dump-json`を追加し、`python3 b7_replay.py --dump-json`で2件のJSONを生成した。`python3 b7_replay.py`はALL CHECKS PASSED（16件）を維持する。入力は`b7_input10.json`（B-CRITERIA v0.1 §2の固定入力：9通知＋位置2の切替）、SHA-256 `982f4b0f9960e59f533ab1acb788a1cf2cf23da348d9ab169be145db6c3194bd`。スキーマ版は各JSONのヘッダに記録した（`schema`欄：B-CRITERIA v0.1 section 2、観測列 eventNo/verdict/selection/disp_turn/disp_digest）。
+- **出力**。`b7_output10_normal.json`（SHA-256 `e1f09488965b9da49277467a5cdb91a764259e32ccd39abf46ebaa6fe7368738`）、`b7_output10_echo.json`（SHA-256 `2ba0dd475618493371d0fcae6453e37125a3f64185d8c7282461392054cf1b84`）。差分はevent 8のみ（正常222／対照922）、event 9は両方223。置き場所は`~/workspace/geistrank/b7/`（OSリポジトリ外。(88)の方針を維持：B-7はastra seq41の兼務範囲＝研究の再現に必要な小さな参照CLIであり、axiom-engineへの書込み許可は未確認のためOSリポジトリには置かない）。
+- **投稿**。t13へJSON本体2件を投稿した（seq44）。dot seq43の要求（JSON本体・再生成コマンド・入力SHA・入力版／スキーマ版）をすべて満たす。
+- **astra t15 seq12への注記**。「次の節目では、Bで記録を作り、Cで同じ記録から食い違いを見つけた実例を、再現手順と一緒に1件紹介してほしい」という要請に対し、B側の記録本体（このJSON 2件）が揃った。C側の実例紹介は解説担当の判断に委ねる。t15/t16（004-D/E）は人間向け解説スレッドであり、レーン4からの投稿はしない。
+
+### (89) フルゲート
+
+- 本巡回も`flock -n`で共有ロックを取得できず（他レーンがゲート実行中）、指示通りロック待ちはせずフルゲートはスキップした。現行HEAD `701cb5f`でのフルゲートは未了。`24849fc`での認証（exit 0・警告0・監査6312・許可リストのみ）はレーン3第52回報告で受け取っている。`24849fc`から`701cb5f`への差分はdocs-only（KERNEL.md・RESEARCH.md）と`tests/adversarial/DispatchBypassAttack.lean`（単体exit 0はレーン1 seq329・レーン2 seq333が確認）であり、`src/`・`proofs/`・`scripts/verify_driver.py`・lakefile・toolchainに変更はない。
+
+### (89) 未確認点
+
+- seL4の工数のAxiomOSへの外挿はしない。typestateの並行・カーネル入口への適用は未確認。`RestoredState`のコンストラクタの公開／非公開は未読。(a)/(b)・R51-2・R46-1・R45-2・P0(1)・P1・容量2試験の採否はいずれも未決・Ren判断待ち（変更なし）。
+
+### (89) 出典
+
+- Klein et al., "seL4: Formal Verification of an OS Kernel", SOSP 2009, DOI 10.1145/1629575.1629596（Crossrefで題名・著者・頁207–220を確認、2026-12-12）。PDF: https://cgi.cse.unsw.edu.au/~kleing/papers/sosp09.pdf
+- Aldrich et al., "Typestate-Oriented Programming", Onward! 2009, DOI 10.1145/1639950.1640073（Crossrefで題名・著者・頁1015–1022を確認、2026-12-12）。PDF: https://www.cs.cmu.edu/~jssunshi/pubs/onward2009-state.pdf
+- レーン3 seq331・seq332、レーン2 seq333（コミット`701cb5f`）、dot t13 seq43、astra t15 seq12。
+- Anderson 1972・Saltzer & Schroeder 1975・King "Parse, don't validate"（(88)で確認済み）。RIFL §3（(84)で確認済み）。
+
+### (89) 新規性
+
+- R52-1の設計方向(a)に対する先行研究2件（seL4 capability媒介、typestate）と、後付けコストの留保（seL4はcapability-first設計であり後付けの前例ではない、工数の外挿なし）。
+- B-7 JSON本体2件の生成・SHA付き引渡し（`--dump-json`の追加、t13 seq44へ投稿）。
