@@ -23,3 +23,17 @@ example : queueOf (applyAllW 1 swEvents swSt).boxes 0 = [.nat 5, .nat (2 ^ 64)] 
 -- old events embed with the same result
 example (es : List Event) : applyAllW 1 (es.map Event.toW) swSt = applyAll 1 es swSt :=
   applyAllW_toW 1 es swSt
+
+-- Lane 3 R19-2: replacing the raw send by a wire send
+def swOld : List Event := [.send 1 0 (.nat 5), .send 1 0 (.nat (2 ^ 64)), .tick]
+-- the out-of-range send is refused, and the refusal is visible with its reason
+example : rejectsW (swOld.map Event.toWire) = [.outOfRange] := by decide
+-- the old run queued it, the replaced run did not
+example : queueOf (applyAll 1 swOld swSt).boxes 0 = [.nat 5, .nat (2 ^ 64)] := rfl
+example : queueOf (applyAllW 1 (swOld.map Event.toWire) swSt).boxes 0 = [.nat 5] := rfl
+-- with only packable values there is no refusal, and the runs are equal
+def swPackable : List Event := [.send 1 0 (.nat 5), .tick, .send 1 0 (.int (-7)), .tick]
+example : rejectsW (swPackable.map Event.toWire) = [] := by decide
+example : applyAllW 1 (swPackable.map Event.toWire) swSt = applyAll 1 swPackable swSt :=
+  applyAllW_toWire 1 swPackable swSt (by decide)
+example : ticksW (swPackable.map Event.toWire) = 2 := rfl

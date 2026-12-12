@@ -42,3 +42,17 @@ example : checkBoot restoreCandidateB = true ∧ checkRestore restoreCandidateB 
   ⟨checkBoot_restoreCandidateB, checkRestore_restoreCandidateB⟩
 example : ¬ WireFormed restoreCandidateA := not_wireFormed_restoreCandidateA
 example : WireFormed restoreCandidateB := wireFormed_restoreCandidateB
+
+-- Lane 3 R19-1: a candidate that declares large limits passes checkRestore,
+-- but not checkRestoreAt with the host's limits (capacity 1, 1 channel)
+def rcBig : KernelState :=
+  { ready := [], finished := [], trapped := [],
+    boxes := [(0, [.nat 0]), (1, [.nat 0]), (2, [.nat 0])],
+    capacity := 1000, maxChannels := 1000 }
+example : checkRestore rcBig = true := by decide
+example : totalWireBytes rcBig.boxes = 27 := by decide
+example : checkRestoreAt 1 1 rcBig = false := by decide
+example : checkRestoreAt 1000 1000 rcBig = true := by decide
+-- with host limits the bound is in the host's numbers
+example : totalWireBytes rcGood.boxes ≤ 9 * 2 * 4 := checkRestoreAt_bytes_le (st := rcGood) (by decide)
+example : checkRestoreAt 4 1 rcGood = false := by decide

@@ -317,6 +317,7 @@ Kernel の定義、`checkBoot` / `admitBoot`、検証器は変えていない。
 - `pidsFresh_of_bootWellFormed`: 起動不変条件 `BootWellFormed`（5ab184d）から `PidsFresh` が出る。よって `admitBoot` を通った状態からは `schedule_independent_fresh` がそのまま使える。履歴の一意性は `checkBoot` が見ないので、`HistoryFresh` は出ない。
 - `restoreCandidateA`（1チャネルに `.nat (2^64)`）と `restoreCandidateB`（全値が符号化可能だが `maxChannels = 1` に2チャネル）は `checkBoot` を通るが、前者は `WireFormed` でなく、後者はチャネル数の上限を超え、送信フレームの合計が18バイトで `9 * maxChannels * capacity = 9` を超える。`checkBoot_not_bytes_bound`: `checkBoot` だけからバイト上限を導く定理は成り立たない。
 - 案 `checkRestore`: `checkBoot` に、履歴の一意性、全キュー値の `packValue` 成功、`boxes.length ≤ maxChannels` を足した有限走査。`checkRestore_sound` で `BootWellFormed ∧ HistoryFresh ∧ WireFormed ∧ boxes.length ≤ maxChannels`、`checkRestore_bytes_le` でバイト上限が出る。上の2候補と U-3 の状態は拒否する。**どこにも配線していない**。復元時に全件検査するか、証拠付きの状態だけを受けるかは Ren の判断（93番）。
+- ホスト上限への結び付け（反証R19-1への応答）: `checkRestore_bytes_le` の右辺は候補自身の `capacity` / `maxChannels` なので、大きな上限を申告した状態は大きなキューのまま通る。`checkRestoreAt cap ch` は加えて `capacity ≤ cap` と `maxChannels ≤ ch` を求め、`checkRestoreAt_bytes_le` で上限がホストの数 `9 * ch * cap` になり、`checkRestoreAt_channels_le` でチャネル数も `ch` 以下。R19-1 の形の例（申告1000/1000、3チャネル、27バイト）は `checkRestore` を通るが `checkRestoreAt 1 1` で拒否される（テスト）。これも案で、配線と「上書きか拒否か」の選択は Ren 判断。
 
 ### スケジューラの有界待ち（位置の単調性、`proofs/AxiomProofs/SchedulerWait.lean`）
 
@@ -328,7 +329,7 @@ Kernel の定義、`checkBoot` / `admitBoot`、検証器は変えていない。
 
 対象外: 実時間、待つ間に他プロセスが実行する命令数（各 `tick` の量子に依存）、主体単位の公平性（spawn による希釈）、`revokeCap` / `grantCap`、比例配分。
 
-**送信を sendWire に移しても対象は狭まらない（`proofs/AxiomProofs/SchedulerWaitWire.lean`、スレッド11の93番の項目2）。** `Event` と `applyAll` は変えず、生の送信と `sendWire` の両方を持つ `EventW` を別に置いた。`bounded_waitW`: tick・spawn・生送信・`sendWire`・受信を任意に混ぜても、位置 `k` のプロセスは tick がちょうど `k` 回で先頭に来て、記録は同じ。`applyAllW_toW` / `ticksW_toW`: 旧 `Event` は同じ結果・同じ tick 数で埋め込めるので、旧定理は `sendWire` を含まない特別な場合（`bounded_wait_via_W`）。移行が「置き換え」でも「並置」でも有界待ちの範囲は保たれる。対象外は従来どおり、準備列の権能リストを書き換える `grantCap` / `revokeCap` と公開層の `grantDelegated` / `revokeHeldCap`（位置は変わらないが記録が変わる）。
+**送信を sendWire に移しても対象は狭まらない（`proofs/AxiomProofs/SchedulerWaitWire.lean`、スレッド11の93番の項目2）。** `Event` と `applyAll` は変えず、生の送信と `sendWire` の両方を持つ `EventW` を別に置いた。`bounded_waitW`: tick・spawn・生送信・`sendWire`・受信を任意に混ぜても、位置 `k` のプロセスは tick がちょうど `k` 回で先頭に来て、記録は同じ。`applyAllW_toW` / `ticksW_toW`: 旧 `Event` は同じ結果・同じ tick 数で埋め込めるので、旧定理は `sendWire` を含まない特別な場合（`bounded_wait_via_W`）。移行が「置き換え」でも「並置」でも有界待ちの範囲は保たれる。ただしこれは待ち順の定理についてで、置き換えが配送まで同じという主張ではない（反証R19-2の指摘どおり）。置き換え `Event.toWire`（生の送信を `sendWire` に）で変わるのは、符号化できない値の拒否だけ。`sendWire_apply_refused`: 拒否された送信は状態を変えず、理由は `out_of_range`。`rejectsW` は実行中の拒否を順に並べて見えるようにし、`applyAllW_toWire`: 拒否が一つもなければ置き換えた実行は旧実行と状態まで一致する（`ticksW_toWire` で tick 数も同じ）。権能なしなど状態による失敗は両経路で同じ（`sendWire_eq_sendMsg_of_pack`）。拒否を実行の記録に残すかどうか（カーネルの事象記録の変更）はレーン2と Ren の判断で、ここでは記録を外から計算できることまでを示した。対象外は従来どおり、準備列の権能リストを書き換える `grantCap` / `revokeCap` と公開層の `grantDelegated` / `revokeHeldCap`（位置は変わらないが記録が変わる）。
 
 ### 機械可読な停止理由（`src/AxiomVM/StopReason.lean`）
 

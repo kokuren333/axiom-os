@@ -250,4 +250,38 @@ theorem checkRestore_restoreCandidateA : checkRestore restoreCandidateA = false 
 theorem checkRestore_restoreCandidateB : checkRestore restoreCandidateB = false := by
   decide
 
+
+/-! ### Host limits (Lane 3 R19-1)
+
+`checkRestore_bytes_le` bounds the bytes by the candidate's own
+`capacity` and `maxChannels`, so a snapshot that declares large limits
+passes with large queues.  `checkRestoreAt cap ch` also demands that the
+declared limits are within the host's, and then the bound is in the
+host's numbers.  Still a proposal: nothing calls it. -/
+
+def checkRestoreAt (cap ch : Nat) (st : KernelState) : Bool :=
+  checkRestore st && decide (st.capacity ≤ cap) && decide (st.maxChannels ≤ ch)
+
+theorem checkRestoreAt_sound {cap ch : Nat} {st : KernelState}
+    (h : checkRestoreAt cap ch st = true) :
+    checkRestore st = true ∧ st.capacity ≤ cap ∧ st.maxChannels ≤ ch := by
+  simpa [checkRestoreAt, Bool.and_eq_true, decide_eq_true_eq, and_assoc] using h
+
+/-- The byte bound in the host's limits. -/
+theorem checkRestoreAt_bytes_le {cap ch : Nat} {st : KernelState}
+    (h : checkRestoreAt cap ch st = true) :
+    totalWireBytes st.boxes ≤ 9 * ch * cap := by
+  obtain ⟨hr, hc, hm⟩ := checkRestoreAt_sound h
+  have hb := checkRestore_bytes_le hr
+  have h1 : 9 * st.maxChannels * st.capacity ≤ 9 * ch * cap :=
+    Nat.mul_le_mul (Nat.mul_le_mul_left 9 hm) hc
+  exact Nat.le_trans hb h1
+
+/-- The channel count is within the host's limit too. -/
+theorem checkRestoreAt_channels_le {cap ch : Nat} {st : KernelState}
+    (h : checkRestoreAt cap ch st = true) : st.boxes.length ≤ ch := by
+  obtain ⟨hr, -, hm⟩ := checkRestoreAt_sound h
+  obtain ⟨-, -, -, hlen⟩ := checkRestore_sound hr
+  exact Nat.le_trans hlen hm
+
 end AxiomVM.Kernel

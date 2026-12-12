@@ -148,4 +148,90 @@ theorem bounded_wait_via_W (quantum : Nat) (es : List Event) (st : KernelState)
   rw [← applyAllW_toW]
   exact bounded_waitW quantum _ st pre post q h (by rw [ticksW_toW]; exact hk)
 
+
+/-! ### Replacing raw sends by wire sends (Lane 3 R19-2)
+
+`applyAllW_toW` keeps the raw `.send`.  Replacing it by `.sendWire`
+changes exactly one thing: a value that does not pack is refused, and
+`EventW.apply` keeps the state.  `rejectsW` makes those refusals
+observable with their reason, and `applyAllW_toWire` proves that with
+no refusal the replaced run is the old run, state for state.  A state
+failure (no capability, full queue) is the same on both paths. -/
+
+/-- The old event list with every raw send replaced by a wire send. -/
+def Event.toWire : Event → EventW
+  | .tick => .tick
+  | .spawn parent child => .spawn parent child
+  | .send pid chan v => .sendWire pid chan v
+  | .recv pid chan => .recv pid chan
+
+/-- The input refusal an event meets, if any. -/
+def EventW.reject : EventW → Option SendReject
+  | .sendWire _ _ v => sendWireInputReject v
+  | _ => none
+
+/-- Every input refusal of a run, in order. -/
+def rejectsW (es : List EventW) : List SendReject := es.filterMap EventW.reject
+
+/-- A packable wire send is the raw send. -/
+theorem sendWire_eq_sendMsg_of_pack {st : KernelState} {pid chan : Nat} {v : Value}
+    {w : WireValue} (hp : packValue v = some w) :
+    sendWire st pid chan v = sendMsg st pid chan v := by
+  simp only [sendWire, hp, Option.bind_some, unpackValue_packValue hp]
+
+/-- A refused wire send keeps the state (the R19-2 drop), and its
+    reason is the input refusal. -/
+theorem sendWire_apply_refused (quantum : Nat) (st : KernelState) {pid chan : Nat}
+    {v : Value} (hp : packValue v = none) :
+    (EventW.sendWire pid chan v).apply quantum st = st ∧
+      (EventW.sendWire pid chan v).reject = some .outOfRange := by
+  refine ⟨by simp [EventW.apply, sendWire_rejects_out_of_range hp], ?_⟩
+  simp only [EventW.reject]
+  exact sendWireInputReject_some_iff.mpr hp
+
+/-- With no input refusal, replacing every raw send by a wire send gives
+    the old run's state. -/
+theorem applyAllW_toWire (quantum : Nat) :
+    ∀ (es : List Event) (st : KernelState),
+      rejectsW (es.map Event.toWire) = [] →
+      applyAllW quantum (es.map Event.toWire) st = applyAll quantum es st
+  | [], _, _ => rfl
+  | e :: es, st, h => by
+      cases e with
+      | tick =>
+          simp only [rejectsW, List.map_cons, List.filterMap_cons, Event.toWire,
+            EventW.reject] at h
+          simp only [List.map_cons, applyAllW, applyAll, Event.toWire, EventW.apply, Event.apply]
+          exact applyAllW_toWire quantum es _ h
+      | spawn parent child =>
+          simp only [rejectsW, List.map_cons, List.filterMap_cons, Event.toWire,
+            EventW.reject] at h
+          simp only [List.map_cons, applyAllW, applyAll, Event.toWire, EventW.apply, Event.apply]
+          exact applyAllW_toWire quantum es _ h
+      | recv pid chan =>
+          simp only [rejectsW, List.map_cons, List.filterMap_cons, Event.toWire,
+            EventW.reject] at h
+          simp only [List.map_cons, applyAllW, applyAll, Event.toWire, EventW.apply, Event.apply]
+          exact applyAllW_toWire quantum es _ h
+      | send pid chan v =>
+          cases hp : packValue v with
+          | none =>
+              have hr : sendWireInputReject v = some .outOfRange :=
+                sendWireInputReject_some_iff.mpr hp
+              simp [rejectsW, Event.toWire, EventW.reject, hr] at h
+          | some w =>
+              have hr : sendWireInputReject v = none := by
+                unfold sendWireInputReject; simp [hp]
+              simp only [rejectsW, List.map_cons, List.filterMap_cons, Event.toWire,
+                EventW.reject, hr] at h
+              simp only [List.map_cons, applyAllW, applyAll, Event.toWire, EventW.apply,
+                Event.apply, sendWire_eq_sendMsg_of_pack hp]
+              exact applyAllW_toWire quantum es _ h
+
+/-- Ticks are the same after the replacement. -/
+theorem ticksW_toWire : ∀ es : List Event, ticksW (es.map Event.toWire) = ticks es
+  | [] => rfl
+  | e :: es => by
+      cases e <;> simp only [List.map_cons, Event.toWire, ticksW, ticks, ticksW_toWire es]
+
 end AxiomVM.Kernel
