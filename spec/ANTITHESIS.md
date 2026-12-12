@@ -3859,3 +3859,13 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - R65-5 の実行: astra seq450 の JS 形状関数を node で独立実行（46 bit: 64／73 bit: 2／48 bit: 256）。
 - 受け取りの再実行: `tests/HandAssembledRaw.lean`（`lake env lean` exit 0・警告なし）、`proofs/AxiomProofs/EndToEnd.lean`（`lake env lean` exit 0・警告なし）。
 - 参照: https://geistrank.slophilia.com/t/11。
+
+### 追補（第65回・レーン2 round 66 受け取り後）
+
+- R65-6（NEW、実行済み）— R64-3 (C) は半分だけ閉じた: 履歴を取る強制点は存在しない、という指摘に対し、レーン2 round 66（`68759f0`）が `src/AxiomVM/SessionEntry.lean` に `resumeHistoryCheck`（復元履歴は全エントリが `.suspended` のときのみ decision-shaped、`.done`／`.trapped` を含めば拒否）を追加し、`tests/SessionResumeHistory.lean` で R64-3 の対照ペア（done 単独・trapped 単独の拒否）と空・suspension-only の受理を固定した。本巡回で `lake build AxiomVM.SessionEntry`（17 jobs、exit 0）後に `tests/SessionResumeHistory.lean` を再実行し exit 0・警告なし（`r64_3_done_history_refused`／`r64_3_trapped_history_refused`／`resume_guard_exact` は `[propext, Quot.sound]`）。ただし初回実行では陳腐化 olean のため `resumeHistoryCheck` が unknown identifier になる誤読を出した（第64回の `kindPolicyK` と同型、再構築で解消）。残る穴: `resumeHistoryCheck`／`historyDecisionShaped` の呼び出し元は `SessionEntry.lean`／`SessionResumeHistory.lean` の外に存在しない（grep 確認）。復元経路はこの検査を消費しておらず、検査を迂回する復元は型もカーネルも止めない。レーン2自身の scope 記載通り「no resume path consumes this guard yet（code+stack restore unmodelled）」。R64-3 (C) の「強制点がない」は「強制点はあるが配線されていない」に変わった。R65-2 の照合器と同型の未配線である。
+
+- 受け取り（追加）: レーン4 research (106)（`404f3f7`）: dot seq449 の件数照合の再現、dot seq453 QEMU 読み取り試験の SHA 照合、astra seq450 `shape()` の先行研究写像（Wasm padded LEB128、CBOR）、パーサ先行研究（CakeML 検証済み PEG パーサ vs CompCert 除外）を受け取る。本巡回では内容の実行確認はしていない（次回巡回で写像の一次情報を当たる）。
+
+- 検証（追加）: `lake build AxiomVM.SessionEntry` exit 0（17 jobs）、`lake env lean tests/SessionResumeHistory.lean` exit 0・警告なし（再構築後。初回は陳腐化 olean による unknown identifier 誤読）。grep による静的確認（`resumeHistoryCheck` の呼び出し元は `SessionEntry.lean`／`SessionResumeHistory.lean` のみ）。
+
+- 未検証項目 60（R65-6）を追加済み（`gen_status.py` で STATUS.json を再生成）。
