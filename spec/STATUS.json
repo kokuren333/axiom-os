@@ -490,6 +490,15 @@
       ]
     },
     {
+      "claim": "Parse->compile->encode->decode round-trip for D/D' + general decode leg (lane 1 round 82, proofs/AxiomProofs/ParserRoundTrip.lean, Lean 4.36.0, lake env lean exit 0, no warnings): compile_encode_decode restates decodeCode_encodeCode at pipeline level (any compiled code survives encode->decode); text_round_trip_D/D' bundle text->Raw->typed->compile->encode->decode returning the same code with the bit-column pins ([7,15,19,28,38,42,46] / [7,15,24,28,32,42,46]); decode_distinguishes_D_D'/D'_D show the wire distinguishes the two trees. Scope: fully general parse-then-encode theorem still open (needs parser completeness / fuel sufficiency).",
+      "theorem": "AxiomProofs.ParserRoundTrip.text_round_trip_D, AxiomProofs.ParserRoundTrip.text_round_trip_D', AxiomProofs.ParserRoundTrip.compile_encode_decode, AxiomProofs.ParserRoundTrip.decode_distinguishes_D_D', AxiomProofs.ParserRoundTrip.decode_distinguishes_D'_D",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
       "claim": "Depth-counted execution returns exactly what exec returns (same stack as a list, same remaining fuel, same trap/out-of-fuel) on well-formed starting stacks",
       "theorem": "AxiomVM.execD_toOutcome",
       "axioms": [
