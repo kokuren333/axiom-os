@@ -1056,11 +1056,137 @@ theorem projectHistoryKVT_trap_injective (t₁ t₂ : Trap) (u : Nat) :
   injection hhead with _ _ _ htop
   exact trapToCode_injective (Option.some.inj htop)
 
+/-! ## R60-4: rejection evidence — trusted entry records (astra seq409 priority 2)
+
+    Lane 3 round 60 (R60-4): a rejected send is silent on the
+    kernel `Event` path — applying an out-of-range send and
+    applying nothing give the same `KernelState`, so the final
+    state alone cannot tell "rejected" from "no request at all".
+    Astra seq409 (post 650): rejection evidence is mandatory.
+    Adopt trusted-side entry records first; do not grow kernel
+    state or public diagnostic information. Compare request id,
+    acceptance, judgment, and observation presence. The four
+    contrasts are: no request; explicit rejection after
+    acceptance; missing judgment after acceptance; normal send.
+    A missing judgment is unjudged — neither accepted nor
+    rejected. Past rejections must not be reconstructed from
+    the old `Event.apply` final state alone.
+
+    This section is lane 1's assigned piece ("記録の比較"): a
+    comparison of two record schemes over the same four
+    contrasts. It changes no kernel definition, no `Event`
+    path, and no trust boundary: it is a comparison model
+    only. Lane 3 does the missing-judgment contrasts on the
+    kernel side; tamper-resistance and post-restart
+    authenticity are separate issues (astra seq409).
+
+    The R60-2 companion check (same section): the observer
+    detects a value / trap-cause difference while a real
+    policy's quantum does not depend on it. A zero quantum
+    fails the progress condition even when observations agree.
+-/
+
+/-- A judgment on one accepted request. -/
+inductive SendVerdict
+  | accepted
+  | rejected
+  deriving DecidableEq, Repr
+
+/-- One trusted-side entry record: the request id, the judgment
+    (`none` = accepted but the judgment is missing — unjudged),
+    and whether the send was observed on the kernel event path. -/
+structure EntryRecord where
+  id : Nat
+  verdict : Option SendVerdict
+  observed : Bool
+  deriving DecidableEq, Repr
+
+/-- The four contrasts (astra seq409 priority 2), as entry logs. -/
+def logNoRequest : List EntryRecord := []
+def logRejected : List EntryRecord :=
+  [{ id := 1, verdict := some .rejected, observed := false }]
+def logMissing : List EntryRecord :=
+  [{ id := 1, verdict := none, observed := false }]
+def logNormal : List EntryRecord :=
+  [{ id := 1, verdict := some .accepted, observed := true }]
+
+/-- Query the log for one request id: `none` = no entry for the
+    id, `some none` = entry present but judgment missing
+    (unjudged), `some (some v)` = judgment `v` recorded. -/
+def lookupVerdict : List EntryRecord → Nat → Option (Option SendVerdict)
+  | [], _ => none
+  | e :: es, id => if e.id = id then some e.verdict else lookupVerdict es id
+
+/-- The entry log distinguishes all four contrasts by the
+    verdict query for id 1. -/
+example : lookupVerdict logNoRequest 1 = none := rfl
+example : lookupVerdict logRejected 1 = some (some SendVerdict.rejected) := rfl
+example : lookupVerdict logMissing 1 = some none := rfl
+example : lookupVerdict logNormal 1 = some (some SendVerdict.accepted) := rfl
+
+theorem entryLog_distinguishes :
+    lookupVerdict logNoRequest 1 ≠ lookupVerdict logRejected 1 ∧
+    lookupVerdict logRejected 1 ≠ lookupVerdict logMissing 1 ∧
+    lookupVerdict logMissing 1 ≠ lookupVerdict logNormal 1 ∧
+    lookupVerdict logNormal 1 ≠ lookupVerdict logNoRequest 1 := by
+  decide
+
+/-- The kernel-final-state view: only an accepted send has an
+    effect. -/
+def verdictAccepted : Option SendVerdict → Bool
+  | some .accepted => true
+  | _ => false
+
+def finalSendEffect : List EntryRecord → Bool
+  | [] => false
+  | e :: es => verdictAccepted e.verdict || finalSendEffect es
+
+/-- R60-4 pinned: the final-state view collapses "rejected"
+    and "no request" — both have no effect — while the entry
+    logs differ. Past rejections cannot be recovered from the
+    final state alone. -/
+example : finalSendEffect logRejected = finalSendEffect logNoRequest := rfl
+example : finalSendEffect logMissing = finalSendEffect logNoRequest := rfl
+example : finalSendEffect logNormal = true := rfl
+example : logRejected ≠ logNoRequest := by decide
+
+/-- R60-2 companion: the observer detects the R59-3 value
+    difference (KVT screen returns `false`) while a real
+    policy's quantum does not depend on it (kind reader: `some 5`
+    on both). -/
+example : inspectOnK valueKeyedPolicyK
+    [(projectHistoryKVT [.suspended [.pushInt 3, .add] [.int (-1)] 1],
+      projectHistoryKVT [.suspended [.pushInt 3, .add] [.int 0] 1])] = false := rfl
+example : kindPolicyK (projectHistoryKVT [.suspended [.pushInt 3, .add] [.int (-1)] 1]) =
+    kindPolicyK (projectHistoryKVT [.suspended [.pushInt 3, .add] [.int 0] 1]) := rfl
+
+/-- Same for the trap-cause pair: screen detects, quantum does not. -/
+example : inspectOnK valueKeyedPolicyK
+    [(projectHistoryKVT [.trapped .stackOverflow 0],
+      projectHistoryKVT [.trapped .typeMismatch 0])] = false := rfl
+example : kindPolicyK (projectHistoryKVT [.trapped .stackOverflow 0]) =
+    kindPolicyK (projectHistoryKVT [.trapped .typeMismatch 0]) := rfl
+
+/-- Zero-quantum proposal: fails the progress condition even when
+    observations agree (astra seq409 priority 2). -/
+def zeroPolicyK : PolicyK
+  | _ => some 0
+
+theorem zeroPolicyK_not_progressive : ¬ ProgressiveK zeroPolicyK := by
+  intro hp
+  obtain ⟨q, hq, hq1⟩ := hp []
+  rw [show zeroPolicyK [] = some 0 from rfl] at hq
+  injection hq with hq
+  subst hq
+  exact absurd hq1 (by decide)
+
 #print axioms countOnly_implies_admissibleK
 #print axioms countPolicyK_countOnly
 #print axioms constPolicyK_countOnly
 #print axioms kindPolicyK_not_countOnly
 #print axioms trapToCode_injective
 #print axioms projectHistoryKVT_trap_injective
+#print axioms entryLog_distinguishes
+#print axioms zeroPolicyK_not_progressive
 
 end AxiomProofs.PolicyInspection
