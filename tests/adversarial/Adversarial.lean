@@ -3,6 +3,7 @@ import AxiomProofs.Soundness
 import AxiomProofs.Checker
 import AxiomProofs.Completeness
 import AxiomVM.Kernel
+import AxiomProofs.FuelMono
 
 /-!
 # Lane 3 adversarial tests (attacked commit: 3cc9cdb)
@@ -286,3 +287,71 @@ example :
     (sendMsg st 4 7 (.nat 1)).isNone = true
       ∧ (recvMsg st 4 7).isNone = true := by
   decide
+
+/-! ## Round 4: fuel is a path budget, not a total-step budget
+
+Attacked commits `56a8c35` (fuel-bounded evaluation) and `8a3ea52`
+(fuel monotonicity + output magnitude cap).  See
+`spec/ANTITHESIS.md` §I.
+
+`evalFuel` hands the *same* decremented fuel `n` to every
+subevaluation (both operands, function, argument, closure body),
+and `loopFuel` hands `n` both to the iteration body and to the
+remaining iterations: consumed fuel is never threaded through
+siblings or iterations.  Fuel therefore bounds the length of one
+evaluation *path*, not the total number of steps.  The examples
+below pin the gap at machine-checked scale; larger instances were
+measured by `#eval` (20×20 = 400 increments succeed at fuel 44;
+10×10×10 = 1000 increments at fuel 35) and are recorded in §I. -/
+
+private def fuelAsInt : Option (Value .int) → Option Int
+  | some (.int n) => some n
+  | _ => none
+
+private def fuelNested5 : Expr [] .int :=
+  .repeat (.litNat 5)
+    (.lam (.repeat (.litNat 5)
+      (.lam (.add (.var .zero) (.litInt 1))) (.var .zero)))
+    (.litInt 0)
+
+-- Attack SUCCEEDED: 25 increments (plus the surrounding node
+-- evaluations) complete under fuel 14.  If fuel bounded total
+-- steps, 25 increments alone would need fuel ≥ 25.
+example : fuelAsInt (evalFuel 14 fuelNested5 .nil) = some 25 := by
+  simp [fuelNested5, fuelAsInt, evalFuel, loopFuel, Var.lookupV]
+
+private def fuelSquare10 : Expr [] .int :=
+  .repeat (.litNat 10) (.lam (.mul (.var .zero) (.var .zero)))
+    (.litInt 2)
+
+-- Attack SUCCEEDED (value size, disclosed in STATUS but quantified
+-- here): fuel 13 produces 2^1024.  One `mul` step is charged the
+-- same as one `add` step regardless of operand bit-length.
+set_option exponentiation.threshold 2048 in
+example :
+    fuelAsInt (evalFuel 13 fuelSquare10 .nil) = some (2 ^ 1024) := by
+  simp [fuelSquare10, fuelAsInt, evalFuel, loopFuel, Var.lookupV]
+
+-- Attack SUCCEEDED against the output cap's intent: a closure
+-- capturing a huge integer has magnitude `none`, so
+-- `runClosedFuelCapped` passes it at any cap, including 0.  The
+-- returned value still carries the huge magnitude in its
+-- environment.  (Cap theorem itself is not refuted: it explicitly
+-- leaves closures uncapped.)
+example :
+    (Value.closure (Γ := [.int]) (.cons (.int (2 ^ 1024)) .nil)
+      (.var (.succ .zero)) : Value (.arrow .int .int)).magnitude
+      = none := rfl
+
+/- Attacks that FAILED in round 4 (scope: the stated theorems):
+a single loop whose count exceeds the fuel is refused, and the
+gate still rejects ill-typed submissions at any fuel.  Fuel
+soundness/completeness/monotonicity were not broken. -/
+example :
+    loopFuel (.add (.var .zero) (.litInt 1)) .nil 100 50
+        (.int 0) = none :=
+  loopFuel_none_of_lt _ _ _ (by omega)
+
+example :
+    fuelAsInt (runClosedFuel 1000 100 .int
+      (.add (.litInt 1) (.litBool true))) = none := by decide
