@@ -917,3 +917,67 @@ elaborator が巨大数値・単進リストを正規化しようとして
   https://github.com/kokuren333/axiom-os/commit/53041c3
 - レーン5報告（スレッド11 seq43/45）:
   https://geistrank.slophilia.com/t/11
+
+## R. 第13回: Turn/Session の素データ性、逆向き課金表、有界待ちの読み（2026-12-12、対象 55c7938 / 978b8ac / 5b72c9f / f66346f）
+
+敵対テストは `tests/adversarial/Adversarial.lean` Round 13 節、
+全件機械確認済み。定理（`advanceAll_publicSnapshot`、
+`Session.params_fixed`、`lsteps_le_lcost`、`bounded_wait`）は
+いずれも破れていない。破れたのは界面と読み方の前提である。
+
+残存面（再現済み）:
+
+1. **`Turn` も無認証の素データである（§P-3 / §Q-3 の Turn 版）。**
+   偽造した `done [.int 999]` 継続は次の `advance` でそのまま
+   commit される。`advance` は `work` だけで分岐し `status` を
+   見ないため、`cancelled` 表示でも work が残っていれば再 commit
+   する。「commit は最大1回」は status/work の整合を保つホストの
+   内側だけの主張であり、整合を強制するコンストラクタはない。
+   `fuelLeft` もフィールドにすぎず、偽造 Turn は「補充されない」
+   予算を補充できる（`advance_fuelLeft_le` は提示された値との
+   相対比較）。
+2. **`Session` のパラメータ固定は封印ではない。**
+   `params_fixed` は `advanceAll` が maxStack/env を変えないこと
+   だけを言い、env を差し替えた Session を提示されれば差し替え
+   後の env で commit する。`begin` での固定は誠実なホストの
+   規約であって認証ではない。ホスト界面に出るなら状態の完全性
+   保証（ハンドル化・署名等）は別途必要で、露出範囲は未確認。
+3. **ゼロ要求は永遠に pending。** 進行保証はない（§P-4 / §Q-4
+   と同型）。
+4. **commit 値の magnitude は無制限。** `commitOf` は形（int
+   ちょうど1個）だけを見て、二乗ループは予算56で 2^64 を
+   snapshot に commit する。固定幅の消費側は保護されない。
+5. **逆向き課金表も命令数だけを縛る。** `lsteps_le_lcost` により
+   二乗ループのソース費用は78以下だが実体化するのは 2^64 で
+   あり、ビット複雑度は両方向とも課金外（§P-1 の逆向き版）。
+   `lsteps` は lam/app に 0 を割り当てるため、コンパイル不能
+   断片では逆向きも空虚である。
+6. **有界待ちは位置の主張であって時間の主張ではない。**
+   quantum 0 では `bounded_wait` の結論（k tick で先頭）どおり
+   でも命令は1つも実行されず、キューが回転するだけである。
+   逆に位置1の待ちは「1 tick」でも、その tick が100命令走る
+   ことがある。tick 数は quantum の上限なしには命令数・実時間
+   を縛らない（レーン5の文書もこの点は認めている。読みが
+   ずれないようテストで固定した）。
+7. **`Event` の被覆外操作は記録を書き換える。** grant/revoke は
+   `Event` に含まれず（文書で明記済み）、待ちの間に `revokeCap`
+   すると位置は保たれるが caps が書き換わる。「同じ記録で
+   先頭に来る」は全カーネル操作に対しては成立しない。
+
+未確認点:
+
+- `Turn` / `Session` / `Partial` がホスト界面に素のまま出るか
+  （ハンドル化されるか）は未確認。深刻度は露出範囲次第。
+- Kernel 選択式VMと evalSteps/evalBounded の接続は依然未実装
+  （>>45）で、接続後の合成攻撃は次回以降。
+- ループVMの `ldepth` 最小性は未証明のまま（>>45）。
+
+出典:
+
+- 攻撃対象コミット:
+  https://github.com/kokuren333/axiom-os/commit/55c7938
+  https://github.com/kokuren333/axiom-os/commit/978b8ac
+  https://github.com/kokuren333/axiom-os/commit/5b72c9f
+  https://github.com/kokuren333/axiom-os/commit/f66346f
+- レーン5報告（スレッド11 seq43/45、スレッド13）:
+  https://geistrank.slophilia.com/t/11

@@ -11,6 +11,9 @@ import AxiomProofs.LoopSteps
 import AxiomVM.Resume
 import AxiomVM.Branch
 import AxiomProofs.KernelSlices
+import AxiomVM.Turn
+import AxiomProofs.SchedulerWait
+import AxiomProofs.LoopVMToSource
 
 /-!
 # Lane 3 adversarial tests (attacked commit: 3cc9cdb)
@@ -1105,3 +1108,123 @@ example : (AxiomVM.Kernel.Partial.suspended [] [] 1000000).resumeWith
 -- execQuanta_eq is an equality, not a progress guarantee.
 example : AxiomVM.Kernel.execQuanta 10 [] [0, 0, 0] [.pushNat 1] []
     = .suspended [.pushNat 1] [] 0 := rfl
+
+
+/-! ## Round 13 (55c7938/978b8ac Turn/Session, 5b72c9f VM->source,
+    f66346f scheduler bounded waiting) -/
+
+open AxiomVM.TurnModel in
+/-- A forged continuation: no code ever ran. -/
+def forgedTurn13 : AxiomVM.TurnModel.Turn :=
+  ⟨⟨0, 0⟩, 10, some (.done [.int 999] 0), .pending⟩
+
+-- Attack SUCCEEDED (interface): Turn is plain unauthenticated data,
+-- like the Resume yield (round 11) and Kernel Partial (round 12).
+-- A forged `done` continuation commits an arbitrary value on the
+-- next advance; advanceAll_publicSnapshot covers only turns built
+-- by `start` and advanced without host-side state tampering.
+example : (AxiomVM.TurnModel.advance 10 [] 1 forgedTurn13).publicSnapshot
+      = ⟨1, 999⟩
+    ∧ (AxiomVM.TurnModel.advance 10 [] 1 forgedTurn13).status
+      = .committed := ⟨rfl, rfl⟩
+
+-- Attack SUCCEEDED (status is not checked): `advance` dispatches on
+-- `work` alone, so a turn already marked cancelled (or committed)
+-- that still carries work advances and commits again.  "At most one
+-- commit" holds only for turns whose status/work pair is consistent,
+-- which no constructor enforces.
+example : (AxiomVM.TurnModel.advance 10 [] 1
+      ⟨⟨5, 1⟩, 10, some (.done [.int 7] 0), .cancelled⟩).publicSnapshot
+    = ⟨6, 7⟩ := rfl
+
+-- Attack SUCCEEDED (budget is a field, not a capability):
+-- advance_fuelLeft_le is relative to whatever fuelLeft the host
+-- presents; a forged turn refills the "never refilled" budget.
+example : (AxiomVM.TurnModel.advance 10 [] 5
+      ⟨⟨0, 0⟩, 1000000, some (.yield [.op (.pushInt 1)] []), .pending⟩).fuelLeft
+      = 999995
+    ∧ (AxiomVM.TurnModel.advance 10 [] 5
+      ⟨⟨0, 0⟩, 1000000, some (.yield [.op (.pushInt 1)] []), .pending⟩).publicSnapshot
+      = ⟨1, 1⟩ := ⟨rfl, rfl⟩
+
+-- Attack SUCCEEDED (Session parameters are fields, not a seal):
+-- Session.params_fixed says advanceAll does not change maxStack/env;
+-- it does not stop the host from presenting a session whose env was
+-- replaced, and advance then commits under the replaced env.  The
+-- fix at `begin` is a convention for honest hosts, not authentication.
+example : (({ AxiomVM.TurnModel.«begin» 10 [.int 1] ⟨0, 0⟩ 10
+        [.op (.load 0)] with env := [.int 2] }).advance 5).turn.publicSnapshot
+    = ⟨1, 2⟩ := rfl
+example : ((AxiomVM.TurnModel.«begin» 10 [.int 1] ⟨0, 0⟩ 10
+        [.op (.load 0)]).advance 5).turn.publicSnapshot
+    = ⟨1, 1⟩ := rfl
+
+-- Attack SUCCEEDED (liveness): zero requests leave the turn pending
+-- with its budget intact forever; no progress guarantee exists.
+example : (AxiomVM.TurnModel.advanceAll 10 [] [0, 0, 0]
+      (AxiomVM.TurnModel.start ⟨0, 0⟩ 10 [.op (.pushInt 1)])).status
+      = .pending
+    ∧ (AxiomVM.TurnModel.advanceAll 10 [] [0, 0, 0]
+      (AxiomVM.TurnModel.start ⟨0, 0⟩ 10 [.op (.pushInt 1)])).fuelLeft
+      = 10 := ⟨rfl, rfl⟩
+
+-- Attack SUCCEEDED (commit magnitude): commitOf checks the shape
+-- (exactly one int) but not the magnitude; the round-11 squaring
+-- loop commits 2^64 under budget 56.  A snapshot value is an
+-- unbounded Int, so downstream fixed-width consumers are unprotected.
+example : (AxiomVM.TurnModel.oneShot 10 [] ⟨0, 0⟩ 56
+      [.op (.pushInt 2), .op (.pushNat 6),
+       .loop [.pick 0, .pick 1, .op .mul]]).publicSnapshot
+    = ⟨1, 2 ^ 64⟩ := by decide
+
+-- Attack SUCCEEDED (converse charge table, resource reading):
+-- lsteps_le_lcost / loop_vm_to_source_budget pin instruction counts
+-- within a factor 2, but the squaring loop's source cost is at most
+-- 78 units while it materialises 2^64; and lsteps assigns 0 to
+-- lam/app exactly where lcompile refuses, so the converse is vacuous
+-- outside the compilable fragment (cf. round 11).
+example : AxiomVM.lsteps sqLoop11 .nil ≤ 78 := by
+  have h := AxiomVM.lsteps_le_lcost sqLoop11 .nil
+  have hc : AxiomVM.lcost sqLoop11 .nil = 39 := rfl
+  omega
+example : AxiomVM.lsteps appBig11 .nil = 0
+    ∧ AxiomVM.lcompile appBig11 (AxiomVM.topSlots 0) = none := ⟨rfl, rfl⟩
+
+/-- Two ready processes, each with one instruction left. -/
+def procA13 : AxiomVM.Kernel.Process :=
+  ⟨1, [.pushNat 1], [], [], [], 10⟩
+def procB13 : AxiomVM.Kernel.Process :=
+  ⟨2, [.pushNat 2], [], [], [.send 7], 10⟩
+def schedState13 : AxiomVM.Kernel.KernelState :=
+  { ready := [procA13, procB13], finished := [], trapped := [],
+    boxes := [] }
+
+-- Attack SUCCEEDED (bounded waiting is positional, not temporal):
+-- with quantum 0, bounded_wait's conclusion holds (B reaches the
+-- head after 1 tick) yet no process ever executes an instruction;
+-- ticks merely rotate the queue.  The theorem needs no quantum >= 1
+-- hypothesis precisely because it says nothing about progress.
+example : (AxiomVM.Kernel.tick 0 schedState13).ready = [procB13, procA13]
+    ∧ (AxiomVM.Kernel.runTicks 0 2 schedState13).ready
+      = [procA13, procB13]
+    ∧ (AxiomVM.Kernel.runTicks 0 2 schedState13).finished = [] :=
+  ⟨rfl, rfl, rfl⟩
+
+-- Attack SUCCEEDED (a tick is not a time unit): B is at position 1,
+-- so it waits "1 tick", but that tick runs 100 instructions of A.
+-- Waiting in ticks bounds nothing about instructions or wall clock
+-- unless the quantum itself is bounded by the host (lane 5's doc
+-- notes this; pinned here so the reading cannot drift).
+def procLong13 : AxiomVM.Kernel.Process :=
+  ⟨1, List.replicate 100 (.pushNat 1), [], [], [], 200⟩
+example : (AxiomVM.Kernel.tick 100
+      { schedState13 with ready := [procLong13, procB13] }).finished
+    = [(1, List.replicate 100 (.nat 1))] := by decide
+
+-- Attack SUCCEEDED (event coverage): bounded_wait's Event list has
+-- no grantCap/revokeCap (lane 5's doc admits this).  Revoking while
+-- B waits keeps B's position but rewrites its record, so the
+-- "same record" reading of bounded waiting fails for the full
+-- kernel operation set.
+example : (AxiomVM.Kernel.revokeCap schedState13 2 (.send 7)).ready
+    = [procA13, { procB13 with caps := [] }] := rfl
