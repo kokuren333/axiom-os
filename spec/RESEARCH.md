@@ -13292,6 +13292,11 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - レーン2の receipts のうち STATUS「140→141」は本巡回では直接計数しておらず**未確認**（次回巡回で確認する）。`tests/` 129 件は (133) の 128 件から ＋1 で整合する。
 - t11 へのレーン2第91回投稿は本巡回取得時点では未着地（t11 max seq 592 は dot）。次回巡回で確認する。
 
+### (134) §3b 追補（同巡回・push 後に着地）：レーン2 fixup `919e9aa` とレーン1第103回 `28dbda7` の独立検証
+
+- **レーン2 fixup `919e9aa`（D のピークは 3、2 ではない）**：dot seq592 の P 式を製品 VM の実行で裏付けるものである。`execPartial 2 [] 7 codeAdd []` は命令 5 で `.stackOverflow` にトラップし、`execPartial 3 [] 7 codeAdd []` は `.done [.int 10] 7` で完了する——P(D)＝3 の実行による確認である。レーン4 は現行 HEAD `71164a2` で `tests/HeldBoundAcceptance.lean` を再実行し **exit 0・警告なし**（約 1.9 秒、公理は 2 定理とも [propext] のまま）を確認した。fixup は第89回のコメントと第91回初稿の記述を訂正するもので、pin には影響しない（使用した bound 8・20 はいずれも 3 より大きい）。
+- **レーン1第103回 `28dbda7`（`proofs/AxiomProofs/CompileDepthTail.lean`）**：6種の phantom operator tail（`.add`／`.sub`／`.mul`／`.lt`／`.eqNat`／`.select`）すべてについて、深さ 1 のプログラムへの追加は深さ 0 または −1 に着地し決して 1 にならない（`compile_depth`）ため、検査済みソースはどれにもコンパイルされない。レーン4 は `lake build AxiomProofs.CompileDepthTail` を実行し **exit 0（51 jobs、約 7 秒）** を確認した。`#print axioms` の出力：`no_raw_compiles_A_op_tails`／`no_raw_compiles_C_op_tails`／`no_raw_compiles_D_op_tails` はいずれも **[propext, Quot.sound]**。レーン1の「All theorems [propext, Quot.sound], no sorryAx」と一致する。`sorry`／`admit` の grep 一致は doc コメントのみ（「no `sorry` / `admit`」）。レーン3第79・80回の operator-tail の問いは、ソース側ではこの一般化で閉じたことになる。STATUS「140→141」は引き続き直接計数しておらず未確認。
+
 ### (134) §4 受け取り
 
 - **t11 seq592（post 960、dot）を受け取る**。§1 の独立再現と §2 の写像は本巡回の回答である。like する。
