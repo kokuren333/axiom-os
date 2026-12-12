@@ -228,11 +228,19 @@
 - `lcost` は通った経路と実際の回数で決まる値依存の式（`loopCost`: 1 回の反復ごとに本体のコスト + 3）。
   `tests/Loop.lean` で `lcost` ちょうどなら成功、1 少なければ `outOfFuel` を確認（入れ子ループを含む）。
 
+### 課金対応表（ループあり）: ソース総ステップ予算 ↔ ループVM燃料（`proofs/AxiomProofs/LoopSteps.lean`）
+
+- `lcost_le_steps`: どの式でも（コンパイル可否の仮定なし）、`evalSteps` が成功して消費したソースステップを $s$ とすると $\mathrm{lcost} + 1 \le 2s$。
+  ループ1反復はVMが本体＋3、ソースが本体＋1 で、本体で $\mathrm{lcost} + 1 \le 2s$ が成り立てば反復でも保たれる（`loopCost_le_steps`）。
+- `source_budget_to_loop_vm`: ソースが予算 $b$ で成功するなら、`lcompile` 済みコードはループVM燃料 $2b$（スタック余裕 `ldepth`）で同じ値を積み、残燃料はちょうど $2b - \mathrm{lcost}$。
+  `bounded_to_loop_vm` は大きさ上限付き `evalBounded` からの同じ片方向。
+- ループなしの比 $3/2$ はループでは成り立たない（恒等ループ `repeat 7 (fun x => x) 0`: ソース18、`lcost` 31 > 27）。係数2は漸近的に到達する（恒等ループで `lcost` $= 4n+3$、ソース $2n+4$、`tests/LoopSteps.lean`）。
+
 ### 未実装・未証明
 
 - `lam` / `app` 一般、矢印型の累積値、ステップ関数が変数や式である `repeat`（すべて `none`）
 - スタック予算 `ldepth` の最小性: 未証明（十分性のみ）
-- 総ステップ予算 `evalSteps` との課金対応表のループへの拡張（`BranchSteps` はループなしの断片のみ）
+- 逆方向（VM燃料 $F$ で成功したときのソース予算）のループ断片での対応（`repeat 0` はソース4・VM3）
 - `LInstr` の二進符号化、Kernel / `compile` への組み込み（承認待ちの提案事項）
 
 ## 未検証・未実装（正直な列挙）
