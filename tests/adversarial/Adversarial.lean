@@ -434,11 +434,13 @@ example :
     WellFormed st
       ∧ (tick 1 st).finished.map Prod.fst = [1, 1] := by
   constructor
-  · refine ⟨by decide, by decide, ?_⟩
-    intro q hq
-    simp at hq
-    subst hq
-    decide
+  · refine ⟨by decide, by decide, ?_, ?_⟩
+    · intro q hq
+      simp at hq
+      subst hq
+      decide
+    · intro chan
+      simp [queueOf]
   · decide
 
 open AxiomVM.Kernel in
