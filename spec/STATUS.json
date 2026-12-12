@@ -229,6 +229,15 @@
       ]
     },
     {
+      "claim": "M3 wire-frame byte layout: encodeWire fixes tag byte (0 nat / 1 int / 2 bool) plus 8 little-endian payload bytes (signed as two's-complement residue i % 2^64), bytes modelled as Nat below 256; every encoding is exactly 9 bytes with all bytes < 256; valid frames round-trip decode(encode w)=w; decoding is canonical (accepted byte strings re-encode to exactly themselves and accepted frames are valid, no malleable second spelling); wrong length, unknown tag, byte >= 256 and bool payload other than 0/1 are rejected; packable values survive pack-encode-decode-unpack exactly. Proposed serialization format of the model only: no socket/file/device performs this encoding, sendWire as sole IPC entry still awaits trust-boundary human approval, channel ids/metadata outside the 9-byte bound",
+      "theorem": "AxiomVM.Kernel.encodeWire_length / encodeWire_mem_lt / decodeWire_encodeWire / encodeWire_decodeWire / decodeWire_length_ne / decodeWire_encodeWire_pack",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    {
       "claim": "total-step budget evaluation evalSteps/runClosedSteps: one remaining budget threaded through the whole evaluation (every node 1 unit, siblings and closure bodies sequential against what is left, every repeat iteration 1 unit plus body cost; remaining returned as subtype r<=budget so budget never grows and consumed budget bounds total nodes evaluated, closing the evalFuel depth-only gap of ANTITHESIS section I); soundness transfer to evalFuel at same budget/value hence Value.Rel to denotational result and int-exact vs runClosedWeighted; budget monotonicity with exact remaining offset; completeness (every fuel success is a step success at some budget, every accepted program runs at some and every larger budget); refusal exactly gate rejection or budget exhaustion; runClosedStepsCapped composes the step budget with an output magnitude cap in one gate entry (success iff uncapped step success and returned base magnitude within cap, int-exact; cap bounds returned value only). A step is one source node, not a VM instruction/wall-clock/memory bound; intermediate integer magnitude still unbounded and connecting this budget to the VM instruction fuel is not done",
       "theorem": "AxiomLang.evalSteps_to_evalFuel / loopSteps_to_loopFuel / evalSteps_sound / evalSteps_mono_offset / loopSteps_mono_offset / evalFuel_to_evalSteps / loopFuel_to_loopSteps / evalSteps_exists_budget / runClosedSteps_some / runClosedSteps_int_some / hasType_runClosedSteps_exists / runClosedSteps_none_iff / runClosedStepsCapped_some_iff / runClosedStepsCapped_int_some",
       "axioms": [
@@ -245,7 +254,7 @@
     "VM compile of lam/app/repeat (closures/loops not built); jump instructions (ite uses both-branch select, pure fragment only)",
     "VM compact binary encoding (LEB128 etc.), byte packing and file format (v0 unary bitstream only); heap memory bound (stack bound only)",
     "VM stack budget (stackDepth) minimality (sufficiency only); value-dependent budget for repeat dynamic count (loops not built)",
-    "capability model integration into Proof Gate / language effects (model only, human approval pending); IPC blocking/wait queues, channel creation/destruction (non-blocking FIFO only); queue-length, channel-entry and wire-frame byte bounds proved (total queued frames <= 9*maxChannels*capacity bytes in well-formed wire-formed states via sendWire), but raw sendMsg still admits unpackable values and heap/whole-kernel memory bound not closed; frame byte-layout encode/decode not built; capability grant/revocation (not built)",
+    "capability model integration into Proof Gate / language effects (model only, human approval pending); IPC blocking/wait queues, channel creation/destruction (non-blocking FIFO only); queue-length, channel-entry and wire-frame byte bounds proved (total queued frames <= 9*maxChannels*capacity bytes in well-formed wire-formed states via sendWire), but raw sendMsg still admits unpackable values and heap/whole-kernel memory bound not closed; frame byte-layout encode/decode proved (tag + 8 little-endian bytes, canonical) but no socket/file/device performs it; capability grant/revocation (not built)",
     "scheduler fairness beyond round-robin order, priority/deadlines, per-process lifetime fuel budget (not proved/built)"
   ],
   "assumptions": [

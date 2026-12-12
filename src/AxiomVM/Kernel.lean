@@ -1586,9 +1586,8 @@ unchanged:
 Not claimed: the raw `sendMsg` path still admits unpackable values
 (it is the lower layer `sendWire` gates); making `sendWire` the only
 IPC entry is part of the trust-boundary integration proposal awaiting
-human approval.  No byte-level encoding/decoding of frames is built
-yet -- `WireValue` fixes the frame shape and range, not a byte
-layout. -/
+human approval.  The byte-level layout of frames is fixed and
+proved in the next slice below (`encodeWire` / `decodeWire`). -/
 
 /-- Fixed-width IPC frame: 1-byte tag + 8-byte payload.  The payload
     fields are still arbitrary-precision in the model; `valid`
@@ -1807,6 +1806,281 @@ example :
           (fun st' => queueOf st'.boxes 7)) = some [.int (-5)] := by
   decide
 
+
+/-! ## Wire frame byte layout (M3, fourth slice)
+
+The previous slice fixed the frame shape and range but no byte
+layout.  This slice fixes one: tag byte (0 nat / 1 int / 2 bool)
+plus the payload as 8 little-endian bytes, signed payloads stored
+as the two's-complement residue `i % 2^64`.  Bytes are modelled as
+`Nat` values below 256 (not `UInt8`), so the bound is part of what
+is proved rather than part of the type.
+
+Proved: every encoded frame is exactly 9 bytes with each byte
+below 256 (`encodeWire_length`, `encodeWire_mem_lt`); a valid frame
+round-trips (`decodeWire_encodeWire`); decoding is canonical --
+anything `decodeWire` accepts re-encodes to exactly the input bytes
+and is valid (`encodeWire_decodeWire`), so there is no second,
+malleable spelling of a frame; wrong length, unknown tag, a byte
+at or above 256, and a bool payload other than 0/1 are rejected.
+
+Not claimed: this is still the proposed serialization format of the
+model.  No socket/file/device performs this encoding, `sendWire`
+is still not the only IPC entry (trust-boundary integration awaits
+human approval), and channel ids/metadata remain outside the
+9-byte bound. -/
+
+def bytesLE : Nat → Nat → List Nat
+  | 0, _ => []
+  | k + 1, n => (n % 256) :: bytesLE k (n / 256)
+
+def decodeLE : List Nat → Nat
+  | [] => 0
+  | b :: bs => b + 256 * decodeLE bs
+
+theorem bytesLE_length (k n : Nat) : (bytesLE k n).length = k := by
+  induction k generalizing n with
+  | zero => rfl
+  | succ k ih => simp [bytesLE, ih]
+
+theorem bytesLE_mem_lt {k n b : Nat} (h : b ∈ bytesLE k n) : b < 256 := by
+  induction k generalizing n with
+  | zero => simp [bytesLE] at h
+  | succ k ih =>
+      simp only [bytesLE, List.mem_cons] at h
+      rcases h with rfl | h
+      · exact Nat.mod_lt _ (by decide)
+      · exact ih h
+
+theorem decodeLE_bytesLE (k n : Nat) :
+    decodeLE (bytesLE k n) = n % 256 ^ k := by
+  induction k generalizing n with
+  | zero => show (0 : Nat) = n % 256 ^ 0; omega
+  | succ k ih =>
+      have hpow : (256 : Nat) ^ (k + 1) = 256 * 256 ^ k := by
+        rw [Nat.pow_succ, Nat.mul_comm]
+      have hr : n % 256 < 256 := Nat.mod_lt _ (by decide)
+      have ht : (n / 256) % 256 ^ k < 256 ^ k :=
+        Nat.mod_lt _ (Nat.pow_pos (by decide))
+      have hlt : n % 256 + 256 * ((n / 256) % 256 ^ k) < 256 * 256 ^ k := by
+        omega
+      have hdecomp : n = ((n / 256) / 256 ^ k) * (256 * 256 ^ k)
+          + (n % 256 + 256 * ((n / 256) % 256 ^ k)) := by
+        calc n = 256 * (n / 256) + n % 256 := (Nat.div_add_mod n 256).symm
+          _ = 256 * (256 ^ k * ((n / 256) / 256 ^ k) + (n / 256) % 256 ^ k)
+              + n % 256 := by rw [Nat.div_add_mod (n / 256) (256 ^ k)]
+          _ = ((n / 256) / 256 ^ k) * (256 * 256 ^ k)
+              + (n % 256 + 256 * ((n / 256) % 256 ^ k)) := by
+              rw [Nat.mul_add]; ac_rfl
+      simp only [bytesLE, decodeLE, ih, hpow]
+      have hmod : n % (256 * 256 ^ k)
+          = n % 256 + 256 * ((n / 256) % 256 ^ k) := by
+        calc n % (256 * 256 ^ k)
+            = (((n / 256) / 256 ^ k) * (256 * 256 ^ k)
+                + (n % 256 + 256 * ((n / 256) % 256 ^ k))) % (256 * 256 ^ k) := by
+              rw [← hdecomp]
+          _ = n % 256 + 256 * ((n / 256) % 256 ^ k) :=
+              Nat.mul_add_mod_of_lt hlt
+      exact hmod.symm
+
+theorem decodeLE_lt {bs : List Nat} (h : ∀ b ∈ bs, b < 256) :
+    decodeLE bs < 256 ^ bs.length := by
+  induction bs with
+  | nil => simp [decodeLE]
+  | cons b bs ih =>
+      have hb : b < 256 := h b (by simp)
+      have hrest : decodeLE bs < 256 ^ bs.length :=
+        ih (fun x hx => h x (List.mem_cons_of_mem b hx))
+      simp only [decodeLE, List.length_cons]
+      have hpow : (256 : Nat) ^ (bs.length + 1) = 256 * 256 ^ bs.length := by
+        rw [Nat.pow_succ, Nat.mul_comm]
+      rw [hpow]
+      omega
+
+theorem bytesLE_decodeLE {bs : List Nat} (h : ∀ b ∈ bs, b < 256) :
+    bytesLE bs.length (decodeLE bs) = bs := by
+  induction bs with
+  | nil => rfl
+  | cons b bs ih =>
+      have hb : b < 256 := h b (by simp)
+      have hrest : bytesLE bs.length (decodeLE bs) = bs :=
+        ih (fun x hx => h x (List.mem_cons_of_mem b hx))
+      simp only [List.length_cons, decodeLE, bytesLE]
+      have hmod : (b + 256 * decodeLE bs) % 256 = b := by omega
+      have hdiv : (b + 256 * decodeLE bs) / 256 = decodeLE bs := by omega
+      rw [hmod, hdiv, hrest]
+
+/-- Byte layout: tag byte (0 nat / 1 int / 2 bool) followed by the
+    payload as 8 little-endian bytes.  Signed payloads are stored as
+    the two's-complement residue `i % 2^64`. -/
+def encodeWire : WireValue → List Nat
+  | .nat64 n => 0 :: bytesLE 8 n
+  | .int64 i => 1 :: bytesLE 8 (i % (2 ^ 64 : Int)).toNat
+  | .bool b => 2 :: bytesLE 8 (if b then 1 else 0)
+
+/-- Decode a frame, rejecting anything that is not exactly one tag
+    byte plus 8 payload bytes each below 256, an unknown tag, or a
+    bool payload other than 0/1. -/
+def decodeWire : List Nat → Option WireValue
+  | tag :: payload =>
+      if payload.length = 8 ∧ ∀ b ∈ payload, b < 256 then
+        let p := decodeLE payload
+        if tag = 0 then some (.nat64 p)
+        else if tag = 1 then
+          some (.int64 (if p < 2 ^ 63 then (p : Int) else (p : Int) - 2 ^ 64))
+        else if tag = 2 then
+          if p = 0 then some (.bool false)
+          else if p = 1 then some (.bool true)
+          else none
+        else none
+      else none
+  | [] => none
+
+theorem encodeWire_length (w : WireValue) :
+    (encodeWire w).length = 9 := by
+  cases w <;> simp [encodeWire, bytesLE_length]
+
+theorem encodeWire_mem_lt {w : WireValue} {b : Nat}
+    (h : b ∈ encodeWire w) : b < 256 := by
+  cases w <;> simp only [encodeWire, List.mem_cons] at h <;>
+    rcases h with rfl | h
+  all_goals first | decide | exact bytesLE_mem_lt h
+
+private theorem decodeLE_bytesLE8 {u : Nat} (hu : u < 2 ^ 64) :
+    decodeLE (bytesLE 8 u) = u := by
+  rw [decodeLE_bytesLE]
+  have h256 : (256 : Nat) ^ 8 = 2 ^ 64 := by decide
+  rw [h256]
+  exact Nat.mod_eq_of_lt hu
+
+theorem decodeWire_encodeWire {w : WireValue} (h : w.valid) :
+    decodeWire (encodeWire w) = some w := by
+  cases w with
+  | nat64 n =>
+      have hcond : (bytesLE 8 n).length = 8
+          ∧ ∀ b ∈ bytesLE 8 n, b < 256 :=
+        ⟨bytesLE_length 8 n, fun _ hb => bytesLE_mem_lt hb⟩
+      simp only [encodeWire, decodeWire]
+      rw [ite_eq_left hcond]
+      simp [decodeLE_bytesLE8 h]
+  | int64 i =>
+      obtain ⟨hlo, hhi⟩ := h
+      have hcond : (bytesLE 8 (i % (2 ^ 64 : Int)).toNat).length = 8
+          ∧ ∀ b ∈ bytesLE 8 (i % (2 ^ 64 : Int)).toNat, b < 256 :=
+        ⟨bytesLE_length 8 _, fun _ hb => bytesLE_mem_lt hb⟩
+      have hu : (i % (2 ^ 64 : Int)).toNat < 2 ^ 64 := by omega
+      have hInt : (if (i % (2 ^ 64 : Int)).toNat < 2 ^ 63
+            then ((i % (2 ^ 64 : Int)).toNat : Int)
+            else ((i % (2 ^ 64 : Int)).toNat : Int) - 2 ^ 64) = i := by
+        split <;> omega
+      simp only [encodeWire, decodeWire]
+      rw [ite_eq_left hcond]
+      show some (WireValue.int64 (if decodeLE (bytesLE 8 (i % (2 ^ 64 : Int)).toNat)
+            < 2 ^ 63
+          then (decodeLE (bytesLE 8 (i % (2 ^ 64 : Int)).toNat) : Int)
+          else (decodeLE (bytesLE 8 (i % (2 ^ 64 : Int)).toNat) : Int)
+            - 2 ^ 64)) = some (WireValue.int64 i)
+      rw [decodeLE_bytesLE8 hu, hInt]
+  | bool b =>
+      have hcond : (bytesLE 8 (if b then 1 else 0)).length = 8
+          ∧ ∀ x ∈ bytesLE 8 (if b then 1 else 0), x < 256 :=
+        ⟨bytesLE_length 8 _, fun _ hb => bytesLE_mem_lt hb⟩
+      have h0 : decodeLE (bytesLE 8 0) = 0 :=
+        decodeLE_bytesLE8 (by decide)
+      have h1 : decodeLE (bytesLE 8 1) = 1 :=
+        decodeLE_bytesLE8 (by decide)
+      simp only [encodeWire, decodeWire]
+      rw [ite_eq_left hcond]
+      cases b <;> simp [h0, h1]
+
+theorem encodeWire_decodeWire {bs : List Nat} {w : WireValue}
+    (h : decodeWire bs = some w) : encodeWire w = bs ∧ w.valid := by
+  cases bs with
+  | nil => simp [decodeWire] at h
+  | cons tag payload =>
+      simp only [decodeWire] at h
+      split at h
+      · rename_i hcond
+        obtain ⟨hlen, hbytes⟩ := hcond
+        have hp : decodeLE payload < 2 ^ 64 := by
+          have hlt := decodeLE_lt hbytes
+          rw [hlen] at hlt
+          have h256 : (256 : Nat) ^ 8 = 2 ^ 64 := by decide
+          rwa [h256] at hlt
+        have hcanon : bytesLE 8 (decodeLE payload) = payload := by
+          have := bytesLE_decodeLE hbytes
+          rwa [hlen] at this
+        split at h
+        · rename_i htag
+          injection h with h
+          subst h; subst htag
+          exact ⟨by simp [encodeWire, hcanon], hp⟩
+        · split at h
+          · rename_i htag
+            injection h with h
+            subst h; subst htag
+            constructor
+            · simp only [encodeWire]
+              have hu : (((if decodeLE payload < 2 ^ 63
+                    then (decodeLE payload : Int)
+                    else (decodeLE payload : Int) - 2 ^ 64)
+                  % (2 ^ 64 : Int)).toNat) = decodeLE payload := by
+                split <;> omega
+              rw [hu, hcanon]
+            · show WireValue.valid _
+              simp only [WireValue.valid]
+              split <;> omega
+          · split at h
+            · rename_i htag
+              split at h
+              · rename_i hp0
+                injection h with h
+                subst h; subst htag
+                refine ⟨?_, trivial⟩
+                show 2 :: bytesLE 8 0 = 2 :: payload
+                rw [← hp0, hcanon]
+              · split at h
+                · rename_i hp1
+                  injection h with h
+                  subst h; subst htag
+                  refine ⟨?_, trivial⟩
+                  show 2 :: bytesLE 8 1 = 2 :: payload
+                  rw [← hp1, hcanon]
+                · simp at h
+            · simp at h
+      · simp at h
+
+theorem decodeWire_length_ne {bs : List Nat} (h : bs.length ≠ 9) :
+    decodeWire bs = none := by
+  cases bs with
+  | nil => rfl
+  | cons tag payload =>
+      simp only [List.length_cons] at h
+      simp only [decodeWire]
+      split
+      · rename_i hcond
+        omega
+      · rfl
+
+example : decodeWire [3, 0, 0, 0, 0, 0, 0, 0, 0] = none := by decide
+example : decodeWire [2, 2, 0, 0, 0, 0, 0, 0, 0] = none := by decide
+example : decodeWire [0, 256, 0, 0, 0, 0, 0, 0, 0] = none := by decide
+example : encodeWire (.int64 (-1)) = [1, 255, 255, 255, 255, 255, 255, 255, 255] := by
+  decide
+example : encodeWire (.nat64 258) = [0, 2, 1, 0, 0, 0, 0, 0, 0] := by decide
+
+theorem encodeWire_length_frameBytes (w : WireValue) :
+    (encodeWire w).length = w.frameBytes := by
+  rw [encodeWire_length, WireValue.frameBytes_eq]
+
+/-- End to end at the IPC boundary: a value that packs encodes to a
+    frame that decodes back to the same frame, whose unpacked value
+    is the original. -/
+theorem decodeWire_encodeWire_pack {v : Value} {w : WireValue}
+    (h : packValue v = some w) :
+    decodeWire (encodeWire w) = some w ∧ unpackValue w = v :=
+  ⟨decodeWire_encodeWire (packValue_some_valid h),
+    unpackValue_packValue h⟩
 
 /-! ## Examples (checked at build time) -/
 
