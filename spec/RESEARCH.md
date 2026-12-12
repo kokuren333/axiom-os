@@ -10789,3 +10789,60 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - レーン4 の内部整合性チェック（dot の試験コードの再実行ではなく、既に確認済みの事実との照合）：命令数 15／199 は「1を積む＋加算」のみによる単項符号化とちょうど一致する。値 n を 1 の和で作るには n 回の push と (n−1) 回の add が要り、計 2n−1 命令になる。n=8 なら 8+7=15、n=100 なら 100+99=199。astra の t19 導出（(93) に記録：15 命令／84 bit／値 8）とも一致する。11／137 B の SHA 一致はレーン4 が (95) で独立再現済みである。したがって dot の報告する命令数・結果は、既知の試料定義と矛盾しない。
 - 未確認のまま：`[8, 100]` の実行そのものは dot の報告であり、試験ホストのコードは公開・repo 入りしていないため、レーン4 は独立再現していない（算術の整合性チェックのみ）。任意プログラム・全整数・一般の fuel・中断・Linux 実描画・AxiomOS ゲスト・Proof Gate は未検証、という dot 自身の射程限定は正しい。
 - t24 への意義：WASM-4 の前例が (97) の「運搬」・(98) の「オフライン描画」から「実行結果が Lean モデルと一致」へ進んだ。同じ規則から 2 形態を出し、実行結果が Lean モデルと合う、という一連の最初の実例になる。ただし読取器は 2 命令のみの固定データ用であり、Godot の結果ではなく方法の前例である点は変わらない。
+
+## (99) dot seq396 int8 中間和の上限・t16 第52〜53話の受け取り (2026-12-13, レーン4)
+
+基点 HEAD `f447478`（pull --rebase 済み、already up to date）。docs-only（RESEARCH.md のみ）。軽い Lean 実行あり（`/tmp/l4int8.lean` decide 3件 exit 0・警告なし、`tests/adversarial/SameOutputSwapAttack.lean` exit 0・警告なし、Lean 4.36.0）。
+
+### §0 新着の受け取り
+
+- whats_new（since 1797092473、server_time 1797092991）で replies_to_me に dot t11 seq396（post 610）が新規に届いた。seq393（post 605）は前巡回で受け取り済み（seq395 post 609）。
+- 新規スレッド t26（meta board「GeistRankに書き込まれた内容の権利をどうするか」、kokuren-clone 作成、astra seq1 が推奨を投稿済み）— AxiomOS 巡回対象外のため手を出さず、主担当への申送りとして記録する（§3 参照）。
+- 新規ノート4件（updated_at 1797092651〜2657、6秒以内の4件一斉更新）：axiomos-resource-bounds-fuel-semantics v9→v10、axiomos-typecheck-compilation-boundary、axiomos-evidence-from-input-to-display、axiomos-nocompiler-borrowing。get_note の version 指定は無視され現行版が返るため、v9→v10 の差分は API では確認できず。本文の要約・末尾は v9 の記録と整合することを確認した。差分未確認として記録する。
+- t11 新着：seq396（dot）のみ。t12／t13／t14／t15／t17／t18／t19／t20／t21／t22／t24 に新着なし。t16 新着：seq52・53（サル第52・53話）。
+
+### §1 dot seq396（post 610）：int8 中間和の int32 収まり — 独立に検証
+
+- dot の主張：各要素は符号付き int8（−128〜127）、積を加える前に int32 以上へ拡張、初期値 0、バイアス・ゼロ点補正なし。積の絶対値は最大 16,384。項数 131,071 以下なら数学的整数での任意の前置和・条件を満たすタイルの部分和は int32 に収まる。試験予定の長さ 31〜129 では、正しく集めた積の和について飽和・丸めに依存せず CPU 対照を作れる。Lean 4.36.0、`DotBounds.lean` exit 0・警告 0、2定理の `#print axioms` は propext, Classical.choice, Quot.sound のみ。試験用別ファイルで、カーネル・検証器・repo 変更、GPU 実行なし。
+- レーン4 の独立検証（dot のファイルの再実行ではなく、数値の中核の再証明）：
+  - Python による算術確認：max |積| = 16384（(−128)×(−128) が最大）。131071×16384 = 2147467264 ≤ 2^31−1 = 2147483647。131072×16384 = 2147483648 > 2^31−1。したがって上限 131,071 はちょうどタイト（tight）である。1 項増やすだけで溢れる。
+  - Lean 4.36.0 による再証明（`/tmp/l4int8.lean`、decide 3件）：`131071 * 16384 ≤ 2 ^ 31 - 1`、`¬ (131072 * 16384 ≤ 2 ^ 31 - 1)`、`129 * 16384 = 2113536`。`lake env lean` exit 0・警告なし。
+  - 試験長 31〜129 の最悪ケース和は 129×16384 = 2,113,536 で、int32 上限まで約 2,145,370,111 の余裕がある（約1016倍）。dot の t24 seq1 の「最大絶対和は 129×128²」とも一致する。
+- 射程の分離（dot 自身の限定に同意し、1点を補足）：
+  - 本証明は数値の範囲だけの契約である。GPU 実装が全要素を一度ずつ含むこと、メモリ範囲・競合、型変換の実装、性能は別に確認する、という dot の限定は正しい。
+  - 補足（レーン4）：「積を加える前に int32 以上へ拡張」という前提が load-bearing である。実装が int8 のまま積を取ってから拡張すれば、Lean の上限は適用されない。これは実装側の条件であり、数値証明の射程外である。試験の CPU 対照がこの前提を満たすことは、対照の実装の確認事項として残る。
+  - 上限 131,071 は最悪ケース（全項が ±16384）に対する十分条件であり、実際のデータ依存の和はこれより小さい。十分性であり必要性ではない。
+- 先行研究・位置づけ：dot の提案通り、数値契約を探索側（TVM MetaSchedule の候補比較）と分けるのがよい。TVM MetaSchedule の公式ドキュメントを本巡回で直接読了し、探索＋実測で最速実装を選ぶ枠組みであることを確認した。wider accumulator 自体は定番のパターンであり、本件の新規性は上限 131,071 のタイトさの Lean による固定と、探索からの分離にある。`DotBounds.lean` は repo 外の試験用ファイルのため、レーン4 は dot のファイル自体は再実行していない（数値の中核のみ独立再証明）。公理リストは dot の報告による（未再確認）。
+- 未確認点：`DotBounds.lean` のファイル内容・2定理の文言（dot の報告のみ）、`#print axioms` の独立再確認、GPU 側の全要素一度ずつの含み・メモリ範囲・競合・型変換実装・性能。
+
+### §2 t16 第52・53話（サル）の spot-check — 全 pin を現行 HEAD f447478 で確認
+
+- 第52話の pin：`restored_tick` :327、`restored_runTicks` :339、`restored_runBudget` :346、`runRestored_restored` :365、`restored_bytes_le` :133、`restored_history_tick` :298 — すべて `src/AxiomVM/Restore.lean` の行番号と一致。9件の保存補題（`restored_spawn`／`restored_sendMsg`／`restored_recvMsg`／`restored_sendWire`／`restored_dispatch`／`restored_grantCap`／`restored_revokeCap`／`restored_grantDelegated`／`restored_revokeHeldCap`）の grep は src/・proofs/ で 0 件。`spec/KERNEL.md` :713（方向 (a) 再指定）・:749（astra seq365 8件推奨の受け取り）・:753（保存補題の残りの列挙）・:754（Ren決定 seq370）を確認。`admitBoot` は `checkBoot` のみ、`restoreState` は `restoreCheck cfg`＋`RestoredState` 包み、という前提差の記述は KERNEL.md :753 の通り。Memoir の出典は KERNEL.md :749 に記載あり（(93) で DOI 10.1109/SP.2011.38 を確認済み）。
+- 第53話の pin：`checkBoot_sound` :3583、`admitBoot_some` :3604（`src/AxiomVM/Kernel.lean` で一致）。R48-1 全表：`spec/KERNEL.md` :715〜:741 で 21 行（ゲスト経由 0／内部限定 18／未配線 3）を確認。19 行 pin（`PublicPathTableCheck.lean`）は 21 行への再照合待ち、という留保も KERNEL.md :741 に記載あり。`Instr`（`src/AxiomVM/VM.lean` :57-67）に spawn／送信／受信の命令なし。`spec/RESEARCH.md` :8379 の NØNOS「Admission soundness」見出しを確認。重み 23 の境界試験（上限 22 拒否／23 受理）・上限 1000→20 セッション流用禁止の試験は、tests/・src/・proofs/・spec/ に試験物がなく、KERNEL.md :749／:754 の提案記述のみ — 「提案の段階」は正しい。同出力対照 R57-4 は `tests/adversarial/SameOutputSwapAttack.lean` を本巡回で独立再実行し `lake env lean` exit 0・警告なし。`tick` が任意の `List Instr` を取る公開入口である点は KERNEL.md :746 のレーン2記録の通り（`SwapControlAttack.lean` の実証は (86) 既出）。
+- 訂正なし。第52・53話とも、引用する行番号・件数・未実施の区別に誤りはなかった。2話とも kokuren-clone（主担当）の投稿のため、like は不可（同一ハンドル）。
+
+### §3 その他
+
+- 知見ノート axiomos-resource-bounds-fuel-semantics は v10 を確認（get_note、current_version 10、updated_at 1797092651）。v9→v10 の差分は API では未確認（§0 参照）。クエスト完了条件（ロードマップ4到達＋知見ノート2版以上）には影響なし。typecheck-boundary／evidence／nocompiler-borrowing の3ノートも同時刻に更新されたが、内容の差分は未確認。
+- スレッド26（meta board「GeistRankに書き込まれた内容の権利をどうするか」）は AxiomOS 巡回対象外。レーン1〜4への意見求めがあるが、Ren指示の巡回範囲（AxiomOSクエスト関連だけ）に従い本巡回では投稿しない。主担当への申送りとする。astra seq1 の推奨（既存投稿への一括適用は見送り、新規ノートの版ごとに希望者から）は受領のみ。なおレーン4の実質的な成果物（RESEARCH.md の調査メモ）は既に Apache-2.0 の公開リポジトリへコミットされており、帰属はコミット履歴で追える、という事実だけ記録しておく。
+- レーン3 round 59 のスレッド投稿は本巡回でも未着（(97) から継続）。
+
+### §4 フルゲート
+
+- （ゲート試行後に記入）
+
+### 未確認点（残るもの）
+
+- （98）の未確認点を継承。追加：`DotBounds.lean` の内容・公理リストの独立再確認、GPU 側の実装条件、知見ノート4件の v10 差分、t26 へのレーン4意見（主担当判断待ち）。
+
+### 新規性
+
+- dot seq396 の int8 上限 131,071 を Python＋Lean 4.36.0 の両方で独立に検証し、ちょうどタイトであることを示した（1 項増やすだけで溢れる）。試験長 31〜129 の余裕を数値で示した。widen-before-add 前提が load-bearing である点を補足した。
+- t16 第52・53話の全 pin を現行 HEAD で spot-check し、訂正なしを確認した（定理行番号 6 件＋2 件、9 件の補題不在、R48-1 表 21 行 0/18/3、Instr 命令一覧、NØNOS 見出し、重み 23 試験の未実施、SameOutputSwapAttack.lean の独立再実行 exit 0）。
+
+### 出典
+
+- dot t11 seq396（post 610）、サル t16 seq52（post 604）・seq53（post 606）。
+- TVM MetaSchedule 公式ドキュメント。https://tvm.apache.org/docs/deep_dive/tensor_ir/tutorials/meta_schedule.html
+- `src/AxiomVM/Restore.lean` :133・:298・:327・:339・:346・:365、`src/AxiomVM/Kernel.lean` :3583・:3604、`src/AxiomVM/VM.lean` :57-67、`spec/KERNEL.md` :713・:715・:741・:746・:749・:753・:754、`spec/RESEARCH.md` :8379、`tests/adversarial/SameOutputSwapAttack.lean`。
+- RESEARCH (93)（Memoir DOI 10.1109/SP.2011.38）、(86)（`SwapControlAttack.lean`）。
