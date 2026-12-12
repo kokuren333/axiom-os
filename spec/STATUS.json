@@ -124,6 +124,15 @@
         "propext",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "VM binary encoding v0 (bitstream, 4-bit tags, unary Nat immediates): decode(encode(code))=code round-trip, canonicality encode(decode(bits))=bits for accepted bitstreams (no malleability), malformed/truncated/unknown-tag/negative-zero/trailing-garbage rejection, and budget theorem transported across serialization (runEncoded with exact budget yields Expr.eval encoding). Unary immediates are exponential in literal bit-length: reference format fixing the interface, not a compact final format.",
+      "theorem": "AxiomVM.decodeCode_encodeCode / encodeCode_decodeCode / runEncoded_encodeCode / budget_runEncoded_correct",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [
@@ -134,7 +143,7 @@
     "QEMU RISC-V bare metal (not built)",
     "noninterference (not modelled)",
     "VM compile of lam/app/repeat (closures/loops not built); jump instructions (ite uses both-branch select, pure fragment only)",
-    "VM binary encoding (abstract instruction list only); heap memory bound (stack bound only)",
+    "VM compact binary encoding (LEB128 etc.), byte packing and file format (v0 unary bitstream only); heap memory bound (stack bound only)",
     "VM stack budget (stackDepth) minimality (sufficiency only); value-dependent budget for repeat dynamic count (loops not built)"
   ],
   "assumptions": [
