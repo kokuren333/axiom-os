@@ -1574,7 +1574,13 @@ example : (loopScan (fun n => ⟨n + 1, by omega⟩)
     What is NOT closed here: a producer for real kernel events
     (R62-3, still open: no map from kernel `List Event` to
     `List EntryRecord` exists); post-restart authenticity and
-    tamper-resistance (astra seq409, separate issues). The
+    tamper-resistance (astra seq409, separate issues). R65-4
+    (lane 3 round 65, receipted lane 1 round 80, grep-verified):
+    the closure is discipline-dependent — `appendEntry` has no
+    caller outside this file and `EntryRecord` never appears in
+    `src/`, so a log built by plain `cons` bypasses the invariant
+    and `lookupVerdict` shadows later judgments; the closure holds
+    only for logs built via `appendEntry`. The
     generator above is a model of the enforcement, not the
     kernel-side wiring.
 

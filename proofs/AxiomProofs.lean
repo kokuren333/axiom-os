@@ -19,6 +19,7 @@ import AxiomProofs.LoopSteps
 import AxiomProofs.LoopVMToSource
 import AxiomProofs.NotifyDedup
 import AxiomProofs.NotifyFrom
+import AxiomProofs.ParserText
 import AxiomProofs.PolicyInspection
 import AxiomProofs.RestoreCheck
 import AxiomProofs.RestoreLimits
