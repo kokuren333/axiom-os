@@ -436,6 +436,96 @@ theorem receiver_cap20_contrast :
   ⟨receiver_admits_A, receiver_refuses_C, receiverOutputs_A_C,
    receiver_admits_C_at_23⟩
 
+/-! ## 7. C's decode column (lane 1, round 87; lane 4 (115) proposal)
+
+Lane 4 (115) §未確認点 records that no `decodePositions` pin for C
+(8 ones, 15 instructions, 84 bits) exists in the repo:
+`tests/DecodeColumns.lean` (lane 2 round 68) pins A / D / D' only,
+and C's numbers there are `#eval` probes, not `decide` pins. The
+walker there lives in a test file, which `proofs/` cannot import,
+so this section defines the same walk here in `proofs/` (a mirror,
+not a second implementation of the product decoder: both walk the
+bitstream with the product `decodeInstr` from `AxiomVM.Encoding`)
+and pins C's column, the agreement of the decode-walk with the
+code-derived `bitEnds` column on all four samples, and C's
+instruction-boundary cut-outs (astra seq460's shape, applied to C).
+
+Scope: host-side Lean checks on fixed strings only. This does not
+execute anything in a guest (test ELF not in repo, R68-3) and does
+not claim a guest Proof Gate. No verifier or trust-boundary change.
+-/
+
+/-- Walk a bitstream with `decodeInstr`, returning the cumulative bit
+    position after each instruction (`none` on any malformed or
+    truncated instruction). Mirror of the walker in
+    `tests/DecodeColumns.lean` (lane 2 round 68), which lives in a
+    test file and cannot be imported from `proofs/`. -/
+def decodePositionsFuel : Nat → List Bool → Nat → List Nat → Option (List Nat)
+  | 0, [], _, acc => some acc.reverse
+  | 0, _ :: _, _, _ => none
+  | _ + 1, [], _, acc => some acc.reverse
+  | fuel + 1, bits, consumed, acc =>
+      match decodeInstr bits with
+      | some (_, rest) =>
+          let used := consumed + (bits.length - rest.length)
+          decodePositionsFuel fuel rest used (used :: acc)
+      | none => none
+
+/-- Cumulative end positions of the instructions in a bitstream. -/
+def decodePositions (bits : List Bool) : Option (List Nat) :=
+  decodePositionsFuel bits.length bits 0 []
+
+/-- C's decode column: the bitstream walk ends at 84 bit, the same
+    list the code-derived `bitEnds` column gives. -/
+theorem decodePositions_C :
+    (codeOf "1+1+1+1+1+1+1+1").bind (fun code => decodePositions (encodeCode code)) =
+    some [7, 14, 18, 25, 29, 36, 40, 47, 51, 58, 62, 69, 73, 80, 84] := by
+  decide
+
+/-- The decode-walk and the code-derived `bitEnds` column agree on
+    all four samples: the two independent ways of counting bits
+    (decode the stream vs size the instructions) coincide. -/
+theorem decodePositions_agrees_bitEnds_A :
+    (codeOf "1+1+1+1+1+1+1").bind (fun code => decodePositions (encodeCode code)) =
+    (codeOf "1+1+1+1+1+1+1").map bitEnds := by
+  decide
+
+theorem decodePositions_agrees_bitEnds_D :
+    (codeOf "(1+2)+(3+4)").bind (fun code => decodePositions (encodeCode code)) =
+    (codeOf "(1+2)+(3+4)").map bitEnds := by
+  decide
+
+theorem decodePositions_agrees_bitEnds_D' :
+    (codeOf "(1+(2+3))+4").bind (fun code => decodePositions (encodeCode code)) =
+    (codeOf "(1+(2+3))+4").map bitEnds := by
+  decide
+
+theorem decodePositions_agrees_bitEnds_C :
+    (codeOf "1+1+1+1+1+1+1+1").bind (fun code => decodePositions (encodeCode code)) =
+    (codeOf "1+1+1+1+1+1+1+1").map bitEnds := by
+  decide
+
+/-- C's instruction boundary: the first 80 bits decode to exactly
+    the first 14 instructions (the final `add` missing). -/
+theorem decodePositions_C_cut80 :
+    (codeOf "1+1+1+1+1+1+1+1").bind (fun code => decodePositions ((encodeCode code).take 80)) =
+    some [7, 14, 18, 25, 29, 36, 40, 47, 51, 58, 62, 69, 73, 80] := by
+  decide
+
+/-- 83 bits of C leave 3 trailing bits that form no instruction
+    (the final `add` needs its 4-bit tag whole). -/
+theorem decodePositions_C_cut83_none :
+    (codeOf "1+1+1+1+1+1+1+1").bind (fun code => decodePositions ((encodeCode code).take 83)) = none := by
+  decide
+
+#print axioms decodePositions_C
+#print axioms decodePositions_agrees_bitEnds_A
+#print axioms decodePositions_agrees_bitEnds_D
+#print axioms decodePositions_agrees_bitEnds_D'
+#print axioms decodePositions_agrees_bitEnds_C
+#print axioms decodePositions_C_cut80
+#print axioms decodePositions_C_cut83_none
+
 #print axioms codeOf_D
 #print axioms codeOf_D'
 #print axioms codeOf_33
