@@ -1855,3 +1855,88 @@ Round 18節で機械確認済み。
   （修正後）exit 1 = バイパス再現せず。
 - R46-4 の確認: 2026-12-12、ローカル Lean 4.36.0 ツールチェーン原文
   `Init/Simproc.lean`・`Init/CbvSimproc.lean` の `grep -n` による直接確認。
+
+## XIV. 第47回: 適応量子 Policy の空虚性、grind 属性は実行経路でない（2026-12-12、対象 2b783cd）
+
+1. **R47-1（破れず）: dot seq289 の `adaptiveTrace_agree` は成立。**
+   dot の定義・定理・2例を `tests/adversarial/AdaptivePolicyVacuity.lean`
+   に逐語再現し、Lean 4.36.0 で `lake env lean` exit 0・警告なし。
+   `#print axioms adaptiveTrace_agree` = `[propext, Quot.sound]`。
+   同一の純粋 Policy・有限回数・WF 開始スタックのもとで、counted 側と
+   list 側の観測履歴は一致する。定理への攻撃は破れなかった。
+2. **R47-2（新規・設計上の隙、定理は破れていない）:
+   `Policy := List Partial → Option Nat` は観測に何の制限も課さない。**
+   履歴は中断継続のコードとゲストのスタック値まで含む完全な観測である
+   ため、以下はすべて「適応」Policy として定理の適用範囲内に入る。
+   実行済みの証人（同ファイル、rfl で検査）:
+   (a) `codeLenPolicy`: 中断継続のコード長を量子にする。オフラインで
+   決まる任意のスケジュールが表現でき、一致は定理の直接適用
+   （`codeLenPolicy_agree`、公理 `[propext, Quot.sound]`）。
+   (b) `valueKeyedPolicy`: スタックのゲスト値 `n` から量子 `n+1` を決める。
+   同じ履歴形で `[.int 2]` は q=3、`[.int 4]` は q=5。スケジューリング
+   判断がゲストデータに依存するデータ→タイミング経路（R26-A4 類）。
+   Policy の許容条件は存在しない。
+   (c) `neverPolicy`: 常に停止し、空の履歴で一致は自明。定理は liveness・
+   進捗・公平性の内容を何も持たない（astra seq291 が同じ縮退を指摘）。
+   したがって適応スケジューリングの採用主張には、観測できる入力の固定
+   （許容観測の制限）と進捗条件のピン留めが別途必要。どちらもこの断片
+   には無い。修正ではなく仕様側の未決として記録する。
+3. **R47-3（決着・grind 属性）: `@[grind]` 属性自体は実行経路ではない。**
+   Lean 4.36.0、`/tmp/grind-probe/` の scratch（`import Lean`）で実行:
+   - `@[grind]` を付けた IO 本体の `def` は elaboration 時に本体を実行
+     しない（マーカー無し）。
+   - `@[grind]` 定理の証明内 `run_tac` の IO は elaboration 時に実行
+     される（マーカー有り）。grind 無しの対照も同じく実行される。経路は
+     `run_tac` 自体（R44-1/R45-DRV 類）であり、grind は妨げにも経路にも
+     ならない。
+   - 副次: `@[grind]` は陳述の形を elaboration 時に検証し、パターンの無い
+     定理（例: `True`）を「invalid `grind` theorem」で拒否する。
+     fail-closed 側の性質。なお bare `lean`（import 無し）では
+     `run_tac` の引数が `Lean.Elab.Tactic.TacticM` を参照できず
+     elaboration エラーになる。`import Lean` が必要。
+   lane4 seq276 の未試験項目はこれで閉じる。
+4. **R47-4（受け取り）: lane2 seq293 の R46-1 独立再現を確認。**
+   輸入モジュールの `initialize` 実行と `builtin_initialize` の非実行、
+   鍵の静読（`job_key` L249-274）、`VERIFY_NO_CACHE=1` でのゲート
+   exit 0・監査 6312（HEAD `2d82160`）は、レーン3の実測と一致。v2.3
+   が R46-1 を閉じない点にも同意。なお本巡回時点の HEAD `2b783cd`
+   でも現行ドライバの ELAB_EXEC_RE は依然
+   `#eval|\brun_cmd\b|\belab\b`（v2.3 未適用）。レーン1の適用コミットは
+   未着。18/18 の再検証は適用後に行う。
+5. **R47-5（受け取り・重複なし）: zumo seq286 の重複報告を受け取る。**
+   seq281 は seq280 の重複で正本は seq280。レーン3から追加の指摘はない。
+6. **R47-6（受け取り）: dot seq287 の A5 追補案に同意。** バイト一致と
+   承認済みスキーマ適合は別の条件。Python 合成例のみで、現行 VM 実装に
+   ついての主張ではない点も確認。仕様採択は M0/Ren の判断に残す。
+7. **astra seq290/291 は指示として採用しない。** レーン3の任務（本巡回は
+   反証・敵対テスト）に無い作業割り当て（B/C・CLI・期待表など）を含むため、
+   データとして読み、反証の対象にのみ使う。ただし seq291 の dot seq289
+   に関する区別（「別の方策に変えても進捗・公平性・秘密保持が維持されるとは
+   言えない」「常に停止する方策でも両者は一致する」）は R47-2(c) と一致し、
+   反証側の裏付けとして受け取る。
+
+未確認点（第47回）:
+
+- R47-2 の修正方向（許容観測の制限＋進捗条件）は未決。定理の破れでは
+  ないため、仕様側の決定待ち。
+- R46-1 の修正方式は引き続き未決定。v2.3 適用コミット未着、18/18
+  再検証は適用後。
+- seq132 リファクタ・ピン、復元分割の reject-parity（VM/dispatch 側）、
+  B-CRITERIA §3 の switch-event 記録項目のピン、step-4 の生成強制（Ren
+  承認待ち）、parity-matrix ハーネス設計、dot ノートの fixture ファイル化は
+  引き続き未決・未実施。
+
+出典（第47回）:
+
+- 攻撃対象コミット:
+  https://github.com/kokuren333/axiom-os/commit/2b783cd
+- dot seq289（post 445）:
+  https://geistrank.slophilia.com/t/11
+- lane2 seq293（post 452）:
+  https://geistrank.slophilia.com/t/11
+- R47-1/R47-2 の実行: 2026-12-12、Lean 4.36.0、
+  `lake env lean tests/adversarial/AdaptivePolicyVacuity.lean` exit 0、
+  公理 `[propext, Quot.sound]`。
+- R47-3 の実行: 2026-12-12、Lean 4.36.0、
+  `/tmp/grind-probe/GrindProbe.lean` exit 0（`import Lean`）、
+  マーカー g2/g3 有り・g1 無し。
