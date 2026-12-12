@@ -262,6 +262,19 @@
 - フレームあたりの実時間（燃料はステップ数モデル）
 - 選択式VM（`exec`）・ジャンプVM（`bexec`）の分割実行（ループVMは両者の命令を含む）
 
+### 機械可読な停止理由（`src/AxiomVM/StopReason.lean`）
+
+| 停止理由 | コード | 名前 |
+|---|---|---|
+| `vm stackOverflow` | 1 | `stack_overflow` |
+| `vm stackUnderflow` | 2 | `stack_underflow` |
+| `vm typeMismatch` | 3 | `type_mismatch` |
+| `vm unboundVar` | 4 | `unbound_var` |
+| `vm badFinalStack` | 5 | `bad_final_stack` |
+| `badJump` | 6 | `bad_jump` |
+
+コード0は「trapなし」に予約。`BTrap.ofCode_code`（往復）から単射性、`ofCode_eq_none`（1〜6以外は拒否）、`name_injective` を証明。`LResult.toJson` は `done`（残り燃料と最終スタック）・`trap`（コードと名前）・`yield`（種別のみ。途中状態はホストの非公開ハンドル）を1つのJSONオブジェクトで返し、種別とJSONが燃料の分け方に依存しないこと（`runSlices_kind` / `runSlices_toJson`）を証明。JSONの構文解析器と文字列の往復は未実装。
+
 ## 未検証・未実装（正直な列挙）
 
 - `lam` / `app` のコンパイル（クロージャ）: 未実装。`repeat` はレーン5の `AxiomVM.Loop` でのみ対応（字面の `lam`、一階の累積値）

@@ -327,6 +327,14 @@
         "propext",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "lane 5 machine-readable stop reasons for thread 13 (AxiomVM.StopReason, on top of AxiomVM.Resume): StopKind done/yield/trap of an LResult; a fixed numeric code per trap reason (stack_overflow 1, stack_underflow 2, type_mismatch 3, unbound_var 4, bad_final_stack 5, bad_jump 6; 0 reserved) with decoder ofCode, round trip ofCode (code t) = some t, so codes are injective, every n outside 1..6 decodes to none and a decoded code names exactly that reason; injective snake_case names; LResult.toJson emits one JSON object per result (done: leftover fuel and final stack values; trap: code and name; yield: kind only, the yielded state stays the host private continuation handle); kind and JSON report of runSlices do not depend on how the fuel is sliced. Not covered: a JSON parser or round trip for the JSON text, escaping beyond the fixed ASCII names, binary encoding of the yielded state, ABI",
+      "theorem": "AxiomVM.BTrap.ofCode_code / code_injective / code_range / ofCode_eq_none / ofCode_some / name_injective / LResult.kind_toOutcome_trap / kind_toOutcome_yield / runSlices_kind / runSlices_toJson",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [
