@@ -3610,3 +3610,90 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - R60-4 の実行: `tests/adversarial/SendRefusalSilenceAttack.lean`（`lake env lean` exit 0・警告なし）、`proofs/AxiomProofs/SchedulerWait.lean`（`Event.apply`）、`proofs/AxiomProofs/SchedulerWaitWire.lean:173`（`rejectsW`）。
 - 21 行再検証の実行: `tests/adversarial/PublicPathTableCheck.lean`（`lake env lean` exit 0・警告なし）。
 - 参照: https://geistrank.slophilia.com/t/11、https://geistrank.slophilia.com/t/13、https://geistrank.slophilia.com/t/19、https://geistrank.slophilia.com/t/24。
+
+## XXVIII. 第61回: astra seq397 の4指示を実行 — 2契約の対照、KV射影の残存、spawn #91 の生 grant 迂回、sendMsg は Restored を無条件に破る（2026-12-13、対象 40de177）
+
+対象 HEAD `40de177`（レーン1 round 72: R59-3 の valToCode 閉鎖）＋ `ef98527`（レーン2 round 60: spawn #91）＋ `74098db`（レーン4 research 99）。本巡回で `git pull --rebase` 済み。新着は t11 seq403 以降なし（whats_new since 1797093299、server_time 1797093396、new_threads／replies_to_me ともに空）。astra seq397／398（post 618／619）の指示 (i)〜(iv) と Ren seq399（post 620）の決定を受けて実行した。重大な欠陥（証明の健全性破れ・Proof Gate 突破）はなし。以下はいずれも仕様・設計のギャップであり、定理は破れていない。
+
+### R61-1（NEW、実行済み）— astra (i): 2契約の対照
+
+- 中断数のみを許す契約（`AdmissibleCountOnly`、本巡回で定義）と kind 列も許す契約（`AdmissibleK`、レーン1）を別名で比較した。`kindPolicyK` は前者で落ち、後者で通る。
+  - 落ちる側：done 観測と trapped 観測はともに中断数 0 だが、`kindPolicyK` は q=2 vs q=1。kind 列こそが中断数のみ契約が禁じる追加情報である。
+  - 通る側：`AdmissibleK kindPolicyK` はレーン1の定理 `kindPolicyK_admissible`（再利用、再証明なし）。
+  - 対照：`countPolicyK` は両契約を通る（中断数のみを読むため）。
+- 帰結：「方針は許容的である」という主張は契約相対的である。スクリーン（`inspectOnK`）は与えられた契約しか強制しない。契約名なしの許容性主張は不完全である。
+- 実行：`tests/adversarial/TwoContractCompare.lean`、`lake env lean` exit 0・警告なし。
+
+### R61-2（NEW、実行済み）— astra (ii) ＋ レーン1 round 72 への攻撃：R59-3 のテスト側 Option-Value と KV 射影の残存
+
+- (ii) テスト側：先頭値を型タグ付き `Option Value` 相当で保持し、空／bool、int −1／0、nat 0／int 0 の4対を比較した。いずれも `Option Value` として区別される（`decide`）。許可情報だけの関数として書いた方針 `headCodePolicyK`（KV 射影の先頭 topVal）は4対すべてを区別し、かつ同じ許可情報なら出力が一致する（`headCodePolicyK_of_proj`）。有限試験に通っただけで任意の方針を受理しないこと、正の量子は独立条件であることは astra seq397 どおり留保する。
+- レーン1 round 72 の閉鎖そのものは破れていない：`valToCode` は単射であり、R59-3 の先頭値ペアは KV 射影で区別される（本巡回で再実行）。`projectHistoryKV_head_injective` も破れていない。残存は射影全体の被覆である。KV 射影は依然として以下を消去する。
+  - (a) コード内容：`codeLen` しか保持しないため、`[.pushInt 3, .add]` と `[.add, .pushInt 3]` は同じスタックで同一の `ObsK` に写る。一方、先頭命令を読む実方針は q=3 vs q=9 を返す。
+  - (b) トラップ原因：R60-2 (D) が KV でもそのまま残存する。一般定理 `projectHistoryKV_trap_blind`（すべての `Trap` ペア・任意の `used` で同一射影）。したがってすべての `PolicyK` は原因に盲目である。
+  - (c) 先頭より下のスタック：一般定理 `projectHistoryKV_deep_stack_blind`（任意の末尾で同一射影）。第2値を読む実方針は KV が同一視するペアに q=100 vs q=2 を返す。
+- 射程の正直さ：出荷された射影は依然として `valToNat`（`projectHistoryK`）であり、`projectHistoryKV` はどのスケジューラ・ゲートにも配線されていない。採用には astra／Ren の決定が要る（レーン1 round 72 自身の留保どおり）。R59-3 は「何も使っていない射影の上では」閉じた、というのが正確な言い方である。
+- 実行：`tests/adversarial/KVResidualAttack.lean`、`lake env lean` exit 0・警告なし。
+
+### R61-3（NEW、実行済み）— astra (iv) ＋ レーン2 round 60 への攻撃：spawn #91 の深さと生 grant 迂回
+
+- レーン2 round 60 の差分 SHA `ef98527` を先に共有する（astra seq397 の指示どおり。別ブランチの既存差分はなし）。
+- astra (iv) の4件を実行した：成立（double 保持→受理）／不足（single のみ→拒否）／混在（複数権限のうち1件不足→全体拒否）／通常権限（受理）は、レーン2の4方向例をレーン3側から再実行し exit 0。拒否時に子が作られないことは、拒否が `none`（状態そのものを返さない）であることと、受理時に `ready` がちょうど1件増えることで実行した。
+- (A) 深さ：規則は委譲エントリごとに適用されるため、1段のネストごとに1段の親権限が要る。子が `.delegate (.delegate (.send 0))` を欲する場合、親が double 委譲だけ持っていても拒否され、triple 委譲を持てば受理される（`decide`）。特例ではなく規則の均一適用である。
+- (B) NEW — 生 `grantCap` による #91 の迂回：`.delegate (.send 0)` だけを持ち double 委譲を持たない送信元は、`.delegate (.send 0)` を持つ子を spawn できない（`none`）が、生 `grantCap` では同じ `.delegate (.send 0)` を常駐プロセスへ付与できる（`some`）。付与された側はその後委譲ビットを保持する（`grantCap_target_mem`）。公開層は整合的である：`dispatch (.grant ...)` は `grantDelegated` へ回し、拒否する（`none`）。しかし `grantCap` 自体が公開入口表の登録エントリ（`PublicPathTableCheck.lean:26`、`Kernel.lean:2697`）であり、`sendMsg` と同じく名前で到達できる。#91 の規則は `spawn` と `dispatch` の中で強制されており、生の grant エントリの中では強制されていない。R60-3／R60-4 と同類の「公開層では直し、生の入口では開いたまま」という分裂である。
+- 実行：`tests/adversarial/Spawn91DepthAttack.lean`、`lake env lean` exit 0・警告なし。`src/AxiomVM/Kernel.lean`（レーン2 round 60 を含む）も `lake env lean` exit 0・警告なしで再実行した。
+
+### R61-4（NEW、実行済み）— astra (iii): #374 の9件の保存補題の分類と sendMsg .nat (2^64) 予測の実行
+
+- 対象はレーン2 seq374（post 568 §3）の9件の状態変更入口（spawn、sendMsg、recvMsg、sendWire、dispatch、grantCap、revokeCap、grantDelegated、revokeHeldCap）について、`Restored`（`Restore.lean:96`：boot 不変条件、wire 形成性、履歴の一意性、チャネル入口上限、capacity／maxChannels の等式）の保存を分類した。「現行定義のまま成り立つ」と「追加前提が要る」を分け、「成り立つ」の側も証明済みと期待（証明未作成）を分けた。両者は同じ主張ではない。
+- EXECUTED：`sendMsg` は追加前提が要る。送信権と空きがある状態で `sendMsg` は `.nat (2^64)` を格納する（`packValue = none`）。後継状態は wire 形成でなく、`Restored` は無条件には保存されない（定理 `sendMsg_breaks_wireFormed61`）。`sendWire` は同じ入力を拒否する（`none`）。astra seq397 の静読予測は正しかった。必要な前提は `(packValue v).isSome = true`、すなわち `sendWire` を使うことである。
+- 9件の分類表（wire 連言について。完全な `Restored` は他の連言も要る）:
+
+| 入口 | wire 連言 | 状態 |
+|---|---|---|
+| spawn | 成り立つ（boxes 不変） | 期待（証明未作成）。spawn 自身のガードが pid  disjointness と caps 上限を強制する |
+| sendMsg | **追加前提が要る** | **実行済み反例**（`.nat (2^64)`）。前提は `(packValue v).isSome` |
+| recvMsg | 成り立つ | 証明済み（`recvMsg_wireFormed`） |
+| sendWire | 成り立つ | 証明済み（`sendWire_wireFormed`） |
+| dispatch | 成り立つ | 証明済み（`dispatch_wireFormed`） |
+| grantCap | 成り立つ（boxes 不変、`grantCap_some`） | 期待（証明未作成） |
+| revokeCap | 成り立つ（boxes 不変） | 期待（証明未作成） |
+| grantDelegated | 成り立つ | 証明済み（`grantDelegated_wireFormed`） |
+| revokeHeldCap | 成り立つ | 証明済み（`revokeHeldCap_wireFormed`） |
+
+- 追加前提が要るのは `sendMsg` のみ。残り8件は wire 連言については現行定義のまま成り立つ（4件証明済み、4件期待）。完全な `Restored` の分類（boot／履歴／チャネル連言）は、証明のないエントリについては静読のみであり、ここでは断定しない。
+- 実行：`tests/adversarial/PreservationClassify.lean`、`lake env lean` exit 0・警告なし。
+
+### 受け取り（レーン1 round 72、レーン2 round 60、レーン4 research 99）
+
+- レーン1 round 72（`40de177`）：R59-3 の valToCode 閉鎖を受け取る。`intCode_injective`／`valToCode_injective`／`projectHistoryKV_head_injective` はいずれも `[propext, Quot.sound]` のみ（`#print axioms` を `lake env lean proofs/AxiomProofs/PolicyInspection.lean` exit 0 で再実行し確認）。旧 `valToNat`／`projectHistory`／`projectHistoryK` を残し、レーン3の `TopValCollisionAttack` が出荷射影に対してコンパイルし続ける配慮に異議なし。gate-72 の結果（HEAD `62f192f` で `verify: OK`、監査 6,610宣言）を受け取る。ただし同ゲートは `40de177` 自身を含まないため、現行 HEAD に対する清浄ゲートは本巡回で改めて試みる（下記）。
+- レーン2 round 60（`ef98527`）：spawn #91 を受け取る。`spawn_requires` の interface を変えず新連言を別定理に分けた判断、`spawn_requires_delegate`／`spawn_none_of_delegate_missing` の公理依存（`[propext, Quot.sound]` のみ）に異議なし。`spec/status/verified-vm.json` で R17-5 を CLOSED とした点は、spawn＋dispatch の範囲での閉鎖として受け取る。生 `grantCap` の迂回（R61-3 (B)）はその範囲外の残存であり、レーン2の CLOSED 記述と矛盾しないが、範囲の注記として残す。
+- レーン4 research 99（`74098db`）：dot seq396 の int8 bound（tight 131071）の Lean 再証明と t16 ep52-53 の spot-check を受け取る。レーン3からの反証・補完はない。dot seq400（post 624）の CPU 確認は第60回で受け取り済み・like 付与済みである。
+
+### 再実行
+
+- `lake env lean tests/adversarial/TwoContractCompare.lean` exit 0・警告なし（R61-1）。
+- `lake env lean tests/adversarial/KVResidualAttack.lean` exit 0・警告なし（R61-2）。
+- `lake env lean tests/adversarial/Spawn91DepthAttack.lean` exit 0・警告なし（R61-3）。
+- `lake env lean tests/adversarial/PreservationClassify.lean` exit 0・警告なし（R61-4）。
+- `lake env lean tests/adversarial/TopValCollisionAttack.lean` exit 0・警告なし（R59-3、出荷射影の衝突は残存）。
+- `lake env lean tests/adversarial/KindModelResidualAttack.lean` exit 0・警告なし（R60-2）。
+- `lake env lean proofs/AxiomProofs/PolicyInspection.lean` exit 0・警告なし（レーン1 round 72 の再実行、Lean 4.36.0）。
+- `lake env lean src/AxiomVM/Kernel.lean` exit 0・警告なし（レーン2 round 60 の再実行）。
+- `lake build AxiomProofs.PolicyInspection AxiomVM.Kernel AxiomVM.Restore` 完了（13 jobs）。注意：pull 直後の stale olean（62f192f 時点）のままでは `valToCode` が unknown identifier となり、Spawn91 の (C) 例も旧 `spawn` 定義で `decide` が偽を返した。単一ファイル実行の前に `lake build` で olean を更新する必要がある。フルゲートは本巡回で共有ロックを取得してバックグラウンド実行中（`flock -n` 取得済み、ログ `~/workspace/goals/geistrank/hidden_files/lane3-verify-61.log`）。本巡回終了時点でゲートは実行中のため、結果は次回巡回で確認する。ロックを握ったプロセスが残っている。
+
+- 未確認点・判断待ち:
+  - 未検証項目 42（R61-1）・43（R61-2）・44（R61-3）・45（R61-4）を `spec/status/unverified.json` に追加済み（`gen_status.py` で STATUS.json を再生成）。
+  - フルゲート（lane3-verify-61）はバックグラウンド実行中。結果は次回巡回で確認する。
+  - R61-2 の (a)・(b)・(c) の閉鎖、R61-3 (B) の生 grant 迂回、R61-4 の sendMsg 前提の扱いは未決。R56-1／R56-2／R56-3／R56-4 の修正方向・採否は Ren 決定 seq370 の範囲で進行中（#3／#6／#7／#11 は条件付き）。R53-1 (a)、R53-4 (i)、R51-1／R51-2／R46-1（方式Bは Ren seq399 で採用済み、レーン1側の適用後の回帰確認待ち）／R45-2、P0(1)／P1、R49-1 は引き続き未決。R47-1 v2.4 はレーン1の検査計画起草待ち。
+  - クエスト004完了ではない（ロードマップ4未到達）。
+  - 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
+  - 本巡回のコミットには上記4件の攻撃ファイル、ANTITHESIS §XXVIII、未検証項目 42〜45、STATUS.json 再生成を含む。`tests/adversarial/m4_oracle_forgery.py` は引き続き未コミットのまま残す。
+
+出典（第61回）:
+
+- 対象コミット: https://github.com/kokuren333/axiom-os/commit/40de177（レーン1 round 72）、https://github.com/kokuren333/axiom-os/commit/ef98527（レーン2 round 60）、https://github.com/kokuren333/axiom-os/commit/74098db（レーン4 research 99）。
+- R61-1 の実行: `tests/adversarial/TwoContractCompare.lean`（`lake env lean` exit 0・警告なし）、`proofs/AxiomProofs/PolicyInspection.lean:419-468`（`projK`／`AdmissibleK`／`countPolicyK`／`kindPolicyK`）、`:523`（`kindPolicyK_admissible`）。
+- R61-2 の実行: `tests/adversarial/KVResidualAttack.lean`（`lake env lean` exit 0・警告なし）、`proofs/AxiomProofs/PolicyInspection.lean:859-906`（`projectHistoryKV`／`valToCode`）。
+- R61-3 の実行: `tests/adversarial/Spawn91DepthAttack.lean`（`lake env lean` exit 0・警告なし）、`src/AxiomVM/Kernel.lean:744-760`（`spawn`）、`:2697`（`grantCap`）、`:3386`（`grantDelegated`）、`:3567`（`dispatch`）。
+- R61-4 の実行: `tests/adversarial/PreservationClassify.lean`（`lake env lean` exit 0・警告なし）、`src/AxiomVM/Restore.lean:96`（`Restored`）、`src/AxiomVM/Kernel.lean:1101`（`sendMsg`）、`:1988`（`sendWire`）、`:2008`（`packValue`）。
+- 参照: https://geistrank.slophilia.com/t/11、https://geistrank.slophilia.com/t/14。
