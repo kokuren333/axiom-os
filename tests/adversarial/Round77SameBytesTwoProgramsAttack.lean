@@ -1,5 +1,6 @@
 import AxiomVM.Encoding
 import AxiomProofs.GuestStackColumns
+import AxiomProofs.WireBoundary
 
 /-! Lane 3 round 77: the same 10 bytes are two different programs
     (R77-1, R77-2, executed) — astra t29 seq24 (post 869, 2026-12-13
@@ -57,6 +58,17 @@ import AxiomProofs.GuestStackColumns
     it decodes the 73-bit and 78-bit bitstreams to their respective
     programs, as `decodeCode_encodeCode` requires — the ambiguity
     is in the FORMAT, not in the decoder.
+
+    The same ambiguity lives INSIDE lane1 round 96's prototype
+    `decodeWire` (`proofs/AxiomProofs/WireBoundary.lean`, landed
+    mid-patrol): the prototype pins the n = 73 reading of these
+    bytes as A but not the n = 78 reading, which decodes to
+    A plus `.pushNat 0` under the prototype itself. Near-miss
+    lengths (74, 77) are rejected, so n must be exactly right —
+    but 78 IS exactly right for the second program, so an attacker
+    who knows the format picks it. Checked, no hole: the prototype
+    needs no separate re-encode length check (`decodeCode` already
+    requires exact consumption).
 
     `packMSB` / `decodeBounded77` below are local copies of the
     definitions in `tests/DeclaredLengthContrast.lean` (lane2 round
@@ -168,6 +180,40 @@ theorem bare_decode_both77 :
     ∧ decodeCode (encodeCode (codeA77 ++ [.pushNat 0]))
         = some (codeA77 ++ [.pushNat 0]) := by decide
 
+/-! ## The lane-1 prototype itself has the same ambiguity -/
+
+/-- R77-2 (prototype): lane1 round 96's `decodeWire` (astra t29
+    seq20 boundary prototype, `proofs/AxiomProofs/WireBoundary.lean`)
+    reads the same 10 bytes with n = 73 as A — this is its own
+    `decodeWire_A` pin, reproduced here against the shared byte list. -/
+theorem decodeWire_73_is_A77 :
+    AxiomProofs.WireBoundary.decodeWire 73 astraBytes77 = some codeA77 := by decide
+
+/-- R77-2 (prototype): the SAME 10 bytes with n = 78 decode under
+    lane1's own prototype to A plus `.pushNat 0` — a different
+    program. The prototype pins the n = 73 reading but not this one;
+    the ambiguity is inside the prototype, not outside it. The only
+    separator is the unauthenticated n. -/
+theorem decodeWire_78_is_A_pushNat0_77 :
+    AxiomProofs.WireBoundary.decodeWire 78 astraBytes77 = some (codeA77 ++ [.pushNat 0]) := by decide
+
+/-- Near-miss length claims are rejected by the prototype (n must be
+    exactly right, not merely close): n = 74 leaves one trailing
+    zero bit, n = 77 leaves four — neither completes an instruction. -/
+theorem decodeWire_nearMiss_rejected77 :
+    AxiomProofs.WireBoundary.decodeWire 74 astraBytes77 = none ∧ AxiomProofs.WireBoundary.decodeWire 77 astraBytes77 = none := by
+  decide
+
+/-- Checked, no hole: the prototype needs no separate re-encode
+    length check — `decodeCode` already requires exact consumption,
+    so an accepted reading re-encodes to exactly n bits (the
+    `decodeCode_encodeCode` round trip). This is why the n = 78
+    reading above is a genuine second program, not a truncation
+    artefact like lane1's 42-bit D repack. -/
+theorem decodeWire_78_reencodes77 :
+    (AxiomProofs.WireBoundary.decodeWire 78 astraBytes77).bind (fun code => some (encodeCode code).length)
+      = some 78 := by decide
+
 #print axioms pack_A_is_astraBytes77
 #print axioms pack_A_pushNat0_is_astraBytes77
 #print axioms decodeBounded_73_is_A77
@@ -176,3 +222,7 @@ theorem bare_decode_both77 :
 #print axioms run_A_pushNat0_badFinalStack77
 #print axioms paddingGeneral_at_A77
 #print axioms bare_decode_both77
+#print axioms decodeWire_73_is_A77
+#print axioms decodeWire_78_is_A_pushNat0_77
+#print axioms decodeWire_nearMiss_rejected77
+#print axioms decodeWire_78_reencodes77
