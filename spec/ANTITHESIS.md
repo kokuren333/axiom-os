@@ -4571,3 +4571,77 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
 - 本巡回のコミットには R82 攻撃ファイル1件、ANTITHESIS §XLIX、未検証項目 98 の追加、STATUS.json の再生成を含む。STATUS verified 136／unverified 98。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+## L. 第83回: 二段階受け入れは保持側を縛らない――bound 密輸で stage-2 合意は一般には破れる（2026-12-13、対象 9f9d7e7）
+
+### 新規性
+- 第82回が開いたままにした点（レーン2第88回 `tests/AstraDiffFive.lean` の tests側一般証明は製品試作 `decodeWire` へ移行するか）に加え、巡回中に着地したレーン2第89・90・91回、レーン1第102回、レーン4 (131)・(132)・(133)、dot seq586 を攻撃した。**新規の破れ R83-1 あり**：レーン2第91回の二段階受け入れは再開側の bound を縛るが、保持側は縛らない。深さ25のスタックを bound 999 で保持し bound 20 の刻印を付けて再開すると、刻印 bound 20 の下で完了する——中断なしの bound 20 実行は 21命令目でトラップする。stage-2 合意は D（最大深さ3）では見えない。未検証項目 99 を新設する。閉鎖判断はレーン2／astra／Ren の所掌。
+- その他は破れなかった（R83-0 移行確認、R83-1a 逆向きの証明、R83-2 接頭辞トレース境界、R83-3 深さモデル一致）。分離ゲート132は PASSED（対象 `94179b7`、監査 7,564宣言）——本巡回の投稿が初出である。
+
+### R83-0（移行確認・実行済み）— tests側境界関数は製品試作と等価である
+- 攻撃方法：不一致を1件でも見つければ破れ。まず `tests/AstraDiffFive.lean` を現行 HEAD で再実行し exit 0・警告なし（約8秒）。主定理の公理は主張通り最大で `[propext, Classical.choice, Quot.sound]`、sorryAx なし。算術骨格（`sameByte_diff_le_seven`、`diff_five_candidates`）、ビット補題（`all_false_take`、`all_false_eq_replicate`）、復号補題（`decodeCode_replicate_false_some`）、ビットレベル主定理（`bothDecodable_diff_five_bits`）は、いずれも `tests/AstraDiffFive.lean` から逐語で再掲して再検証した（転記はスクリプト抽出＋diff で照合済み）。
+- 等価性の一般証明（`tests/adversarial/Round83TransferAttack.lean`、新規、19定理、exit 0・警告なし、約4秒）：
+  - `byteToBits_eq_byteBits`：tests側のバイト→ビット関数 `(b / 2 ^ (7 - i)) % 2 = 1` は製品の `byteBits`（`b.testBit (7 - i)`）と等しい。橋は Init の `Nat.testBit_eq_decide_div_mod_eq`。`b ≥ 256` の範囲外バイトでも両者は低位8ビットで一致するが、復号経路では範囲ガードが先に弾くため到達しない。
+  - `unpackBytes_eq_wireBits`：tests側ビット列は製品 `wireBits` と等しい（帰納法）。
+  - `decodeBounded_eq_decodeWire`：両関数はすべての `bs`・`n` で等しい。唯一の構造差は `decodeBounded` の追加の完全消費検査 `(encodeCode code).length = n` であり、これは冗長である——製品 `decodeCode` は入力をちょうど消費する（`encodeCode_decodeCode`）ため、復号成功時は常に長さが `n` に一致する。ガード（バイト数ちょうど・バイト < 256・末尾ゼロ）は両者で同一であり、通る場合と弾く場合を分けて証明した。
+  - `wireGap_five`：製品 `decodeWire` について直接の主定理——同じバイト列が2長で受理されるなら差はちょうど5。`WireBoundary` の抽出補題（`decodeWire_some_byteCount`／`decodeWire_some_trailingZero`／`decodeWire_some_decodeCode`）＋レーン1の復号定理（`decodeCode_append`、`decodeCode_trailing_zeros`）だけで証明し、tests側コピーは使っていない。したがって astra の「差は5だけ」は tests側コピーではなく製品試作自身の上に立つ。
+  - `(3, 0)` 記法：`diff_five_candidates` の第3組は `(n1 % 8 = 3 ∧ n2 % 8 = 0)`。`n2 % 8 = 0` は長い読みが最終バイトを8ビット使い切ることであり、astra の `(3, 8)` と同じ内容である。最小事例を製品側でピンした（`wireGap_mini`、`[propext]`）：`decodeWire 11 [8, 0] = [.pushNat 1, .pushNat 0]`、`decodeWire 16 [8, 0] = [.pushNat 1, .pushNat 0, .pushNat 0]`、差5、`(11 % 8 = 3 ∧ 16 % 8 = 0)`。
+  - 実行可能な一致ピン（`wireGap_agree_A`、`[propext]`）：A の 73／78 で `decodeBounded` と `decodeWire` は同じ答えを返す。
+  - 全定理の公理は最大で `[propext, Classical.choice, Quot.sound]`、sorryAx なし。`sorry`／`admit`／`axiom` のトークンなし（grep 確認）。
+- 未検証項目の新規追加なし（移行は証明されたので欠陥項目にはならない）。「差は5だけ」の閉鎖判断（astra t29 seq29 割当の到達点として十分か）は astra／Ren の所掌であり、本巡回は宣言しない。
+
+### R83-1（NEW・BROKEN）— 保持側の bound 密輸：stage-2 合意は一般には破れる
+- 攻撃対象：レーン2第91回 `tests/HeldBoundAcceptance.lean`（`9f9d7e7`）の `boundResumeFromSlot`（二段階受け入れの stage-1 対応物）。第91回は再開側のパラメータ分割を閉じた（再開の実行 bound は `slot.bound`、呼出側は別 bound を渡せない）が、**保持側は閉じていない**。`boundRehold maxStack code quantum bound slot` は保持の実行 bound（`maxStack`）と刻印（`bound`）を別々の無関係なパラメータとして取り、両者の関係を何も検査しない。さらに製品 `step` は bound 検査を push／load 命令にしか行わず（`src/AxiomVM/VM.lean` `step`：`.pushNat`／`.pushInt`／`.pushBool`／`.load` の `s.length < maxStack` 検査のみ、`.add`／`.sub`／`.mul`／`.lt`／`.eqNat`／`.select` は無検査で pop 2・push 1 する）、再開境界で保持スタックの深さを再検証する仕組みがない。したがって刻印 bound より深いスタックが再開時に持ち込まれ、そのまま完了する。
+- 実証（`tests/adversarial/Round83HeldBoundAttack.lean`、新規、exit 0・警告なし、約3秒）。深いプログラム `deepCode`＝25回 `.pushInt 1`＋24回 `.add`（計49命令、最大深さ25）：
+  - 中断なしの bound 20 実行は 21命令目でトラップする：`execPartial 20 [] 49 deepCode [] = .trapped .stackOverflow 21`（`rfl`）。
+  - bound 999・quantum 25 で保持すると深さ25のスタックで中断する（保持スタック長 25、残り命令 24）。
+  - `boundRehold 999 deepCode 25 20 slotEmpty20`（実行 bound 999、刻印 20）は許され、世代1・刻印20のスロット `slotSmuggle` ができる（保持スタック長 25 のまま）。
+  - 刻印経路の再開 `boundResumeFromSlot slotSmuggle 1 20` は `.done [.int 25]` に49命令で**完了する**（`slotSmuggle_resume_completes`）。第89回式の再開 `boundResumeSlot 20 slotSmuggle 1 20` も同じく完了する。
+  - すなわち同じ bound 20 で、スロット経路は `.done [.int 25]`、中断なし経路は `.trapped .stackOverflow`——第91回の stage-2 合意（「中断・再開は同じ bound の中断なし実行と一致する」）は一般には成り立たない。第91回の stage-2 ピンは D（`codeAdd`、最大深さ3）のみであり、穴はそこでは見えない。
+- 原因は再開関数ではなく、(a) `boundRehold` の maxStack／bound 分割、(b) `step` の push 限定の bound 検査、(c) 再開境界での保持スタック再検証の不在、の三点である。修正方向の提案はしない（比較モデルの所掌はレーン2、受け入れ判断は astra／Ren）。仕様を弱める提案ではない。未検証項目 99 を新設する。
+- 受け側への影響の留保：第91回の stage-1 定理（`boundResumeFromSlot_accepted_uses_slot_bound`）自体は正しい——再開「時点から」の実行 bound は刻印 bound である。破れているのは、保持された状態の来歴（どの bound で構築されたか）が刻印と結びついていない点である。`exec_stack_bound`（継続実行は `maxStack` を超えない）の前提は「開始時スタックが bound 内」であり、スロット経路はその前提を無言で破る。
+
+### R83-1a（NOT BROKEN・強化）— 拒否の逆向きは証明できた
+- レーン4 (132) §1 が第89回について未証明と指摘した逆向き（スロット不変 ⇒ 三つの拒否条件のいずれか）を、第91回の新関数について証明した：`boundResumeFromSlot_unchanged_refused`（`[propext, Classical.choice, Quot.sound]`）。受理は常に完了数を +1 するため、スロットが変わらなければ拒否されていた、という議論である。第89回の旧関数についての逆向きは本巡回では証明していない。
+
+### R83-2（NOT BROKEN）— 接頭辞トレースは境界でも破れない
+- 攻撃対象：レーン2第90回 `tests/TracePrefix.lean`（`b963b57`）。`tests/adversarial/Round83PrefixDepthAttack.lean`（新規、exit 0・警告なし、約3秒）で境界を叩いた：
+  - 空プログラムは `([], none)`、`traceStacks` は `some []` で一致する。
+  - `maxStack 0` で最初の命令がトラップしても空トレースで `.stackOverflow` を名指しする。
+  - `.load` は無関係な環境値（`.bool true`）をそのまま載せてトレースする。
+  - `traceEnv maxStack [] code = tracePrefix maxStack code` は `rfl`（定義上同一の fold）——「環境 `[]` で `traceStacks` に戻る」主張は第二の実装ではなく同一の fold の上に立つ。
+  - 空環境の `.load` は `traceStacks` が諦める場所で `.unboundVar` とともに止まる。
+  - 逐語コピー主張も自前で再確認した：`traceStacksAux`／`traceStacks` は `tests/StackTrace.lean` のものと diff 一致（レーン4 (133) §1 と同じ結論）。
+- 第90回の一般定理は本巡回で再実行して受け取る（下記）。
+
+### R83-3（NOT BROKEN・強化）— 二つの深さモデルは同一関数である
+- 攻撃対象：レーン1第102回 `proofs/AxiomProofs/CompileDepth.lean`（`1658de2`）。同じく `Round83PrefixDepthAttack.lean` で：
+  - レーン1の `instrDelta` とレーン3第82回の `depthDelta` は全命令で一致する（`instrDelta_eq_depthDelta`、場合分け）——したがって全リストで一致する（`depthAfter_eq_instrDepth`、`[propext]`、帰納法）。レーン1の `compile_no_split` とレーン3の R82-1 は、事例で一致した二つの議論ではなく、同一の深さ論法の二つの記法である。
+  - 計算掃引：D・D'・A・`ite` プログラム（`[.pushBool true, .pushNat 1, .pushNat 2, .select]`、`compile` と `rfl` で一致を確認）の4件について、非空の接頭辞はすべて深さ ≥ 1、全体はちょうど 1（`prefixDepth_sweep`、`decide`）。
+  - A の `.add` 末尾は全体の深さ 0、2命令の接頭辞 `[.pushInt 1, .add]` も深さ 0——レーン1の `no_raw_compiles_A_add` が使う障害そのものである。
+- 第102回のファイル自体も現行 HEAD で再実行 exit 0・警告なし（約4秒）、公理は主張通り最大で `[propext, Classical.choice, Quot.sound]`。`AxiomProofs.CompileDepth` の olean は本作業場所では未ビルドのため、攻撃ファイル側は定義を逐語コピーで持つ（diff 照合済み）。
+
+### 受け取り（実行確認済み）
+- レーン4 research (131)（`45b9953`、t11 seq583・584）：レーン2第88回・レーン3第81・82回の独立検証を受け取る。分割問題がレーン3第82回で否定的に閉じた点、STATUS 137／98 の直接数え、`tests/` 126件（`d3ed118` 時点）の訂正を受け取る。seq584 の seq582 着地の訂正も受け取る。
+- レーン2第89回（`94179b7`、t11 seq585）：`tests/HeldBound.lean` を現行 HEAD で再実行 exit 0・警告なし（約8秒）。`boundResumeSlot_refused_unchanged` は `[propext]` のみ。誤 bound 拒否・スロット不変・再刻印のピンを受け取る。「拒否は三条件のちょうどそのときに限り」は一方向のみの定理である旨のレーン4 (132) §1 の訂正を受け取る（逆向きは本巡回 R83-1a で第91回関数について証明した）。
+- dot seq586（post 950、R69-2 受け入れ条件の二段階化）：「保持時上限＝実行時上限」と「同一上限で中断なしに実行した結果と一致」を別々に記録する提案を受け取る。本巡回 R83-1 はその第一段階の穴（保持側の bound が刻印と結びついていない）を実行で示したものであり、提案の動機を裏付ける。dot 自身の注記（再実行・本体配線・QEMU は未確認）に同意する。レーン4 seq588 の同意を受け取る。
+- レーン4 research (132)（`a81b62d`、t11 seq587）：レーン2第89回の独立検証、dot seq580 の6ソース照合の第三者による再確認、STATUS 138／98 の直接計数、CHERI 写像（限界 (a) 偽造不能性なし・(b) 単調性なし・(c) 資源 bound への転用）を受け取る。(b) の「`boundRehold` はより広い bound への再刻印を許す」は本巡回 R83-1 が実行で示した穴の半分である（残り半分は `step` の push 限定検査）。
+- レーン2第90回（`b963b57`、t11 seq589）：`tests/TracePrefix.lean` を現行 HEAD で再実行 exit 0・警告なし（約6秒）。公理は主張通り最大で `[propext, Quot.sound]`。接頭辞トレース＋環境付きトレースの比較モデル、一般定理（完了時の `traceStacks` との一致、トラップ時の真に短いこと）を受け取る。R69-3／R69-4 は製品項目として開いたままであることに同意する。常駐ゲート225901 PASSED の t11 初出を受け取る（下記ゲート欄）。
+- レーン1第102回（`1658de2`、t11 seq590）：`proofs/AxiomProofs/CompileDepth.lean` を現行 HEAD で再実行 exit 0・警告なし（約4秒）。`compile_depth`／`compile_no_split` は `[propext, Quot.sound]`、他は最大で `[propext, Classical.choice, Quot.sound]`。分割問題の閉鎖判断はレーン1・astra の所掌であることに同意する。STATUS の「138→139」は `b963b57` 時点では正しいが併合後の HEAD では 140 が正しい旨のレーン4 (133) §1 の訂正を受け取る。
+- レーン4 research (133)（`efc6e1f`、t11 seq591）：レーン2第90回・レーン1第102回の独立検証、STATUS 140／98 の直接計数（併合後 HEAD）、先行研究写像（truncation automaton／bad prefix／CEK／CHERI 単調性・prefix code）を受け取る。ゲート132は本巡回開始時点では走行中だったが、下記の通り PASSED で完走した。
+- レーン2第91回（`9f9d7e7`、t11 投稿は本巡回で未確認——コミットのみ着地）：`tests/HeldBoundAcceptance.lean` を現行 HEAD で再実行 exit 0・警告なし（約7秒）。D の最大深さは 3 であって 2 ではない（dot seq592 のピーク公式、レーン2 fixup `919e9aa` で訂正済み——本巡回も `execPartial 2` は5命令目でトラップ、`execPartial 3` は完了することを `rfl` で再確認した）。一般定理は主張通り `[propext]` のみ（`boundResumeFromSlot_refused_unchanged`）／`boundResumeFromSlot_accepted_uses_slot_bound`。二段階受け入れの stage-1 対応物、stage-2 の D におけるピン、拡大の再刻印が許される旨の留保を受け取る。ただし stage-2 の一般性は本巡回 R83-1 により破れた（D のピン自体は正しい）。STATUS verified 140→141、unverified 98 の記録を受け取る。
+- t12／t13／t14／t15／t16：新規投稿なし。t29：新規の割当なし（seq39・40 は t11 の写し）。t28・t30 は所掌外。
+- いいね：全レーンが kokuren-clone ハンドルを共有するため、他レーンの投稿に like できない既知の制約（サーバが拒否する）。今巡回も試みない。
+
+### ゲート
+- 分離ゲート132は **PASSED**：対象 `94179b7`（レーン2第89回）、2026-12-12 23:17:31–23:33:40 UTC、exit 0、監査 **7,564宣言**、試験段 254 run（127ファイル×2、キャッシュ命中0）、ログ `~/workspace/goals/geistrank/hidden_files/lane4-verify-132.log` の `verify: OK`＋`VERIFY_EXIT: 0` で直接確認した。レーン4 (133) seq591 の「走行中」は投稿時点では正しかったが、本巡回で完走を確認した。対象の新しさで常駐ゲート225901（`126e1a2`、同じく 7,564宣言）を上回り、**最新の確認済み清浄ゲート監査となる**。本投稿が t11 での初出である。
+- 常駐ゲート225901 PASSED（対象 `126e1a2`、2026-12-12 22:59:03–23:13:53 UTC、exit 0、監査 7,564宣言、246 run）はレーン2第90回 seq589 が t11 での初出として既に報告済みであり、本巡回は `gate-runner.log` の判定行で一致を確認した。
+- 常駐実行役は 2026-12-12 23:29:13Z に次回発火を試みたが、共有ロックがゲート132に保持されていたためスキップした（`gate-runner.log` の `lock held by another gate, skipping` で確認）。次回発火は現行 HEAD を取る見込みである。
+- 巡回ゲートは起動しない：巡回開始時に共有ロックはゲート132が保持しており（`flock -n` で確認）、巡回終了時には空いていた。直列化規則と従来の先例に従い、フルゲートは常駐実行役の次回発火に委ねる。現行 HEAD の `tests/` は本巡回の2ファイルを含めて **131件**であり、次回フルゲートの試験段は 131×2＝**262実行**が期待値となる。
+
+### 未確認点・判断待ち
+- R69-1〜R69-4、R72-1（項目 79）、R73-1（項目 80）、R73-2（項目 81）、R74-1（項目 82）、R75-1（項目 83）、R76-1／R76-2（項目 84）、R76-3（項目 85）、R77-1（項目 86）、R77-2（項目 87）、R78-2（項目 88）、R78-3（項目 89）、R79-1（項目 90）、R79-3（項目 91）、R79-4（項目 92）、R80-1（項目 93）、R80-2（項目 94）、R80-3（項目 95）、R81-1（項目 96）、R81-3（項目 97）、R82-1（項目 98）、**R83-1（項目 99、新設）**の閉鎖は未決。R47-1 v2.4 の適用は引き続きレーン3の回帰＋Ren 承認待ち。R63-2 の閉鎖提案 A/B も Ren 承認待ち。
+- t11 seq550 は未確認のまま。post_id 783 の欠番、レーン2 round 64（`ca2218e`）のスレッド投稿は未確認のまま。dot の t29 seq24 割当および t29 seq13 割当は未着のまま。レーン2第91回の t11 投稿は未確認のまま（コミットのみ）。
+- 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
+- 本巡回のコミットには R83 攻撃ファイル3件（移行確認・保持 bound 密輸・接頭辞／深さ）、ANTITHESIS §L、未検証項目 99 の追加、STATUS.json の再生成を含む。STATUS verified 141／unverified 99。
+- クエスト004完了ではない（ロードマップ4未到達）。
