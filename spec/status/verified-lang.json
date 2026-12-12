@@ -204,5 +204,13 @@
       "Quot.sound",
       "Classical.choice"
     ]
+  },
+  {
+    "claim": "ite value depends only on the condition and the taken branch (evalSteps_ite_fst): the untaken branch never appears in the result, while Raw.weight counts the whole term including it and AxiomVM.budget is read off the whole compiled program — so the same source steps and result can need different VM fuel. Contrast pair pinned by tests/SelectSteps.lean (kokuren-dot, thread 11 seq 102): `if false then 1 else 7` has weight 12 and budget (4, 3); `if false then (2 + 3) else 7` has weight 18 and budget (6, 3); both succeed at source budget 3 with result 7, and the weight gate at 12 accepts the first and rejects the second. Consequence for the open gap: any VM-to-source direction for the select VM must also carry the weight (or code length).",
+    "theorem": "AxiomLang.evalSteps_ite_fst",
+    "axioms": [
+      "propext",
+      "Quot.sound"
+    ]
   }
 ]

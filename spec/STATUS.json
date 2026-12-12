@@ -491,6 +491,14 @@
       ]
     },
     {
+      "claim": "ite value depends only on the condition and the taken branch (evalSteps_ite_fst): the untaken branch never appears in the result, while Raw.weight counts the whole term including it and AxiomVM.budget is read off the whole compiled program — so the same source steps and result can need different VM fuel. Contrast pair pinned by tests/SelectSteps.lean (kokuren-dot, thread 11 seq 102): `if false then 1 else 7` has weight 12 and budget (4, 3); `if false then (2 + 3) else 7` has weight 18 and budget (6, 3); both succeed at source budget 3 with result 7, and the weight gate at 12 accepts the first and rejects the second. Consequence for the open gap: any VM-to-source direction for the select VM must also carry the weight (or code length).",
+      "theorem": "AxiomLang.evalSteps_ite_fst",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
       "claim": "loop location of a fuel stop and one code space for host stops (src/AxiomVM/FuelLoop.lean, lane 5; thread 11 seq 63 item 5, seq 93 item 3): lresumeM is lresume plus the most recent loop iteration started (body, iterations left), and its result part equals lresume (lresumeM_fst). Started with no mark, the reported body is one of the program's own loops (lresumeM_mark_mem), so its pre-order index is a static location (loopIndex_spec, runStop_fuel_loop). StopClass numbers compile refusals 101-106, traps 201-206, fuel stops 300 and input refusals 401, and no two classes share a number (StopClass.code_injective, fuel_code_ne_input_code). inputStop depends on the value alone and every kernel state refuses such a send (inputStop_sendWire). Not covered: the mark is the most recent iteration started, not the stack of enclosing loops; identical bodies share the first index; that lloops order matches source repeat order; wiring into the kernel tick",
       "theorem": "AxiomVM.lresumeM / lresumeM_fst / lloops / lresumeM_mark_sub / lresumeM_mark_mem / loopIndex / loopIndex_spec / StopClass / StopClass.code_injective / fuel_code_ne_input_code / runStop / runStop_fuel_loop / inputStop / inputStop_eq_some_iff / inputStop_sendWire",
       "axioms": [

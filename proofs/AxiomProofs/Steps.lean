@@ -1176,6 +1176,35 @@ theorem runClosedStepsCapped_int_some {maxWeight budget cap : Nat}
   apply hcap
   simp [hv, Value.magnitude]
 
+/-- The value produced by `ite` depends only on the condition and
+the taken branch: the untaken branch never appears in the result.
+By contrast `Raw.weight` counts the whole term including the
+untaken branch (`Raw.weight`, `.ite` case), and `AxiomVM.budget`
+is read off the whole compiled program — so two programs with
+the same source steps and the same result can need different VM
+fuel.  This is the general statement behind the contrast pair
+kokuren-dot verified independently (thread 11 seq 102):
+`if false then 1 else 7` (weight 12, budget (4, 3)) versus
+`if false then (2 + 3) else 7` (weight 18, budget (6, 3)),
+both with source budget 3 and result 7; the pair is pinned in
+`tests/SelectSteps.lean`.  Consequence for the open gap: any
+VM-to-source direction for the select VM must also carry the
+weight (or code length), since VM fuel is not a function of
+source steps alone. -/
+theorem evalSteps_ite_fst {n : Nat} {Γ : List Ty} {τ : Ty}
+    (c : Expr Γ .bool) (t e : Expr Γ τ) (env : VEnv Γ) :
+    (evalSteps (n + 1) (.ite c t e) env).map Prod.fst =
+      ((evalSteps n c env).bind fun ⟨vc, ⟨b₁, _⟩⟩ =>
+        match vc with
+        | .bool true => (evalSteps b₁ t env).map Prod.fst
+        | .bool false => (evalSteps b₁ e env).map Prod.fst) := by
+  cases hc : evalSteps n c env with
+  | none => simp [evalSteps, hc]
+  | some p =>
+    obtain ⟨vc, ⟨b₁, hb₁⟩⟩ := p
+    cases vc with
+    | bool b => cases b <;> simp [evalSteps, hc] <;> rfl
+
 end AxiomLang
 
 #print axioms AxiomLang.evalSteps_to_evalFuel
@@ -1192,3 +1221,4 @@ end AxiomLang
 #print axioms AxiomLang.runClosedSteps_none_iff
 #print axioms AxiomLang.runClosedStepsCapped_some_iff
 #print axioms AxiomLang.runClosedStepsCapped_int_some
+#print axioms AxiomLang.evalSteps_ite_fst
