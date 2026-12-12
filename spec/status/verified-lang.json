@@ -376,5 +376,15 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 67,
+  "claim": "General length formula for addition trees (lane 1 round 92, proofs/AxiomProofs/AddTreeLength.lean): closes the round-91 open item. For an addition tree r with typed form e (AddTreeExpr relation), compiled code length L satisfies L + 4 + k = s + 10n, where s = litSum r, n = leafCount r, k = natLeafCount r (number of .litNat leaves); familiar reading for k = 0 (every text-parsed tree): L = s + 10n - 4. Per-instruction bit costs from the product encoding: .pushNat v costs v + 5 bits, .pushInt i costs i.natAbs + 6 bits (same for negative i), .add costs 4 bits; an n-leaf tree has n - 1 .add nodes. addTreeExpr_infer proves infer agrees with the relation (no checker re-implementation); addTreeExpr_compile proves compile succeeds with the formula; addTree_length / addTree_length' are the general theorems. Text instances pinned by decide through the product pipeline (parse -> infer -> compile -> encodeCode): seven ones L = 73, 4+4+4+3+1+1 L = 73, 4+1+1+1+1+1 L = 65, single 1 L = 7, 0+0 L = 16. NOT proven: the converse (every e with infer [] r = some for an IsAddTree r is in the AddTreeExpr relation); the theorem is stated over the relation, with infer-agreement proved forward only. Lean 4.36.0, lake env lean exit 0, no warnings; lake build AxiomProofs.AddTreeLength exit 0 (37 jobs); general theorems depend on [propext, Quot.sound] only, instances on [propext, Classical.choice, Quot.sound]; no sorryAx. Scope: host-side Lean checks only; no src/ change, no verifier or trust-boundary change; the current gate is not replaced.",
+  "theorem": "AxiomProofs.AddTreeLength.addTree_length, AxiomProofs.AddTreeLength.addTree_length', AxiomProofs.AddTreeLength.addTreeExpr_infer, AxiomProofs.AddTreeLength.addTreeExpr_compile, AxiomProofs.AddTreeLength.addTree_length_instances, AxiomProofs.AddTreeLength.encodeInstr_pushNat_length, AxiomProofs.AddTreeLength.encodeInstr_pushInt_length, AxiomProofs.AddTreeLength.encodeInstr_add_length, AxiomProofs.AddTreeLength.encodeCode_append_length",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]
