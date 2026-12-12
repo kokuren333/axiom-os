@@ -34,6 +34,7 @@ import AxiomProofs.NotifyFrom
 import AxiomProofs.ParserBits
 import AxiomProofs.ParserRoundTrip
 import AxiomProofs.ParserText
+import AxiomProofs.PeakFormula
 import AxiomProofs.PolicyInspection
 import AxiomProofs.ReceiverRecompile
 import AxiomProofs.ReceiverSourceCompare

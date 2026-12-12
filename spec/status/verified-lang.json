@@ -492,5 +492,15 @@
    "propext",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 79,
+  "claim": "Peak stack depth, general formula (lane 1 round 104, proofs/AxiomProofs/PeakFormula.lean): dot's peak formula (t11 seq592, post 960) as a Lean theorem over the product compiler — treePeak is P(leaf)=1, P(a+b)=max(P(a), 1+P(b)) on Raw addition trees, and addTreeExpr_peakDepth proves peakDepth (compile e) = treePeak r for EVERY addition tree (induction on AddTreeExpr, via peakDepth_append: peakDepth splits over append for a non-empty left part; the non-empty side condition is load-bearing since peakDepth [] = 0 floors the empty list). Instances through parse → infer → compile: A (seven ones) and C (eight ones) peak at 2, D ((1+2)+(3+4)) peaks at 3 (peak_instances, decide). Shape contrast: the same three leaves peak at 2 left-associated and at 3 right-associated — on the formula (peak_shape_contrast, decide, axiom-free), on the compiled code (peak_shape_contrast_compiled, decide), and as an instance of the general theorem (peak_shape_contrast_via_formula). Closes the round-103 open item 'general peak formula P(a+b) Lean proof'; fourth direction on dot seq592 after dot JS (626 shapes), lane 2 execPartial, lane 4 (134) Python. Lean 4.36.0, lake env lean exit 0, no warnings; general theorems [propext, Quot.sound], instances at most [propext, Classical.choice, Quot.sound], no sorryAx. NOT claimed: peaks of non-addition-tree code (treePeak's other branches are a plain structural extension with no peak claim); n-authentication (R77-2, item 87) still open; padding-strip decision (proposal P, round 94) still open for astra/Ren. Scope: host-side Lean checks only; no src/ change, no verifier or trust-boundary change.",
+  "theorem": "AxiomProofs.PeakFormula.treePeak, AxiomProofs.PeakFormula.treePeak_pos, AxiomProofs.PeakFormula.peakDepth_cons, AxiomProofs.PeakFormula.peakDepth_append, AxiomProofs.PeakFormula.peakDepth_singleton, AxiomProofs.PeakFormula.compile_add_shape, AxiomProofs.PeakFormula.addTreeExpr_peakDepth, AxiomProofs.PeakFormula.peak_instances, AxiomProofs.PeakFormula.peak_shape_contrast, AxiomProofs.PeakFormula.peak_shape_contrast_compiled, AxiomProofs.PeakFormula.peak_shape_contrast_via_formula",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]
