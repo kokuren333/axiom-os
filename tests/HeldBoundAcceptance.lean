@@ -173,12 +173,23 @@ def boundResumeFromSlot (slot : BoundSlot) (g b : Nat) :
     bound is the recorded 20 while the VM actually runs under a
     caller-supplied bound 8: the stamp check and the execution
     bound are separate parameters. D completes to 10 in 7
-    instructions either way (its depth never exceeds 2), so the
-    outcome hides the mismatch -- only the mechanism differs. -/
+    instructions either way (its peak stack depth is 3 -- dot
+    seq592's peak formula gives P(D) = 3, confirmed here by
+    `execPartial` trapping at bound 2 and completing at bound 3 --
+    so bounds 8 and 20 both admit the run), so the outcome hides
+    the mismatch -- only the mechanism differs. -/
 example : boundDoneValue (boundResumeSlot 8 bslot0 0 20).2
     = some ([.int 10], 7) := by decide
 example : (boundResumeSlot 8 bslot0 0 20).1.held = none := by decide
 example : (boundResumeSlot 8 bslot0 0 20).1.completions = 1 := by decide
+
+/-- D's peak stack depth is 3, not 2 (dot seq592's peak formula
+    gives P(D) = 3): bound 2 traps at instruction 5, bound 3
+    completes. This corrects the round-89 comment (and this file's
+    first draft) that said D's depth never exceeds 2. No pin is
+    affected -- every bound used here (8, 20) is above 3. -/
+example : execPartial 2 [] 7 codeAdd [] = .trapped .stackOverflow 5 := rfl
+example : execPartial 3 [] 7 codeAdd [] = .done [.int 10] 7 := rfl
 
 /-! ## Stage 1: the execution bound comes from the slot -/
 

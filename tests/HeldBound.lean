@@ -166,8 +166,10 @@ example : (boundResumeSlot 8 bslot2 1 20).2.isNone = true := by decide
 example : (boundResumeSlot 8 bslot2 1 20).1.bound = 8 := by decide
 
 /-- The NEW generation with the NEW bound resumes and completes D
-    again (D's stack depth never exceeds 2, so bound 8 admits the
-    same run), counting one completion and 7 fuel. -/
+    again (D's peak stack depth is 3 -- dot seq592's peak formula
+    gives P(D) = 3, confirmed by `execPartial` trapping at bound 2
+    and completing at bound 3 -- so bound 8 admits the same run),
+    counting one completion and 7 fuel. -/
 example : boundDoneValue (boundResumeSlot 8 bslot2 1 8).2
     = some ([.int 10], 7) := by decide
 example : (boundResumeSlot 8 bslot2 1 8).1.held = none := by decide
