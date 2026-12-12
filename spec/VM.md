@@ -279,6 +279,16 @@ Kernel（レーン2）の `execPartial` は選択式VMの1量子実行で、中�
 
 1プロセス単体についての主張で、`tick`・待ち行列の順序・IPC・他プロセスは対象外。
 
+### 量子加法性の `tick` への持ち上げ（`proofs/AxiomProofs/TickSlices.lean`、調査(27)の未証明点）
+
+`runQuanta ks` は `ks` の各要素を量子として1回ずつ `tick` する（`runTicks q n` は `runQuanta (replicate n q)`、`runTicks_eq_runQuanta`）。Kernel の定義は変えていない。
+
+- `traced_runQuanta`: ready 列の各プロセスは初期プロセスそのものか、その中断（pid・環境・権能・スタック上限が同じで、コードとスタックはある燃料での `execPartial` の到達点）。新しい `finished` / `trapped` の記録は、同じ pid の初期プロセスをある燃料で `execPartial` した結果。
+- `schedule_independent`: ready の pid が相異なり `finished` / `trapped` が空の状態から、任意の2つの量子列で、各 pid について最終スタックが等しく、trap 理由が等しく、一方で完了して他方で trap することはない。
+- `finished_exec`: 完了スタックは、そのプロセスを中断なしに `exec` したときのスタック。
+
+対象外: `tick` の合間の send / recv / spawn / grant / revoke（調査(27)が干渉として分けたもの）、`finished` の並び順、実時間。
+
 ### スケジューラの有界待ち（位置の単調性、`proofs/AxiomProofs/SchedulerWait.lean`）
 
 調査(26)（スレッド11の46番）が示した陳述形を、Kernel の定義を変えずに証明した。

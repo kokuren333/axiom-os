@@ -12,3 +12,4 @@ import AxiomProofs.LoopSteps
 import AxiomProofs.KernelSlices
 import AxiomProofs.LoopVMToSource
 import AxiomProofs.SchedulerWait
+import AxiomProofs.TickSlices

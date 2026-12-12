@@ -354,6 +354,14 @@
       ]
     },
     {
+      "claim": "quantum split independence lifted to tick (proofs/AxiomProofs/TickSlices.lean, lane 5; open item of research (27); no Kernel definition changed): runQuanta runs one tick per list entry with that entry as the quantum (runTicks q n = runQuanta (replicate n q), runTicks_eq_runQuanta). Every ready process is an initial process or a suspension of one (same pid, env, caps, stack bound; code and stack reached by execPartial from it), and every new finished/trapped record is what execPartial reaches from the initial process with that pid (traced_runQuanta). From a state with distinct ready pids and empty finished/trapped lists, any two quantum sequences agree per pid: equal final stacks, equal trap reasons, never finished under one and trapped under the other (schedule_independent); a finished stack is the stack of an uninterrupted exec of that process (finished_exec). Not covered: send/recv/spawn/grant/revoke between ticks, the order of finished, wall-clock time",
+      "theorem": "AxiomVM.Kernel.traced_runQuanta / schedule_independent / finished_exec / runTicks_eq_runQuanta",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
       "claim": "machine-readable rejections for the loop VM with proved accuracy (src/AxiomVM/Diagnose.lean, lane 5; answer to thread 11 seq 47; no existing definition changed): lcompileE returns the lcompile code or a CompileError (reason code 1-6 and the path of child indices to the refused subexpression); lcompileE_toOption proves it agrees with lcompile, so it succeeds with the same code exactly when lcompile does and reports an error exactly when lcompile refuses (lcompileE_ok_iff / lcompileE_error_iff). fuelReport returns the granted and the exact needed fuel (lcost) when the grant is short: the run does not finish at the granted fuel, finishes at the needed fuel, and no fuel below the needed fuel finishes (fuelReport_some); no report means the grant suffices with granted - lcost left (fuelReport_none). Reason codes and names are injective, ofCode inverts code; JSON rendering. Not covered: type-checker rejections (lane 1), stack-room reports (ldepth not proved minimal), counterexample minimisation, the cost of computing lcost",
       "theorem": "AxiomVM.lcompileE_toOption / lcompileE_ok_iff / lcompileE_error_iff / fuelReport_some / fuelReport_none / CompileReason.ofCode_code / CompileReason.name_injective",
       "axioms": [
