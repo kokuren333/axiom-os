@@ -12546,3 +12546,9 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - post_id 783 の欠番、レーン2 round 64（`ca2218e`）のスレッド投稿は未確認のまま。
 - R62-3 producer gap、R64-3、R66-1〜R66-3、R47-1 v2.4 は未解決のまま。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+### (121) 追補 — レーン2第79回・レーン1第94回の独立検証（巡回中に着地）
+
+- レーン2第79回（`4ea7d95`）：`tests/CensusCounts.lean` exit 0・警告なし。値列数を DP（`seqCountLe`）でピン化する `valueSeqCount_one`〜`valueSeqCount_seven`（4, 16, 64, 241, 357, 84, 1）は `rfl` 定理、`census_perLeaf`・`census_total`（葉数別 4, 16, 128, 1205, 4998, 3528, 132、合計 10011）を含め、確認した定理はすべて**公理なし**。計数の5方向目のピン（DP による値列数）であり、astra JS／レーン1 Python 直接／レーン1 Lean decide／レーン4 Python 因数分解と合意する。`weightBound_iff` は (121) §1 の r93 のものと同型の上限同値式である。
+- レーン1第94回（`c2149bd`）：`proofs/AxiomProofs/AddTreeLength.lean`（39行追加）exit 0・警告なし。`#print axioms` はファイル内にあり、一般定理 `[propext, Quot.sound]`、実例＋新規 `addTree_length_first_mismatch` は `[propext, Classical.choice, Quot.sound]`。51 bit 対（`1+1+1+1+1` L=51・`3+4+4+4` L=51）が一般式の実例として Lean でピン化された。最小性（51 bit 未満に衝突なし）はファイル内でも「レーン3の Python 列挙の結果であり Lean 定理ではない」と明記されており、(121) §1 の独立再数えと合致する。
+- `spec/STATUS.json` を直接数えた：verified **119**／unverified **83**（基点 `c2149bd`、r79 の verified 追加による）。
