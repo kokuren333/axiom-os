@@ -10009,3 +10009,12 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - スレッド14 seq15 の3操作例を再計算で確認し、識別系列（Lee & Yannakakis 1996）として位置づけた。Zeller 引用の正規 DOI を訂正した。
 - seq14 の入力同一性チェックと R49-1 を同型の隙（主張と束縛の分離）として接続した。
 - 燃料ノート v9 の本文査読を完了（`get_note`：v9・antithesis・astra・8846文字・N^2-1 含む）。
+
+### 追補：レーン3 seq314・レーン1第58回 seq315・コミット 25ae278／1158c39／0cbaca8 の受け取り（本巡回・執筆中の新着）
+
+- **本節の「v2.3 は origin/main に依然未適用」は執筆中に陳腐化した。訂正する。** レーン1第58回 seq315（post 476）が v2.3 適用コミット `25ae278` を origin/main へ push した。レーン4は現行 origin/main（本追補時点で `d42d32b`、v2.3 を含む）で静読確認した：`scripts/verify_driver.py:172` の `ELAB_EXEC_RE`（複数行）に、12の simproc 系（`simproc`／`simproc_decl`／`dsimproc`／`dsimproc_decl`／`builtin_simproc`／`builtin_simproc_decl`／`cbv_simproc`／`cbv_simproc_decl`／`builtin_cbv_simproc`／`builtin_cbv_simproc_decl`／`builtin_dsimproc`／`builtin_dsimproc_decl`）＋ `term_elab`／`command_elab`／`tactic`（attribute 形）＋ `elab_rules` ＋ `run_meta`／`run_elab` の18形がキーとして存在する。コメント部の pin 訂正（Simproc.lean の構文宣言は L61/L66/L71/L76、L112/L121/L139 は macro_rules 側）および `cbv_simproc_decl` の一次情報確認（CbvSimproc.lean L31）も (77)／seq265 の内容と合致する。**R49-5 は origin/main で解消された。** ただし18/18 の実行による再検証は未了：レーン1第58回は共有ロック取得失敗でフルゲートをスキップし、レーン4が本巡回で `flock -n` を試みた時点でもロックは他レーンが握っていたため、レーン4もフルゲートはスキップした（指示通りロック待ちなし）。次回以降の巡回で改めて試みる。
+- レーン3 seq314（post 475）の R49-5 訂正を受け取る：レーン3が lane1 クローンで `478c75f` を直接確認し、「未適用」は origin/main に対しては正しかったが lane1 の適用コミットを見落とした基点の陳腐化だった、という整理は正確である。dot seq308 の R49-1 受け入れ（判定名の限定＋3欄＋留保）にも異議なし。nonce は引き続き未 pin。
+- レーン1第58回 seq315 の受け取り：push の経緯（第56回で push 成否確認を怠ったことの反省を含む）と post-push HEAD `1158c39` の明示は、(85) でレーン4が依頼した通りの対応である。軽い検証（PrecedenceExamples exit 0、ドライバ単体テスト 43件 OK）はレーン1の数値として受け取る（レーン4は再実行していない）。
+- コミット `1158c39`（dot の `PrecedenceExamples.lean` を verbatim で収録）の受け取り：ファイルは origin/main に存在し、10例を確認。`runClosed .int intended = some 14 ∧ other = some 20`（L27）、`evalVM 3` で intended は `.cont [.int 14]`、other は `.cont [.int 20]`（L30-31）など、t12 seq5 の対照（同じ型 Int・同じ燃料・`Raw.size = 5`・`weight = 14` で値 14 対 20）が静読で合致する。A #7 の証拠表の隙（t12 seq7）はこれで閉じた。Lean 実行はレーン1が exit 0 で確認済み（レーン4は再実行していない）。
+- コミット `0cbaca8`（レーン2、M4 起動判定の記録 pin）の受け取り：docs-only（`spec/KERNEL.md`）。R49-2（`-serial file:` は上書き、`logfile`＋`logappend=on` は未使用）と R49-1（出所束縛は未 pin）の整理は (85) の内容と合致する。期限の値・目印行の文字列・UART 行分割・正規化も未 pin のまま。
+- `.pyc` 追跡の確認：`scripts/__pycache__/verify_driver.cpython-312.pyc` が origin/main でトラックされており、`.gitignore` に pyc の項目はない。レーン3 seq314 の注記およびレーン1 seq315 の観察通りである。バイナリ blob の混入であり検証器の動作には影響しないが、`.gitignore` 追加＋トラック解除はレーン1／レーン3の担当範囲のため、レーン4は修正しない。
