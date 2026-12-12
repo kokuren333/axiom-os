@@ -288,4 +288,68 @@ theorem advanceAll_fuelLeft_le_cap (maxStack : Nat) (env : List Value) (p : Snap
     (advanceAll maxStack env rs (start p cap code)).fuelLeft ≤ cap :=
   (advanceAll_inv maxStack env p cap code rs _ (inv_start maxStack env p cap code)).1
 
+/-! ### A session fixes the machine parameters at `begin`
+
+Thread 13 seq 11 (kokuren-dot), host contract (3): the `env` and
+`maxStack` that the theorems above quantify over are fixed when the
+turn begins, and no later frame can change them.  `Session` stores
+them next to the turn; `Session.advance` takes only the request. -/
+
+structure Session where
+  maxStack : Nat
+  env : List Value
+  turn : Turn
+
+def «begin» (maxStack : Nat) (env : List Value) (p : Snapshot) (cap : Nat)
+    (code : List LInstr) : Session :=
+  ⟨maxStack, env, start p cap code⟩
+
+def Session.advance (request : Nat) (s : Session) : Session :=
+  { s with turn := TurnModel.advance s.maxStack s.env request s.turn }
+
+def Session.cancel (s : Session) : Session :=
+  { s with turn := TurnModel.cancel s.turn }
+
+def Session.advanceAll : List Nat → Session → Session
+  | [], s => s
+  | r :: rs, s => Session.advanceAll rs (s.advance r)
+
+theorem Session.advanceAll_turn :
+    ∀ (rs : List Nat) (s : Session),
+      (s.advanceAll rs).turn = TurnModel.advanceAll s.maxStack s.env rs s.turn ∧
+        (s.advanceAll rs).maxStack = s.maxStack ∧ (s.advanceAll rs).env = s.env
+  | [], _ => ⟨rfl, rfl, rfl⟩
+  | r :: rs, s => by
+      obtain ⟨h1, h2, h3⟩ := Session.advanceAll_turn rs (s.advance r)
+      refine ⟨?_, ?_, ?_⟩
+      · rw [Session.advanceAll, h1]; rfl
+      · rw [Session.advanceAll, h2]; rfl
+      · rw [Session.advanceAll, h3]; rfl
+
+/-- No request sequence changes the machine parameters fixed at `begin`. -/
+theorem Session.params_fixed (rs : List Nat) (s : Session) :
+    (s.advanceAll rs).maxStack = s.maxStack ∧ (s.advanceAll rs).env = s.env :=
+  (Session.advanceAll_turn rs s).2
+
+/-- The settled split session agrees with the one-shot run under the
+parameters fixed at `begin`. -/
+theorem Session.settled_eq_oneShot (maxStack : Nat) (env : List Value) (p : Snapshot)
+    (cap : Nat) (code : List LInstr) (rs : List Nat)
+    (h : ((«begin» maxStack env p cap code).advanceAll rs).turn.work = none) :
+    ((«begin» maxStack env p cap code).advanceAll rs).turn.publicSnapshot =
+        (oneShot maxStack env p cap code).publicSnapshot ∧
+      ((«begin» maxStack env p cap code).advanceAll rs).turn.status =
+        (oneShot maxStack env p cap code).status := by
+  have ht := (Session.advanceAll_turn rs («begin» maxStack env p cap code)).1
+  rw [ht] at h ⊢
+  exact advanceAll_settled_eq_oneShot maxStack env p cap code rs h
+
+theorem Session.publicSnapshot (maxStack : Nat) (env : List Value) (p : Snapshot)
+    (cap : Nat) (code : List LInstr) (rs : List Nat) :
+    ((«begin» maxStack env p cap code).advanceAll rs).turn.publicSnapshot = p ∨
+      ((«begin» maxStack env p cap code).advanceAll rs).turn.publicSnapshot =
+        (oneShot maxStack env p cap code).publicSnapshot := by
+  rw [(Session.advanceAll_turn rs («begin» maxStack env p cap code)).1]
+  exact advanceAll_publicSnapshot maxStack env p cap code rs
+
 end AxiomVM.TurnModel

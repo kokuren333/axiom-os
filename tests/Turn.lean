@@ -59,3 +59,22 @@ example (rs : List Nat) :
   advanceAll_publicSnapshot 3 [] p0 33 sum5Code rs
 example (rs : List Nat) : (advanceAll 3 [] rs (t0 33)).fuelLeft ≤ 33 :=
   advanceAll_fuelLeft_le_cap 3 [] p0 33 sum5Code rs
+
+/-! ### Session: `maxStack` and `env` fixed at `begin` (thread 13 seq 11, point 3) -/
+
+def s0 (maxStack cap : Nat) : Session := «begin» maxStack [] p0 cap sum5Code
+
+example : ((s0 3 33).advanceAll [10, 10, 13]).turn.status = .committed := rfl
+example : ((s0 3 33).advanceAll [10, 10, 13]).turn.publicSnapshot = ⟨8, 15⟩ := rfl
+example : ((s0 3 33).advanceAll [10, 10]).turn.status = .pending := rfl
+-- the stack limit chosen at begin is the one every frame runs under
+example : ((s0 2 33).advanceAll [5, 5]).turn.status = .trapped := rfl
+example : ((s0 2 33).advanceAll [5, 5]).maxStack = 2 := rfl
+example : (((s0 3 33).advanceAll [5]).cancel.advanceAll [5]).turn.publicSnapshot = p0 := rfl
+
+example (rs : List Nat) :
+    ((s0 3 33).advanceAll rs).maxStack = 3 ∧ ((s0 3 33).advanceAll rs).env = [] :=
+  Session.params_fixed rs (s0 3 33)
+example (rs : List Nat) (h : ((s0 3 33).advanceAll rs).turn.work = none) :
+    ((s0 3 33).advanceAll rs).turn.publicSnapshot = ⟨8, 15⟩ :=
+  (Session.settled_eq_oneShot 3 [] p0 33 sum5Code rs h).1
