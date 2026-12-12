@@ -12,6 +12,7 @@ import AxiomVM.Kernel
 import AxiomVM.Loop
 import AxiomVM.Restore
 import AxiomVM.Resume
+import AxiomVM.SessionEntry
 import AxiomVM.StopReason
 import AxiomVM.TickCounted
 import AxiomVM.Turn

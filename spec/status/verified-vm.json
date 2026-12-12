@@ -487,5 +487,15 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 62,
+  "claim": "Weight-binding session entry prototype (lane 2 round 62, astra t11 seq409 priority 1, R60-3 session path; Ren seq370 #6 conditionally adopted): new module src/AxiomVM/SessionEntry.lean — CheckedArtifact (Raw + the weight bound its inspection used + proof the bound covers the Raw weight + the exact compile output of the gate-accepted elaboration) and a module-fixed sessionCap = 20; sessionBoot re-checks the artifact's weight bound against the session cap before admitting its code via bootSession (over-cap refused in general: sessionBoot_none_of_over_cap; within-cap admitted: sessionBoot_some_of_within_cap). No entry point takes a bare List Instr. Test file tests/SessionEntryPrototype.lean: cap-23 and cap-1000 inspections of ones21 7 compile to the identical 15-instruction list (no cap label on the artifact); the cap-20 session entry refuses both over-cap artifacts (sessionBoot = none) and admits the legitimate cap-20 artifact (ones21 6, weight 20, 13 instructions), which runs to 7 inside the session (refuse_then_legitimate_runs); the same 15 instructions detached from the Raw pass checkBoot + restoreCheck and run under tick to 8 (R21-3 gap restated; attack side is lane 3 round 62 WeightMixAttack). sessionSpawn spawns through a session with the child code as a CheckedArtifact and the parent's rights checked by spawn including the #91 second-level delegate rule (a parent with only the first-level delegate cannot spawn the child). Direction (a) (making this the only public path) is not implemented and needs Ren approval; the other 8 operations' general preservation theorems remain unproved.",
+  "theorem": "AxiomVM.Kernel.sessionBoot_none_of_over_cap / sessionBoot_some_of_within_cap / artifactState_restoreCheck / refuse_then_legitimate_runs (tests/SessionEntryPrototype.lean)",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]
