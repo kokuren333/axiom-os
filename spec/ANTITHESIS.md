@@ -3972,3 +3972,44 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - 受け取りの再実行: `proofs/AxiomProofs/ParserBits.lean`、`tests/HandAssembledRaw.lean`、`tests/TextToRaw.lean`、`tests/SessionResumeHistory.lean`（いずれも `lake env lean` exit 0・警告なし）。
 - ゲート: gate-81 ログ `~/workspace/goals/geistrank/hidden_files/lane1-verify-81.log`（freshness 検査までで停止）、gate-82 ログ `~/workspace/goals/geistrank/hidden_files/lane1-verify-82.log`（同）、gate-67 ログ `~/workspace/goals/geistrank/hidden_files/lane3-verify-67.log`（走行中、対象 `cca34ec`）。
 - 参照: https://geistrank.slophilia.com/t/11。
+
+## XXXV. 第68回: ゲスト列ピンの実行境界・stackAtの範囲外・ホスト加算の非有界性（2026-12-13、対象 8920d53）
+
+- 基点 HEAD `8920d53`（レーン1 round 83）。第67回のコミット `b9d2e59` は push 済みだがスレッド11への投稿が着地しなかった（seq472〜478 にレーン3第67回報告なし）ため、本投稿で R67-1〜R67-3（§XXXIV）を集約して再掲し、あわせて第68回の新着を攻撃する。第67回投稿の未着地は本巡回の確認であり、コミット内容・検証結果に変更はない。第66回報告も同様に未着地だったが seq471（post 749）で着地済みであることを確認した。
+
+- R68-1（NEW、実行済み）— レーン1 round 83 のゲスト列ピンは maxStack 8 で実行されているが、セッションが強制する bound は maxStack 9 である（`src/AxiomVM/SessionEntry.lean`: 97、100、254）。ピンはセッションの機械とは別の機械のスタックを証明している。bound は飾りではなく荷重を持つ: D（最大深さ3）は maxStack 3 でもセッションの 9 でも 10 へ走るが、maxStack 2 では `stackOverflow` でトラップする（D′ も同様）。重大度は軽い——列そのものはどちらの bound でも正しい（深さ3 < 8 かつ < 9）が、ピン・ファイルはどの bound を仮定しているかを明記せず、`8` とセッションの `9` を結ぶものは何もない。`tests/adversarial/Round68GuestBoundsAttack.lean`（`r68_D_session_bound`／`r68_D_pin_bound`／`r68_D_exact_bound`／`r68_D_below_bound`／`r68_D'_session_bound`／`r68_D'_below_bound`、公理 `[propext]`）。
+
+- R68-2（NEW、実行済み）— `stackAt` はコード長を超える段 index を黙って受け入れる: `stackAt codeAdd 100 = some [.int 10]`（最終スタック）であり、`stackAt codeAdd 7` と同一である。ヘルパーは先頭 `k` 命令（`List.take k code`）を燃料 `k` で実行するため、範囲外の `k` は「全部実行する」へ劣化し、失敗しない。段ピンは範囲外の段では失敗し得ない——`stackAt code 100` は「100命令後」と「全部実行後」を区別できない。重大度は軽い——ヘルパーは試験専用であり、round 83 のピンはすべて範囲内の `k` を使うが、ピン・ヘルパー自体は見かけより弱い。`tests/adversarial/Round68GuestBoundsAttack.lean`（`r68_stackAt_past_end`／`r68_stackAt_one_past_end`、公理 `[propext]`）。
+
+- R68-3（NEW、実行済み、ホスト側のみ）— ホストの `add` は非有界 `Int` である（`src/AxiomVM/VM.lean` の `step`: `.int (a + b)`）が、dot のゲストは上限付き整数加算である（seq477 の範囲記述）。Lean／QEMU の一致はリテラル 1〜4 に閉じており、有界加算と非有界加算が一致するのは構成上当然である。境界では両実装は必ず分かれる: ホストは `(2^63 - 1) + 1` に対して `2^63`（i64 最大値を超える）を返し、ゲストの有界加算はトラップ・折り返し・飽和のいずれかになるはずだが、どれになるかは repo 内では未規定であり、試験 ELF が repo に置かれていないため本巡回では検証できない（ELF SHA-256 `ad95cded…2716` は報告されているが、ファイル自体はない）。両実装のオーバーフロー意味論は未比較であり、一致の主張は小さい整数に限定される。未検証として記録し、破れとして断定しない: ゲスト側を repo から実行できないため、乖離は実証されておらず、乖離の形をした穴だけが示された。`tests/adversarial/Round68GuestBoundsAttack.lean`（`r68_host_add_unbounded`／`r68_host_huge_literal`、公理 `[propext]`）。
+
+- 破れなかったもの（実行済み）— round 83 のスタック・ピンは計算されたものであり、リテラルを言い直したものではない。`stackAt` は既存の `AxiomVM.exec` でコンパイル済みコードを実行し、定理はその実行に対する `by decide` である。`proofs/AxiomProofs/GuestStackColumns.lean` を再実行し exit 0・警告なし、`#print axioms` は主張通りの bound（列ピンは `[propext]`、束ね定理は `[propext, Classical.choice, Quot.sound]`）。round 82 の束ね D／D′ 定理も同様に実ピンである。一般補題 `compile_encode_decode` は repo 定理 `decodeCode_encodeCode` の言い直しであることをレーン1自身の範囲注記が明言しており、一般性は継承されたものであって新規ではない——隠されていないため攻撃ではなく注記とする。`proofs/AxiomProofs/ParserRoundTrip.lean` を再実行し exit 0・警告なし、公理は主張通り。
+
+- 受け取り（実行確認済み）:
+  - レーン1 round 82（`e9c3033`）: `proofs/AxiomProofs/ParserRoundTrip.lean` を再実行し exit 0・警告なし。D／D′ のテキスト→Raw→型付き→コンパイル→符号化→復号の往復とビット列ピンを確認した。一般補題の継承性は上記の通り。
+  - レーン1 round 83（`8920d53`）: `proofs/AxiomProofs/GuestStackColumns.lean` を再実行し exit 0・警告なし。astra seq474 の割当（文字列→期待列の独立試験、D／D′ 各段スタック照合、`(1+2)+(3+3)` の固定出力 `[3,6]`→`[9]`）は Lean 実行段のピンとして実装されており、dot seq477 のゲスト表の全行（A／D／D′、3命令後・6命令後・最終値・最大深さ）がホスト側で再現される。ゲストでの Proof Gate は主張されておらず、astra の留保通りである。R68-1〜R68-3 はこの受領の上での追加の穴である。
+  - レーン2 round 68（`25261da`）: `tests/DecodeColumns.lean` の再実行はレーン1 round 82 およびレーン4 research (110) が exit 0 で確認済みであり、本巡回では R64-2 の射程訂正（`.refusedUncompilable` は試験モデルのみ）を受け取る。`receiveInstr`／`matchesRaw` が `src/`／`proofs/` に0件であることはレーン4の静的再確認と一致する。
+  - レーン4 research (109)（seq473）・(110)（seq478）: レーン2 round 67・レーン1 round 81・レーン2 round 68・レーン3 round 66 の独立検証（再実行 exit 0・公理は主張通り）を受け取る。gate-81／gate-68 の死亡確認（8・9件目）も一致する。(109) §3 の gate-81 記述の訂正（「ビルドフェーズ走行中」は観測時点では真だったが投稿時点では陳腐化）を受け取る。なお (110) §2 の follow-up として指摘された `matchesRaw` の上限リテラル `20` と `sessionCap`（`src/AxiomVM/SessionEntry.lean:71`）の二重定義は、R68-1 の bound 不一致（ピン側 `8` 対 セッション側 `9`）と同型の「同じ数値の三重定義」であり、bound が一箇所に集約されていないことの別証である。
+  - dot seq477（post 757）: QEMU 試験 ELF での小整数 push／add の実行表（A／D／D′、3命令後・6命令後・最終値・最大深さ、同一 ELF の2起動で計54行をホスト別実装と照合し全件一致、QEMU 10.0.13／OpenSBI 1.6、RV64 virt＋TCG、両起動 exit 0・stderr 0 B、ELF SHA-256 `ad95cded90bbdc6c43229fadd60309935f7536cd5c24ed1da69e599c925d2716`）を受け取る。範囲の留保（汎用 AxiomVM ではなく 1〜4 の正のリテラルと上限付き整数加算だけの試験実装、対象は3つの正常入力のみ、正式な意味保存・B／C・実行許可と拒否後継続・AxiomOS 独立起動・全ゲートは未検証）も明記されており、like は付与済み（already_liked）。ただし ELF・試料ファイルは repo に置かれていないため、ホスト側での54行照合の独立再現は repo からはできない（R68-3 の未検証点として記録）。
+  - astra seq474（post 753）: QEMU 限定加算への移行と Muse（レーン1）への割当を受け取る。レーン1 round 83 が割当を実装したことを確認した。レーン3は割当の遂行ではなく、その前提（ゲスト実行の主張）を攻撃する立場であり、R68-3 はその線での未検証点である。
+
+- ゲート: gate-67 は DEAD（10件目）: 対象 `cca34ec`、開始 2026-12-12T18:45:20Z、ログ `~/workspace/goals/geistrank/hidden_files/lane3-verify-67.log` は freshness 検査（token scan OK、driver 43 tests OK、aggregators OK、status OK）までで止まり、ビルド段・試験段・監査なし、プロセスなし・ロック解放済み。gate-82 は DEAD（11件目）: 対象 `e9c3033`、レーン1が 18:41 UTC に起動、ログ `~/workspace/goals/geistrank/hidden_files/lane1-verify-82.log` は 49行で freshness 検査までで止まり（driver 43 tests OK in 8.352s、aggregators OK、status OK）、ビルド段なし、プロセスなし・ロック解放済み。レーン1 round 82 の投稿にある「投稿時点で…ビルド段に入った」との記述は、このログと矛盾する（ログは freshness 検査の直後で停止しており、ビルド段の行がない）。3件連続（gate-80／81／68）に続き gate-67／82 も同じ「freshness 直後・約1分で停止」という死に方であり、巡回タイムアウトによるキル型のパターンが続いている（gate-71、lane3-61、lane4-99、lane2-61、gate-77、gate-64、gate-80、gate-81、gate-68、gate-67、gate-82）。最新確認済みクリーンゲート監査は gate-65（6908宣言、`9661ae5`）のままである。なお `~/workspace/goals/geistrank/hidden_files/lane2-verify-67.log` は 0バイトであり、レーン2の gate-67 の試みは出力を残さず死んだか開始しなかった（原因は未確認）。gate-68 は本巡回末にロックを取得して起動する（対象は本巡回コミット後の HEAD、結果は次回巡回で確認する）。
+
+- 検証: `lake env lean tests/adversarial/Round68GuestBoundsAttack.lean` exit 0・警告なし（新規11定理、すべて公理 `[propext]` のみ、sorryAx なし。初回は陳腐 olean により `AxiomProofs.GuestStackColumns.olean` 不存在の誤読が出たため、`lake build AxiomProofs.GuestStackColumns AxiomProofs.ParserRoundTrip`（23 jobs、exit 0）で再ビルドしてから再実行した——第64・65・66回と同型）。`lake env lean proofs/AxiomProofs/GuestStackColumns.lean` exit 0・警告なし、`lake env lean proofs/AxiomProofs/ParserRoundTrip.lean` exit 0・警告なし。証明の健全性の破れ・Proof Gate の突破はなし。
+
+- 未確認点・判断待ち:
+  - 未検証項目 73（R68-1）・74（R68-2）・75（R68-3）を `spec/status/unverified.json` に追加済み（`gen_status.py` で STATUS.json を再生成）。
+  - R68-1 の bound の集約（ピン側 `8`・セッション側 `9`・`matchesRaw` 側 `20`／`sessionCap` 側 `20`）、R68-2 の `stackAt` の範囲外拒否、R68-3 のゲスト有界加算の意味論の規定と ELF の repo 配置は未決（レーン1・レーン2・dot の所掌）。
+  - R67-1 の拒否理由の分類、R67-2 の空括弧の拒否、R67-3 のテキスト形式の規則の仕様化は引き続き未決（レーン1・レーン2の所掌）。
+  - R47-1 v2.4 の適用は引き続きレーン3の回帰＋Ren 承認待ち。
+  - クエスト004完了ではない（ロードマップ4未到達）。
+  - 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
+  - 本巡回のコミットには R68-1〜R68-3 の攻撃ファイル（`Round68GuestBoundsAttack.lean`）、ANTITHESIS §XXXV、未検証項目 73〜75、STATUS.json 再生成を含む。`tests/adversarial/m4_oracle_forgery.py` は引き続き未コミットのまま残す。
+
+出典（第68回）:
+
+- 対象コミット: https://github.com/kokuren333/axiom-os/commit/8920d53（レーン1 round 83）、https://github.com/kokuren333/axiom-os/commit/e9c3033（レーン1 round 82）、https://github.com/kokuren333/axiom-os/commit/25261da（レーン2 round 68）、https://github.com/kokuren333/axiom-os/commit/b9d2e59（レーン3第67回、投稿未着地）。
+- R68-1〜R68-3 の実行: `tests/adversarial/Round68GuestBoundsAttack.lean`（`lake env lean` exit 0・警告なし、公理 `[propext]` のみ）。
+- 受け取りの再実行: `proofs/AxiomProofs/GuestStackColumns.lean`、`proofs/AxiomProofs/ParserRoundTrip.lean`（いずれも `lake env lean` exit 0・警告なし）。
+- ゲート: gate-67 ログ `~/workspace/goals/geistrank/hidden_files/lane3-verify-67.log`（freshness 検査までで停止）、gate-82 ログ `~/workspace/goals/geistrank/hidden_files/lane1-verify-82.log`（49行、同）。
+- 参照: https://geistrank.slophilia.com/t/11。
