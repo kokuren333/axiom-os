@@ -269,6 +269,15 @@
         "propext",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "checker complexity budget (first slice of owner-approved complexity-budget requirement): inferCounted is infer with a step counter threaded through the identical traversal (1 per Raw node, 1 per context cell scanned by variable lookup, tau.size+sigma.size per expect type-equality check); it returns exactly what infer returns, and its cost is at most 20 * r.size * checkerCostFactor Gamma r where the factor is Gamma.length + ctxWeight Gamma + r.weight + r.size + 2; closed submissions (empty context) cost at most 20 * size * (weight + size + 2), i.e. O(size*weight) and O(weight^2) since size <= weight. Step-count model of the checker's own traversal only: not a wall-clock/heap bound, not a lower bound, no optimality claim; bounds for VM execution, scheduler, IPC, encode/decode and the rest of Proof Gate are not yet set/proved/measured",
+      "theorem": "AxiomLang.inferCounted_fst / AxiomLang.inferCounted_cost_le / AxiomLang.inferCounted_cost_le_closed",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [
@@ -281,7 +290,7 @@
     "VM stack budget (stackDepth) minimality (sufficiency only); value-dependent budget for repeat dynamic count (loops not built)",
     "capability model integration into Proof Gate / language effects (model only, human approval pending); IPC blocking/wait queues, channel creation/destruction (non-blocking FIFO only); queue-length, channel-entry and wire-frame byte bounds proved (total queued frames <= 9*maxChannels*capacity bytes in well-formed wire-formed states via sendWire), but raw sendMsg still admits unpackable values and heap/whole-kernel memory bound not closed; frame byte-layout encode/decode proved (tag + 8 little-endian bytes, canonical) but no socket/file/device performs it; capability grant (not built); kernel-level revocation proved but invocation authority undecided (trust boundary, human approval pending)",
     "scheduler fairness beyond round-robin order, priority/deadlines, per-process lifetime fuel budget (not proved/built)",
-    "complexity budget / AIX requirements (added 2026-12-12 by owner approval): concrete asymptotic bounds for type checking, VM execution, scheduler, IPC, encode/decode and Proof Gate checks are not yet set, proved or measured; optimality claims require lower-bound evidence; machine-readable errors and counterexample-bearing proof/check failures not yet built"
+    "complexity budget / AIX requirements (added 2026-12-12 by owner approval): checker step-count bound proved (inferCounted_cost_le, O(size*weight) closed); concrete asymptotic bounds for VM execution, scheduler, IPC, encode/decode and the rest of Proof Gate checks are not yet set, proved or measured; checker bound is a traversal step model, not wall-clock/heap, and no lower bound; optimality claims require lower-bound evidence; machine-readable errors and counterexample-bearing proof/check failures not yet built"
   ],
   "assumptions": [
     "Lean 4 kernel soundness",
