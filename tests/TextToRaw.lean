@@ -41,9 +41,12 @@ def tokenize : List Char → Option (List Tok)
       | '+' => some (Tok.plus :: toks)
       | _ => if c.isDigit then some (Tok.num (c.toNat - 48) :: toks) else none
 
-/-- Parse an addition chain, left-associated: `term (+ term)*`.
+/-- Parse an addition chain, right-nested: `term (+ term)*`.
     A single self-recursive function: a primary is a digit or a
-    parenthesised chain, and the chain continues over `+`.
+    parenthesised chain, and the chain continues over `+`, with
+    the right-hand side parsed as a full chain — so an
+    unparenthesised chain associates to the RIGHT
+    (`"1+2+3+4"` is bracketing 1, `1+(2+(3+4))`, pinned below).
     Fuel decreases on every recursive call, so this is plain
     structural recursion on `fuel`. -/
 def parseExpr : List Tok → Nat → Option (Raw × List Tok)
@@ -109,6 +112,23 @@ example : parseText "(1+2" = none := by decide
 example : parseText "1++2" = none := by decide
 example : parseText "" = none := by decide
 example : parseText "12+3" = none := by decide
+
+/-- R67-3 (lane 3 round 67): this test parser's text-format rules,
+    pinned. An unparenthesised chain associates to the RIGHT
+    (bracketing 1, not lane 1's left-associated bracketing 5);
+    whitespace is rejected in every position; multi-digit
+    literals are rejected. This DIFFERS from lane 1's product
+    parser, which accepts whitespace and multi-digit literals
+    and associates left. Neither parser is wrong against its
+    own documentation — the text format (whitespace,
+    multi-digit, associativity) is simply UNSPECIFIED, and this
+    file pins lane 2's test-parser rules only. Unifying the
+    format is an open spec decision (lane 1 + lane 2), recorded
+    as unverified item 76. -/
+example : parseText "1+2+3+4" = some textBracket1 := by decide
+example : parseText "1 + 2" = none := by decide
+example : parseText "1+2 " = none := by decide
+example : parseText " 1+2" = none := by decide
 
 /-- Hand-assembled instruction list for D (round 65). -/
 def codeTextDHand : List AxiomVM.Instr :=

@@ -210,7 +210,7 @@ example : depthStats ((checkClosedWeighted 20 .int balancedPrimeRaw).bind
 /-- The test matcher: a code list matches a Raw iff it is exactly
     that Raw's compile output at the receiver's cap. -/
 def matchesRaw (raw : Raw) (code : List AxiomVM.Instr) : Bool :=
-  ((checkClosedWeighted 20 .int raw).bind compile) == some code
+  ((checkClosedWeighted sessionCap .int raw).bind compile) == some code
 
 -- D's list matches D and is refused for D'.
 example : matchesRaw balancedRaw codeBalancedHand = true := by decide
@@ -528,12 +528,17 @@ example : depthStatsChecked codeBracket5Hand = some (1, 2, 3) := by decide
     `receive`; the supplied list is never executed. -/
 
 /-- Guest-supplied code enters only as evidence: match the Raw's
-    compile output, then run the Raw's own entry; mismatch is
-    refused as `.refusedMismatch`. -/
+    compile output, then run the Raw's own entry. On a mismatch the
+    Raw's own verdict is kept first (R67-1): an acceptable Raw is
+    refused as `.refusedMismatch`, but a Raw refused on its own
+    (ill-typed, uncompilable) keeps its own refusal reason instead
+    of being mislabelled as a mismatch. -/
 def receiveInstr (raw : Raw) (code : List AxiomVM.Instr) : ReceiverVerdict :=
   if sessionCap < raw.weight then .refusedWeight
   else if matchesRaw raw code then receive raw
-  else .refusedMismatch
+  else match receive raw with
+  | .accepted _ _ => .refusedMismatch
+  | v => v
 
 /-- On a match, the entry is exactly the Raw's own entry. -/
 theorem receiveInstr_of_match : ∀ (raw : Raw) (code : List AxiomVM.Instr),
@@ -544,14 +549,41 @@ theorem receiveInstr_of_match : ∀ (raw : Raw) (code : List AxiomVM.Instr),
     simp [receiveInstr, hw, hrecv]
   · simp [receiveInstr, hw, h]
 
-/-- On a mismatch (weight in bounds), the entry refuses with
-    the mismatch reason. -/
-theorem receiveInstr_refusedMismatch_of_nomatch : ∀ (raw : Raw)
+/-- On a mismatch, an acceptable Raw is refused with the mismatch
+    reason (R67-1: the old statement mislabelled Raw refusals as
+    mismatches, so the accepted case is now stated separately). -/
+theorem receiveInstr_refusedMismatch_of_nomatch_accepted :
+    ∀ (raw : Raw) (code : List AxiomVM.Instr)
+      (fin : List (Nat × List Value)) (used : Nat),
+    ¬ sessionCap < raw.weight → matchesRaw raw code = false →
+    receive raw = .accepted fin used →
+    receiveInstr raw code = .refusedMismatch := by
+  intro raw code fin used hw h hrecv
+  simp [receiveInstr, hw, h, hrecv]
+
+/-- On a mismatch, a Raw refused on its own keeps its own refusal
+    reason: the mismatch arm no longer reintroduces the R64-2
+    mislabelling class (lane 3 round 67, R67-1). -/
+theorem receiveInstr_of_nomatch_refused : ∀ (raw : Raw)
     (code : List AxiomVM.Instr),
     ¬ sessionCap < raw.weight → matchesRaw raw code = false →
-    receiveInstr raw code = .refusedMismatch := by
-  intro raw code hw h
-  simp [receiveInstr, hw, h]
+    (∀ fin used, receive raw ≠ .accepted fin used) →
+    receiveInstr raw code = receive raw := by
+  intro raw code hw h hnacc
+  simp only [receiveInstr, hw, h, ite_false]
+  cases hrecv : receive raw with
+  | accepted fin used => exact absurd hrecv (hnacc fin used)
+  | refusedWeight => rfl
+  | refusedType => rfl
+  | refusedUncompilable => rfl
+  | refusedMismatch => rfl
+
+/-- R67-1 pins: an ill-typed Raw is refused as a type refusal, and
+    an uncompilable Raw as uncompilable, whatever list is attached. -/
+example : receiveInstr (.litBool true) codeBalancedHand
+    = .refusedType := by decide
+example : receiveInstr appRaw codeBalancedHand
+    = .refusedUncompilable := by decide
 
 -- D's list through the evidence entry: accepted to 10.
 example : receiveInstr balancedRaw codeBalancedHand
@@ -568,4 +600,5 @@ example : receiveInstr balancedRaw codeBalancedPrimeHand
 example : receiveInstr (ones21 7) codeBalancedHand = .refusedWeight := by decide
 
 #print axioms receiveInstr_of_match
-#print axioms receiveInstr_refusedMismatch_of_nomatch
+#print axioms receiveInstr_refusedMismatch_of_nomatch_accepted
+#print axioms receiveInstr_of_nomatch_refused

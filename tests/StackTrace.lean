@@ -131,7 +131,6 @@ theorem traceStacks_D'_checkpoints :
 /-- The fixed-output check from astra seq474: `(1+2)+(3+3)`. -/
 def rawAdd33 : Raw :=
   .add (.add (.litInt 1) (.litInt 2)) (.add (.litInt 3) (.litInt 3))
-
 def codeAdd33 : List Instr :=
   [.pushInt 1, .pushInt 2, .add, .pushInt 3, .pushInt 3, .add, .add]
 
