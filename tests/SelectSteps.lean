@@ -119,3 +119,89 @@ example : (compile exA3a).map (fun code =>
 example : (compile exA3b).map (fun code =>
     AxiomVM.Kernel.execPartial 4 [] 6 code []) =
     some (AxiomVM.Kernel.Partial.done [.int 0] 6) := rfl
+
+/-- kokuren-dot seq 110: the same quantum dependence without any
+branch.  `(4 * 6) - 24` compiles to 5 instructions and finishes
+with 0 either way, but the largest integer magnitude observed at a
+scheduler pause depends on the quantum split: `[2, 3]` observes at
+most 6, `[3, 2]` observes 24.  The all-boundary maximum is 24
+(the stack `[24]` after 3 instructions), so a pause observation is
+not a substitute for the all-boundary bound, and a bound on saved
+checkpoint values is a separate acceptance item from a bound on
+all instruction boundaries (dot seq 110, agreeing with the
+separation proposed in dot seq 105 and pinned above). -/
+def exDot110 : Expr [] .int :=
+  .sub (.mul (.litInt 4) (.litInt 6)) (.litInt 24)
+
+example : exDot110.erase.weight = 39 := rfl
+example : budget exDot110 = some (5, 2) := rfl
+example : asInt ((evalSteps 5 exDot110 .nil).map Prod.fst) = some 0 := by
+  simp [exDot110, asInt, evalSteps]
+example : compile exDot110 =
+    some [.pushInt 4, .pushInt 6, .mul, .pushInt 24, .sub] := rfl
+-- Pause after 2 instructions: stack `[6, 4]` (max 6).
+-- Pause after 3 instructions: stack `[24]` (max 24).
+example : (compile exDot110).map (fun code =>
+    AxiomVM.Kernel.execPartial 4 [] 2 code []) =
+    some (AxiomVM.Kernel.Partial.suspended
+      [.mul, .pushInt 24, .sub] [.int 6, .int 4] 2) := rfl
+example : (compile exDot110).map (fun code =>
+    AxiomVM.Kernel.execPartial 4 [] 3 code []) =
+    some (AxiomVM.Kernel.Partial.suspended
+      [.pushInt 24, .sub] [.int 24] 3) := rfl
+example : (compile exDot110).map (fun code =>
+    AxiomVM.Kernel.execPartial 4 [] 5 code []) =
+    some (AxiomVM.Kernel.Partial.done [.int 0] 5) := rfl
+
+/-- Largest integer magnitude on a stack. -/
+def dot110StackPeak (s : List AxiomVM.Value) : Nat :=
+  s.foldl (fun m v => match v with | .int n => max m n.natAbs | _ => m) 0
+
+/-- Largest integer magnitude on the stack at any instruction
+    boundary `0 … n` from an empty stack. -/
+def dot110BoundaryPeak (code : List AxiomVM.Instr) (n : Nat) : Nat :=
+  (List.range (n + 1)).foldl (fun m k =>
+    match AxiomVM.Kernel.execPartial 4 [] k code [] with
+    | .done s _ => max m (dot110StackPeak s)
+    | .suspended _ s _ => max m (dot110StackPeak s)
+    | .trapped _ _ => m) 0
+
+-- The all-boundary maximum is 24 (reached after 3 instructions).
+example : dot110BoundaryPeak
+    [.pushInt 4, .pushInt 6, .mul, .pushInt 24, .sub] 5 = 24 := by decide
+
+/-- The one-process kernel state running `exDot110`. -/
+def dot110Code : List AxiomVM.Instr :=
+  [.pushInt 4, .pushInt 6, .mul, .pushInt 24, .sub]
+def dot110Proc (code : List AxiomVM.Instr)
+    (stack : List AxiomVM.Value) : AxiomVM.Kernel.Process :=
+  { pid := 1, code, env := [], stack, caps := [], maxStack := 4 }
+def stDot110 : AxiomVM.Kernel.KernelState :=
+  { ready := [dot110Proc dot110Code []], finished := [], trapped := [],
+    boxes := [], capacity := 1, maxChannels := 1 }
+
+-- Scheduler pauses: after quantum 2 the stack is `[6, 4]`
+-- (observed max 6); after quantum 3 it is `[24]` (observed max 24).
+example : (AxiomVM.Kernel.tick 2 stDot110).ready =
+    [dot110Proc [.mul, .pushInt 24, .sub] [.int 6, .int 4]] := by decide
+example : (AxiomVM.Kernel.tick 3 stDot110).ready =
+    [dot110Proc [.pushInt 24, .sub] [.int 24]] := by decide
+example : dot110StackPeak
+    ((AxiomVM.Kernel.tick 2 stDot110).ready.flatMap
+      (fun p => p.stack)) = 6 := by decide
+example : dot110StackPeak
+    ((AxiomVM.Kernel.tick 3 stDot110).ready.flatMap
+      (fun p => p.stack)) = 24 := by decide
+-- Both quantum splits finish with the same final state and result 0
+-- (`KernelState` has no `DecidableEq`, so the two final states are
+-- compared through their `ready` / `finished` projections).
+example : (AxiomVM.Kernel.tick 3
+    (AxiomVM.Kernel.tick 2 stDot110)).ready = [] := by decide
+example : (AxiomVM.Kernel.tick 2
+    (AxiomVM.Kernel.tick 3 stDot110)).ready = [] := by decide
+example : (AxiomVM.Kernel.tick 3
+    (AxiomVM.Kernel.tick 2 stDot110)).finished =
+    [(1, [.int 0])] := by decide
+example : (AxiomVM.Kernel.tick 2
+    (AxiomVM.Kernel.tick 3 stDot110)).finished =
+    [(1, [.int 0])] := by decide
