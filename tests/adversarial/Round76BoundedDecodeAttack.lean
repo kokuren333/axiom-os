@@ -135,6 +135,26 @@ theorem boundedDecode_empty76 :
     boundedDecode 0 [] = some [] := by
   decide
 
+/-- R76-3, DER re-encode check (lane4 (122) §2(e) suggestion): the
+    repack round-trips through re-encoding — decoding the padded wire
+    form with n = 84 and re-encoding gives back exactly the first
+    84 bits. -/
+theorem repack_reencode_matches76 :
+    (codeOf "1+1+1+1+1+1+1+1").bind
+      (fun code => (boundedDecode 84 (encodeCode code ++ [false, false, false, false])).map encodeCode)
+      = (codeOf "1+1+1+1+1+1+1+1").map encodeCode := by
+  decide
+
+/-- R76-3, DER re-encode check, contrast: decoding the `.add`-tailed
+    bytes with n = 88 and re-encoding gives back the full 88-bit
+    input — the different canonical sequence is self-consistent as
+    its own program, not a repack of C. -/
+theorem add_tail_reencode_differs76 :
+    (codeOf "1+1+1+1+1+1+1+1").bind
+      (fun code => (boundedDecode 88 (encodeCode code ++ [false, true, false, false])).map encodeCode)
+      = (codeOf "1+1+1+1+1+1+1+1").map (fun code => encodeCode code ++ [false, true, false, false]) := by
+  decide
+
 #print axioms boundedDecode_repack_C76
 #print axioms boundedDecode_add_tail_is_other_program76
 #print axioms boundedDecode_add_tail_not_repack76
@@ -142,3 +162,5 @@ theorem boundedDecode_empty76 :
 #print axioms boundedDecode_short_rejected76
 #print axioms boundedDecode_surplus_rejected76
 #print axioms boundedDecode_empty76
+#print axioms repack_reencode_matches76
+#print axioms add_tail_reencode_differs76
