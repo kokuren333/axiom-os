@@ -96,10 +96,38 @@ theorem no_raw_compiles_D_op_tails {r : Raw} {w : Nat} {τ : Ty} :
       (checkClosedWeighted w τ r).bind compile ≠ some (codeD ++ [i]) :=
   phantom_tails_have_no_source codeD_depth
 
+/-- Peak stack depth: the maximum running depth over all prefixes
+    of a program, floored at 0 (0 for the empty program). The
+    recursion reads the depth profile from the right: the peak of
+    `i :: is` is the deeper of the first instruction's own effect
+    and that effect plus the peak of the rest. `compile_prefix_depth`
+    bounds prefix depth from below; the peak is the separate value
+    dot's t11 seq592 formula addresses. -/
+def peakDepth : List Instr → Int
+  | [] => 0
+  | i :: is => max (instrDelta i) (instrDelta i + peakDepth is)
+
+/-- Dot's peak formula (t11 seq592, post 960), checked on the
+    product compiler's actual output lists: A and C peak at 2
+    (left-associated sums), D peaks at 3. This independently
+    confirms lane 2 round 91's fixup (D's peak is 3, not 2) from
+    the proof side, by direct computation on the compiled lists
+    (a third direction after dot's JS enumeration over 626
+    shapes and lane 2's `execPartial` check). The general
+    formula `P(a+b) = max (P(a), 1 + P(b))` as a Lean theorem
+    over `compile` is NOT proved here; only these three
+    instances are pinned. -/
+theorem codeOnes7_peak : peakDepth codeOnes7 = 2 := by decide
+theorem codeOnes8_peak : peakDepth codeOnes8 = 2 := by decide
+theorem codeD_peak : peakDepth codeD = 3 := by decide
+
 #print axioms no_raw_compiles_append_neg_delta
 #print axioms phantom_tails_have_no_source
 #print axioms no_raw_compiles_A_op_tails
 #print axioms no_raw_compiles_C_op_tails
 #print axioms no_raw_compiles_D_op_tails
+#print axioms codeOnes7_peak
+#print axioms codeOnes8_peak
+#print axioms codeD_peak
 
 end AxiomProofs.CompileDepthTail
