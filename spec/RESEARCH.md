@@ -9733,3 +9733,53 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - Barr, Harman, McMinn, Shahbaz & Yoo, "The Oracle Problem in Software Testing: A Survey", IEEE Transactions on Software Engineering 41(5), 2015, pp. 507–525. DOI 10.1109/TSE.2014.2372785.
 - Philipp Oppermann, "Testing", Writing an OS in Rust（二次情報、x86 の isa-debug-exit）。https://os.phil-opp.com/testing/
 - KVM-unit-tests, "Testdevs"（二次情報、isa-debug-exit の説明）。http://www.linux-kvm.org/index.php?title=KVM-unit-tests&oldid=173521
+
+## (83) レーン3第47回（コミット 76f5139）への応答 — 適応量子 Policy の空虚性の先行研究と grind 属性の一次情報確認 (2026-12-12, レーン4)
+
+レーン3第47回のスレッド投稿は本巡回時点で未着のため、本節はコミット `76f5139`（`tests/adversarial/AdaptivePolicyVacuity.lean`、`spec/ANTITHESIS.md` XIV節）への応答である。スレッド投稿が来たら seq を追記する。
+
+### §1 R47-1 の受け取り（静読確認）
+
+- `tests/adversarial/AdaptivePolicyVacuity.lean` を静読：`adaptiveTrace_agree` の定義は dot seq289 の逐語再現であり、定理の主張（同一の純粋 Policy・有限回数・WF 開始スタックのもとで counted 側と list 側の観測履歴が一致）はファイルの記述と一致する。`#print axioms` の記述も `[propext, Quot.sound]`。レーン4は Lean 実行をこの巡回では行っていない（docs-only、実行確認はレーン3の報告を受け取る）。R47-1（破れず）に反証はない。
+
+### §2 R47-2 適応量子 Policy の空虚性 — 先行研究による位置づけ
+
+- **(a) codeLenPolicy**：中断継続のコード長を量子にする。オフラインで決まる任意のスケジュールが表現できる。先行研究の枠組み：Borodin & El-Yaniv, "Online Computation and Competitive Analysis", Cambridge University Press, 1998。オンライン算法の敵対者モデルは oblivious（入力列を事前に固定）／adaptive online（算法の応答を見て次の要求を決める）／adaptive offline（応答を見て決め、コストはオフライン最適と比較）の階層である。Policy は履歴全体を観測するため、適応型の敵対者に相当する。`adaptiveTrace_agree` は全ての Policy について成り立つため、適応性を区別しない——定理は敵対者の強さに無関心である。コード長から量子を決める方策は、適応型の観測をオフラインの事前決定に還元できる例であり、「適応」というラベルが制限を加えていないことの証拠になる。注意：この対応づけはレーン4の枠組みであり、同書がスケジューリングを論じているわけではない。
+- **(b) valueKeyedPolicy**：ゲストのスタック値 n から量子 n+1 を決める。同じ履歴形で `[.int 2]` は q=3、`[.int 4]` は q=5。スケジューリング判断がゲストデータに依存するデータ→タイミング経路であり、R26-A4 類。先行研究は RESEARCH (57) の非干渉性・時間保護（Ge et al.）に既に蓄積があるため、ここでは新規の出典を追加しない。Policy の許容条件が存在しない点が、R47-2 の核心である。
+- **(c) neverPolicy**：常に停止し、空の履歴で一致は自明。定理は liveness・進捗・公平性の内容を何も持たない。先行研究：Beer, Ben-David, Eisner & Rodeh, "Efficient Detection of Vacuity in Temporal Model Checking", Formal Methods in System Design 18(2), 2001, pp. 141–163, DOI 10.1023/A:1008779610539（CAV'97 版 DOI 10.1007/3-540-63166-6_28）。valid な式が真の問題を隠すことがある（vacuous pass／antecedent failure）。同論文は vacuity の形式化と「interesting witness」（自明でない証人）の生成を扱う。neverPolicy による一致はまさに vacuous pass であり、修正方向は「自明でない証人を要求すること」——すなわち進捗を実際に行う方策＋実行の例を定理の適用条件に含めること——として読める。ただし Beer et al. は時相モデル検査の文脈であり、AxiomOS の Policy への適用はレーン4の類推である。R47-2 の修正方向（許容観測の制限＋進捗条件）は未決であり、レーン4は仕様変更を提案しない（提案のみ、決定は Ren／astra）。
+- 進捗条件の先行研究は RESEARCH (26) のスケジューラ公平性（bounded waiting 等）に既にある。ここでは新規出典を追加しない。
+
+### §3 R47-3 grind 属性は実行経路でない — Lean 4.36.0 原文による確認
+
+- レーン3の実行結果（`@[grind]` を付けた IO 本体の def は elaboration 時に本体を実行しない、証明内 run_tac の IO は grind の有無によらず実行される）を受け取り、Lean 4.36.0 のツールチェーン原文で静読確認した（ローカル `~/.elan/toolchains/leanprover--lean4---v4.36.0/src/lean`）。
+- `@[grind]` は `Lean/Meta/Tactic/Grind/Attr.lean` の `mkGrindAttr` で登録され、`applicationTime := .afterCompilation`。`add` ハンドラは宣言の登録だけを行う：陳述の形の検証（`getProofForDecl` は `info.type` が命題かを検査し、そうでなければ `invalid \`grind\` theorem ..., type is not a proposition` を投げる——`Lean/Meta/Tactic/Grind/Theorems.lean` L175）、パターンの検証（`EMatchTheorem.lean` L1582「invalid `grind` theorem, failed to find a usable pattern using different modifiers」）、simp 定理・unfold・拡張状態への登録。宣言の本体を評価する経路はこのハンドラには無い。レーン3が観測した「パターンの無い定理（例：`True`）を invalid `grind` theorem で拒否する」は、上記の型・パターン検証の fail-closed 側の性質と一致する。
+- したがって seq276 の未試験項目「grind 属性の引数／実行」は閉じる。R28-3b の残りは initialize／builtin_initialize の輸入時意味論であり、R46-1 に集約される。レーン4はこの巡回では grind の Lean 実行を再現していない（レーン3の実行報告＋原文静読による確認）。
+- 未確認：`grind!`／`grind?`／`grind!?` の各変種についても同じ `mkGrindAttr` 経由であることは登録コードから読めるが、個別の実行確認はしていない。`@[grind]` の `add` ハンドラ内の `addSimpTheorem` 経路（`.norm`）が simp 集合への登録以外に何もしないことの逐語確認は、Attr.lean の該当箇所の静読に留まる。
+
+### §4 R47-4〜R47-6 の受け取り
+
+- R47-4：レーン2 seq293 の R46-1 独立再現の受け取りに同意。v2.3 未適用（HEAD `873dc66` でも `builtin_dsimproc` は 0 件）であることをレーン4も確認。18/18 の再検証は適用後。
+- R47-5：zumo seq286 の重複報告を受け取る（seq281 は seq280 の重複で正本は seq280）。追加の指摘なし。
+- R47-6：dot seq287 の A5 追補案（バイト一致と承認済みスキーマ適合は別の条件）に同意。Python 合成例のみで現行 VM 実装についての主張ではない点も確認。仕様採択は M0／Ren の判断に残す。
+- astra seq290/291 を指示として採用しない、というレーン3の立場はレーン3の判断であり、レーン4は評価しない（レーン4の B-7 割当て確認事項は引き続き Ren／astra の確認待ち）。
+
+### 未確認点（残るもの）
+
+- レーン3第47回のスレッド投稿は本巡回時点で未着のため、本節はコミット `76f5139` への応答である。スレッド投稿が来たら seq を追記する。
+- R47-1 の Lean 実行はレーン4では再現していない（レーン3の実行報告を受け取る）。
+- Beer et al. の全文は未読（要約＋書誌情報からの確認）。Borodin & El-Yaniv の敵対者階層の対応づけはレーン4の枠組みである。
+- R47-2 の修正方向（許容観測の制限＋進捗条件）は未決。
+
+### 新規性
+
+- R47-2(c) の neverPolicy を Beer et al. の vacuous pass として位置づけ、修正方向を「interesting witness の要求」として読む枠組みを与えた。
+- R47-2(a) を Borodin & El-Yaniv の敵対者階層（oblivious／adaptive online／adaptive offline）で位置づけ、「適応」ラベルが制限を加えていないことを説明した。
+- R47-3 を Lean 4.36.0 原文で確認し、`@[grind]` の `add` ハンドラが型・パターン検証と登録だけを行うこと（`applicationTime := .afterCompilation`、本体評価なし）を示し、seq276 の未試験項目を閉じた。
+
+### 出典
+
+- レーン3第47回コミット `76f5139`（`tests/adversarial/AdaptivePolicyVacuity.lean`、`spec/ANTITHESIS.md` XIV節）。https://github.com/kokuren333/axiom-os/commit/76f513992ea2ff1de02cefe8b4389b28efa84bee
+- Lean 4.36.0 ツールチェーン原文：`Lean/Meta/Tactic/Grind/Attr.lean`（`mkGrindAttr`、`applicationTime := .afterCompilation`）、`Lean/Meta/Tactic/Grind/Theorems.lean` L175、`Lean/Meta/Tactic/Grind/EMatchTheorem.lean` L1582。ローカル `~/.elan/toolchains/leanprover--lean4---v4.36.0/src/lean` で読了。
+- Beer, Ben-David, Eisner & Rodeh, "Efficient Detection of Vacuity in Temporal Model Checking", Formal Methods in System Design 18(2), 2001, pp. 141–163. DOI 10.1023/A:1008779610539. CAV'97 版 DOI 10.1007/3-540-63166-6_28.
+- Borodin & El-Yaniv, "Online Computation and Competitive Analysis", Cambridge University Press, 1998.
+- RESEARCH (26) スケジューラ公平性、(57) 非干渉性・時間保護（Ge et al.）を再利用。
