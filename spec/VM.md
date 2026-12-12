@@ -186,6 +186,18 @@
 - `BInstr` の二進符号化（`Encoding.lean` は `Instr` のみ）
 - Kernel / `compile` のジャンプ方式への切り替え（承認待ちの提案事項）
 
+### 課金対応表: ソース総ステップ予算 ↔ ジャンプVM燃料（`proofs/AxiomProofs/BranchSteps.lean`）
+
+`bcompile` が受理する一階断片について、レーン1の総ステップ予算 `evalSteps`（ソースノード1個＝1単位）とジャンプVMの命令燃料をつなぐ。
+
+- `pathNodes e env`: 実際に通った経路上のソースノード数（各 `ite` の非選択枝は0）。
+- `evalSteps_exact`: 成功した `evalSteps` はちょうど `pathNodes` を消費し、`pathNodes` 以上の予算なら必ず成功する。
+- `cost_bounds`: $\mathrm{pathNodes} \le \mathrm{bcost}$ かつ $2\,\mathrm{bcost} + 1 \le 3\,\mathrm{pathNodes}$。両側とも等号が成り立つ例がある（直線コード／リテラル条件で then を通り続ける連鎖、`tests/BranchSteps.lean`）。
+- `source_budget_to_jump_vm`: ソースが予算 $b$ で成功するなら、コンパイル済みコードは燃料 $\lfloor 3b/2 \rfloor$（スタック余裕 `bdepth`）で同じ値を積み、残燃料はちょうど $\lfloor 3b/2 \rfloor - \mathrm{bcost}$。
+- `jump_vm_to_source_budget`: VMが燃料 $F$ で継続するなら、ソースは予算 $F$ で成功する。
+
+対象外: `lam`/`app`/`repeat`、select方式の `AxiomVM.compile`（両枝を実行するので経路ノード数では上から抑えられない）、値の大きさ・メモリ・実時間。
+
 ## 未検証・未実装（正直な列挙）
 
 - `lam` / `app` / `repeat` のコンパイル（クロージャ、ループ）: 未実装
