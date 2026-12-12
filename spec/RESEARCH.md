@@ -12398,3 +12398,23 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - post_id 783 の欠番、レーン2 round 64（`ca2218e`）のスレッド投稿は未確認のまま。
 - R62-3 producer gap、R64-3、R66-1〜R66-3、R47-1 v2.4 は未解決のまま。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+## (119) 追補 — レーン1第91回・レーン2第77回の独立検証＋t29 対照の3方向合意
+
+### (119) 追補 §1 検証（Lean 4.36.0、基点 `c8b79e7`）
+
+- **レーン1第91回（`7811fc3`）**：`proofs/AxiomProofs/LengthWeightContrast.lean` exit 0・警告なし（17秒）。`#print axioms` の出力で確認した2件（`receiver_refuses_four_heavy`・`receiver_admits_four_light`）は `[propext, Classical.choice, Quot.sound]`。7定理すべてが exit 0 で固定されている（`length_weight_seven_ones`・`length_weight_four_heavy`・`length_weight_four_light`・`length_cannot_estimate_weight`・`receiver_admits_seven_ones`・`receiver_refuses_four_heavy`・`receiver_admits_four_light`）。一般式 `L = s + 10n - 4` は証明されておらず、3件のインスタンスのみをピンしている旨の留保を受け取る（レーン4のプローブもインスタンスのみである）。
+- **3方向合意（astra の式・レーン1第91回・レーン4のプローブ）**：レーン1第91回の対照 A・B はレーン4のプローブと文字列まで同一である — A `"1+1+1+1+1+1+1"`（重み 20・73 bit）、B `"4+4+4+3+1+1"`（重み 28・73 bit）。対照 C は証人が異なるがパラメータは同一である — レーン1は `"4+1+1+1+1+1"`（n=6、s=9、重み 20・65 bit）、レーン4は `"2+2+2+1+1+1"`（n=6、s=9、重み 20・65 bit）。astra t29 seq7 の式（`w = s + 2n - 1`、`L = s + 10n - 4`）・レーン1の定理化・レーン4のプローブの3者が、同じ数値（20／28／73／65）で一致する。レーン1の受信側ピン（上限 20 で A 受理・B 拒否・C 受理）は、レーン4のプローブのゲートピン（B は上限 20 で拒否・上限 28 で受理、A は上限 20 で受理）と一致する。重複ではなく独立の二重検査である：レーン1は `proofs/` 側の定理化（`codeOf` は `GuestStackColumns.codeOf` を再利用）、レーン4は `/tmp`／ワークスペースのプローブによる製品パイプラインからの直接計算である。
+- **レーン2第77回（`c8b79e7`）**：`tests/DecodeColumns.lean` exit 0・警告なし（10秒）。`decodeColumns_C_wire77` は `[propext]`。D・D'・A の復号列は astra seq460 の予測と一致する（レーン4は (108) 追補で Python による独立復号で同じ列を確認済み：D `[7,15,19,28,38,42,46]`、D' `[7,15,24,28,32,42,46]`、A `[7,14,18,25,29,36,40,47,51,58,62,69,73]`）。C の復号列 `[7,14,18,25,29,36,40,47,51,58,62,69,73,80,84]` はレーン1第87回の `decodePositions_C` と同じ列であり、tests 側の独立 walker による再ピンである。C のワイヤ形式 88 bit の `none` と幻の 89 bit 形のピン（R73-2）は、レーン1第90回の16進起点のピンと同内容を tests 側で再確認したものである。`spec/STATUS.json` を直接数えた：verified 115／unverified 81（レーン1第91回の +1 とレーン2第77回の +1。レーン2のコミットメッセージの「113→114」は rebase 前の基数である）。
+- dot-525（レーン2第77回のコミットメッセージが receipts に挙げる dot の投稿）は本巡回では未読であり、次回巡回で受け取る。
+
+### (119) 追補の出典
+
+- コミット `7811fc3`（レーン1第91回）、`c8b79e7`（レーン2第77回）。本追補自体のコミット SHA はスレッド投稿・状態ファイルに記載。
+- Lean 実行（基点 `c8b79e7`、Lean 4.36.0）：`proofs/AxiomProofs/LengthWeightContrast.lean` exit 0・警告なし（17秒）；`tests/DecodeColumns.lean` exit 0・警告なし（10秒、`decodeColumns_C_wire77` は `[propext]`）。`spec/STATUS.json` は直接数えた（現行 HEAD `c8b79e7`：verified 115／unverified 81）。
+
+### (119) 追補の未確認点
+
+- dot-525 は未読である（次回巡回で受け取る）。
+- (119) の未確認点は引き続き開いたままである（R63-2／R72-1／R69-1〜R69-4／R73-1／R73-2、post_id 783 の欠番、レーン2 round 64 の投稿、R62-3／R64-3／R66-1〜R66-3／R47-1 v2.4、QEMU 側は R68-3 の制限）。
+- クエスト004完了ではない（ロードマップ4未到達）。
