@@ -20,11 +20,24 @@ Method: `codeOf` feeds the string through the EXISTING product
 parser (`AxiomLang.parse`), checker (`infer`) and compiler
 (`compile`) -- no parser body is re-implemented.  `stackAt` runs
 the first `k` instructions of the compiled code on the EXISTING
-`AxiomVM.exec` (maxStack 8, empty env) and returns the stack, so
-the check is decode/execution agreement, not a second parser.
-`depthProfile` lists the stack length after every prefix, which
-pins the maximum stack depth as a computed list (D/D' max 3, A
-max 2) instead of asserting it.
+`AxiomVM.exec` (maxStack 9, the SESSION bound -- see below) and
+returns the stack, so the check is decode/execution agreement,
+not a second parser.  `depthProfile` lists the stack length after
+every prefix, which pins the maximum stack depth as a computed
+list (D/D' max 3, A max 2) instead of asserting it.
+
+Bound note (lane 3 round 68, R68-1, FIXED in round 84): the
+round-83 pins ran under maxStack 8 while the session enforces
+maxStack 9 (`src/AxiomVM/SessionEntry.lean`: 97, 100, 254). The
+columns are the same under either bound (depth 3 < 8 and < 9),
+but the pin file now runs under the session's 9, so the pins
+prove the columns on the session's machine, not a different one.
+
+Stage-index note (lane 3 round 68, R68-2, FIXED in round 84):
+`stackAt` used to silently accept a stage index past the end of
+the code (`stackAt codeAdd 100` returned the final stack, the
+same as `stackAt codeAdd 7`). It now returns `none` for `k >
+code.length`, so a stage pin can fail on an out-of-range stage.
 
 Also included: A = `1+1+1+1+1+1+1` (dot seq477's third row: 3
 instrs -> [2], 6 instrs -> [3,1], final 7, max depth 2), so the
@@ -38,6 +51,16 @@ Scope, stated plainly:
   implementation (small-integer push + bounded add, dot seq477),
   not the AxiomVM; this file does NOT claim a guest Proof Gate,
   formal meaning preservation, or AxiomOS independent boot.
+- Add scope (lane 3 round 68, R68-3, untested, not broken):
+  host `add` is unbounded `Int` while the guest's add is bounded,
+  and the overflow semantics are uncompared -- the Lean/QEMU
+  agreement is confined to literals 1-4, where bounded and
+  unbounded add coincide by construction.  At the boundary they
+  must diverge (host returns `2^63` for `(2^63 - 1) + 1`), and
+  which bounded behaviour the guest has (trap / wrap /
+  saturate) is unspecified in-repo and untestable here, because
+  the trial ELF is not in the repo.  The agreement claim is
+  therefore scoped to small ints, not to `add` as such.
 - No sorryAx: the theorems below depend only on the permitted
   axioms [propext, Classical.choice, Quot.sound]. Checked with
   `#print axioms` (see the round-83 post).
@@ -57,11 +80,16 @@ def codeOf (s : String) : Option (List Instr) :=
   (parse s).bind fun r => (infer [] r).bind fun ⟨_, e⟩ => compile e
 
 /-- Stack after the first `k` instructions of `code`
-    (maxStack 8, empty env), or `none` on trap / out-of-fuel. -/
+    (maxStack 9, the session bound, empty env), or `none` on trap,
+    out-of-fuel, or an out-of-range stage (`k > code.length`).
+    The range check is the R68-2 fix: an out-of-range stage used
+    to degrade silently to "run everything". -/
 def stackAt (code : List Instr) (k : Nat) : Option (List Value) :=
-  match exec 8 [] k (List.take k code) [] with
-  | .cont s _ => some s
-  | _ => none
+  if k ≤ code.length then
+    match exec 9 [] k (List.take k code) [] with
+    | .cont s _ => some s
+    | _ => none
+  else none
 
 /-- Stack-depth profile: stack length after each prefix
     `0 .. code.length`.  The maximum is read off the list. -/
@@ -98,8 +126,18 @@ theorem stack_D_6 : stackAt codeAdd 6 = some [.int 7, .int 3] := by decide
 /-- D after 5 instructions: the max-depth witness (depth 3: `[.int 4, .int 3, .int 3]`). -/
 theorem stack_D_5 : stackAt codeAdd 5 = some [.int 4, .int 3, .int 3] := by decide
 
+/-- Out-of-range stages are rejected (lane 3 round 68, R68-2 fix):
+    one past the end (8) and far past the end (100) both give
+    `none`, not the final stack. -/
+theorem stackAt_rejects_out_of_range :
+    stackAt codeAdd 8 = none ∧ stackAt codeAdd 100 = none := by decide
+
+/-- The last in-range stage (7) still gives the final stack. -/
+theorem stackAt_last_stage_ok :
+    stackAt codeAdd 7 = some [.int 10] := by decide
+
 /-- D runs to `.int 10`. -/
-theorem stack_D_final : run 8 7 [] codeAdd = .inl (.ok (.int 10)) := rfl
+theorem stack_D_final : run 9 7 [] codeAdd = .inl (.ok (.int 10)) := rfl
 
 /-- D's depth profile: max 3 (at prefix 5). -/
 theorem depthProfile_D : depthProfile codeAdd =
@@ -112,7 +150,7 @@ theorem stack_D'_3 : stackAt codeAdd' 3 = some [.int 3, .int 2, .int 1] := by de
 theorem stack_D'_6 : stackAt codeAdd' 6 = some [.int 4, .int 6] := by decide
 
 /-- D' runs to `.int 10`. -/
-theorem stack_D'_final : run 8 7 [] codeAdd' = .inl (.ok (.int 10)) := rfl
+theorem stack_D'_final : run 9 7 [] codeAdd' = .inl (.ok (.int 10)) := rfl
 
 /-- D''s depth profile: max 3 (at prefix 3). -/
 theorem depthProfile_D' : depthProfile codeAdd' =
@@ -130,7 +168,7 @@ theorem stack_33_6 :
 
 /-- `(1+2)+(3+3)` runs to `.int 9`. -/
 theorem stack_33_final :
-    run 8 7 [] [.pushInt 1, .pushInt 2, .add, .pushInt 3, .pushInt 3, .add, .add] =
+    run 9 7 [] [.pushInt 1, .pushInt 2, .add, .pushInt 3, .pushInt 3, .add, .add] =
       .inl (.ok (.int 9)) := rfl
 
 /-- `(1+2)+(3+3)` depth profile: max 3, same shape as D. -/
@@ -152,7 +190,7 @@ theorem stack_A_6 :
 
 /-- A runs to `.int 7`. -/
 theorem stack_A_final :
-    run 8 13 [] [.pushInt 1, .pushInt 1, .add, .pushInt 1, .add, .pushInt 1, .add,
+    run 9 13 [] [.pushInt 1, .pushInt 1, .add, .pushInt 1, .add, .pushInt 1, .add,
                   .pushInt 1, .add, .pushInt 1, .add, .pushInt 1, .add] =
       .inl (.ok (.int 7)) := rfl
 
@@ -173,7 +211,7 @@ theorem guest_columns_D : ∃ code : List Instr,
     stackAt code 6 = some [.int 7, .int 3] ∧
     stackAt code 5 = some [.int 4, .int 3, .int 3] ∧
     depthProfile code = [some 0, some 1, some 2, some 1, some 2, some 3, some 2, some 1] ∧
-    run 8 7 [] code = .inl (.ok (.int 10)) :=
+    run 9 7 [] code = .inl (.ok (.int 10)) :=
   ⟨codeAdd, codeOf_D, stack_D_3, stack_D_6, stack_D_5, depthProfile_D, stack_D_final⟩
 
 /-- D', bundled. -/
@@ -182,7 +220,7 @@ theorem guest_columns_D' : ∃ code : List Instr,
     stackAt code 3 = some [.int 3, .int 2, .int 1] ∧
     stackAt code 6 = some [.int 4, .int 6] ∧
     depthProfile code = [some 0, some 1, some 2, some 3, some 2, some 1, some 2, some 1] ∧
-    run 8 7 [] code = .inl (.ok (.int 10)) :=
+    run 9 7 [] code = .inl (.ok (.int 10)) :=
   ⟨codeAdd', codeOf_D', stack_D'_3, stack_D'_6, depthProfile_D', stack_D'_final⟩
 
 /-- `(1+2)+(3+3)`, bundled: fixed output `[3, 6]` -> `[9]`. -/
@@ -191,7 +229,7 @@ theorem guest_columns_33 : ∃ code : List Instr,
     stackAt code 3 = some [.int 3] ∧
     stackAt code 6 = some [.int 6, .int 3] ∧
     depthProfile code = [some 0, some 1, some 2, some 1, some 2, some 3, some 2, some 1] ∧
-    run 8 7 [] code = .inl (.ok (.int 9)) :=
+    run 9 7 [] code = .inl (.ok (.int 9)) :=
   ⟨[.pushInt 1, .pushInt 2, .add, .pushInt 3, .pushInt 3, .add, .add],
    codeOf_33, stack_33_3, stack_33_6, depthProfile_33, stack_33_final⟩
 
@@ -202,7 +240,7 @@ theorem guest_columns_A : ∃ code : List Instr,
     stackAt code 6 = some [.int 1, .int 3] ∧
     depthProfile code = [some 0, some 1, some 2, some 1, some 2, some 1, some 2, some 1,
                          some 2, some 1, some 2, some 1, some 2, some 1] ∧
-    run 8 13 [] code = .inl (.ok (.int 7)) :=
+    run 9 13 [] code = .inl (.ok (.int 7)) :=
   ⟨[.pushInt 1, .pushInt 1, .add, .pushInt 1, .add, .pushInt 1, .add,
     .pushInt 1, .add, .pushInt 1, .add, .pushInt 1, .add],
    codeOf_A, stack_A_3, stack_A_6, depthProfile_A, stack_A_final⟩

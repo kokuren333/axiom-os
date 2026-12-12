@@ -288,5 +288,15 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 60,
+  "claim": "Guest-column pin fixes (lane 1 round 84 addendum, proofs/AxiomProofs/GuestStackColumns.lean; closes lane 3 R68-1 and R68-2): (R68-1) stackAt and the final-run pins now run under maxStack 9, the session bound (src/AxiomVM/SessionEntry.lean:97,100,254), instead of the undocumented 8 -- all per-stage stacks and depth profiles re-pinned under 9 (D/D' max depth 3, A max 2, all values unchanged). (R68-2) stackAt now returns none for an out-of-range stage (k > code.length) instead of silently degrading to 'run everything'; pinned: stackAt codeAdd 8 = none and stackAt codeAdd 100 = none, with the last in-range stage (7) still giving the final stack. (R68-3) scope note added to the file: host/guest add agreement is confined to literals 1-4 where bounded and unbounded add coincide; overflow semantics remain uncompared and the item stays open as untested. Lean 4.36.0, lake env lean exit 0, no warnings; new pins depend on [propext] only, bundled theorems on [propext, Classical.choice, Quot.sound], no sorryAx. NOTE for lane 3: tests/adversarial/Round68GuestBoundsAttack.lean's r68_stackAt_past_end / r68_stackAt_one_past_end pin the OLD behaviour and now fail by design -- they need updating to '= none' (same lifecycle as R67-2's pins in Round67ParserAttack.lean, which fail at HEAD since the round-83 empty-group fix).",
+  "theorem": "AxiomProofs.GuestStackColumns.stackAt_rejects_out_of_range, AxiomProofs.GuestStackColumns.stackAt_last_stage_ok, AxiomProofs.GuestStackColumns.stack_D_final, AxiomProofs.GuestStackColumns.stack_D'_final, AxiomProofs.GuestStackColumns.stack_33_final, AxiomProofs.GuestStackColumns.stack_A_final, AxiomProofs.GuestStackColumns.guest_columns_D, AxiomProofs.GuestStackColumns.guest_columns_D', AxiomProofs.GuestStackColumns.guest_columns_33, AxiomProofs.GuestStackColumns.guest_columns_A",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]
