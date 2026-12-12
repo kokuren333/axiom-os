@@ -14,6 +14,8 @@ import AxiomProofs.KernelSlices
 import AxiomVM.Turn
 import AxiomProofs.SchedulerWait
 import AxiomProofs.LoopVMToSource
+import AxiomVM.Diagnose
+import AxiomLang.DeepMagnitude
 
 /-!
 # Lane 3 adversarial tests (attacked commit: 3cc9cdb)
@@ -1228,3 +1230,206 @@ example : (AxiomVM.Kernel.tick 100
 -- kernel operation set.
 example : (AxiomVM.Kernel.revokeCap schedState13 2 (.send 7)).ready
     = [procA13, { procB13 with caps := [] }] := rfl
+
+/-! ## Round 14 (af346f3 Diagnose, 62c2b83 bounded budget monotonicity) -/
+
+-- Attacks FAILED against the theorems: lcompileE_toOption /
+-- lcompileE_error_iff (error iff lcompile refuses) and
+-- evalBounded_mono_offset / runClosedStepsBounded_mono were not
+-- broken.  What follows attacks the reading of the reports:
+-- reason/path correctness is NOT proved (only existence of an
+-- error is), one error masks the rest, fuelReport's "none" is
+-- meaningless outside its hypotheses, and bounded failure is
+-- still an undifferentiated `none`.  See ANTITHESIS section S.
+
+def incr14 : Expr [] (.arrow .int .int) := .lam (.add (.var .zero) (.litInt 1))
+
+-- masking: higher-order loop hides app in init
+def maskInit14 : Expr [] (.arrow .int .int) :=
+  .repeat (.litNat 1) (.lam (.var .zero)) (.app (.lam (.var .zero)) incr14)
+example : AxiomVM.lcompileE maskInit14 (AxiomVM.topSlots 0) = .error ⟨.higherOrderLoop, []⟩ := rfl
+
+-- masking: step-not-lam hides bad count (app producing nat)
+def maskCount14 : Expr [.arrow .int .int] .int :=
+  .repeat (.app (.lam (.litNat 2)) (.litInt 0)) (.var .zero) (.litInt 0)
+example : AxiomVM.lcompileE maskCount14 (AxiomVM.topSlots 1) = .error ⟨.loopStepNotLam, [1]⟩ := rfl
+
+-- repeat checks init (child 2) before count (child 0): both bad, path [2] wins
+def bothBad14 : Expr [] .int :=
+  .repeat (.app (.lam (.litNat 2)) (.litInt 0))
+    (.lam (.var .zero))
+    ((.app incr14 (.litInt 0)) : Expr [] .int)
+example : AxiomVM.lcompileE bothBad14 (AxiomVM.topSlots 0) = .error ⟨.appCall, [2]⟩ := rfl
+
+-- app does not descend
+def nestedApp14 : Expr [] .int :=
+  .app (.lam (.app (.lam (.add (.var .zero) (.litInt 1))) (.var .zero))) (.litInt 0)
+example : AxiomVM.lcompileE nestedApp14 (AxiomVM.topSlots 0) = .error ⟨.appCall, []⟩ := rfl
+
+-- dead branch: compiles? no; evaluates fine; error points into untaken branch
+def dead14 : Expr [] .int :=
+  .ite (.litBool true) (.litInt 1) (.app incr14 (.litInt 2))
+example : AxiomVM.lcompileE dead14 (AxiomVM.topSlots 0) = .error ⟨.appCall, [2]⟩
+    ∧ dead14.eval .nil = 1 := ⟨rfl, rfl⟩
+
+-- fuelReport none for uncompilable: lcost app = 0
+example : AxiomVM.fuelReport nestedApp14 .nil 0 = none
+    ∧ AxiomVM.lcompile nestedApp14 (AxiomVM.topSlots 0) = none := ⟨rfl, rfl⟩
+example : AxiomVM.fuelReport incr14 .nil 0 = none
+    ∧ AxiomVM.lcompile incr14 (AxiomVM.topSlots 0) = none := ⟨rfl, rfl⟩
+
+-- fuelReport some but stack 0: needed fuel does not finish
+def sum5_14 : Expr [] .int :=
+  .repeat (.litNat 5) (.lam (.add (.var .zero) (.litInt 3))) (.litInt 0)
+example : AxiomVM.fuelReport sum5_14 .nil 0 = some ⟨0, 33⟩ := rfl
+example : AxiomVM.lrun 0 33 [] ((AxiomVM.lcompile sum5_14 (AxiomVM.topSlots 0)).getD []) ≠ .cont [.int 15] 0 := by decide
+
+-- fuelReport evaluates: squaring loop needed is small (39) though value 2^64
+def sq14 : Expr [] .int :=
+  .repeat (.litNat 6) (.lam (.mul (.var .zero) (.var .zero))) (.litInt 2)
+example : AxiomVM.fuelReport sq14 .nil 0 = some ⟨0, 39⟩ ∧ sq14.eval .nil = 2^64 := ⟨rfl, by decide⟩
+
+-- bounded failure indistinguishability: cap failure vs budget failure both none,
+-- and raising budget alone never fixes cap failure (for all d)
+example (d : Nat) : evalBounded 0 (d + 100) (.litInt 5 : Expr [] .int) .nil = none := by
+  obtain _|_|d := d <;> simp [evalBounded, checkMagnitude, Value.magnitude]
+example : evalBounded 100 0 (.litInt 5 : Expr [] .int) .nil = none
+    ∧ evalBounded 0 100 (.litInt 5 : Expr [] .int) .nil = none := ⟨by simp [evalBounded], by simp [evalBounded, checkMagnitude, Value.magnitude]⟩
+
+/-! ## Round 15 (45ea146 deep magnitude, 692dbf5 maxCaps, c75f713 runBudget) -/
+
+-- Attacks FAILED against the theorems themselves: checkDeepMagnitude
+-- refuses nested captured magnitudes transitively, CapsBounded is
+-- preserved as stated, and runBudget spent never exceeds the budget
+-- of a single call.  What follows attacks the reading: the deep
+-- measure ignores closure bodies and sums, CapsBounded is preserved
+-- but never established, and the "lifetime" budget resets per call.
+-- See ANTITHESIS section T.
+
+-- deep: body literal is invisible; cap 0 passes a closure whose
+-- body evaluates to 999 (external closures get no weight check here)
+example : checkDeepMagnitude 0
+      (.closure .nil (.litNat 999) : Value (.arrow .nat .nat))
+      = some (.closure .nil (.litNat 999))
+    ∧ ((Expr.litNat 999 : Expr [.nat] .nat).eval (.cons 0 .nil) : Nat) = 999 :=
+  ⟨rfl, rfl⟩
+
+-- deep: max, not sum -- three captured 5s measure 5, env length free
+example : (Value.closure
+    (.cons (.nat 5) (.cons (.nat 5) (.cons (.nat 5) .nil)))
+    (.litNat 0) : Value (.arrow .nat .nat)).deepMagnitude = 5 := rfl
+
+-- deep: transitive capture IS caught (attack failed)
+example : checkDeepMagnitude 0
+    (.closure (.cons (.closure (.cons (.nat 999) .nil) (.var .zero)) .nil)
+      (.var (.succ .zero)) : Value (.arrow .nat (.arrow .nat .nat)))
+    = none := rfl
+
+-- deep: unused capture is refused anyway (false positive; the body
+-- never reads the captured 999, completeness direction unproved)
+example : checkDeepMagnitude 0
+    (.closure (.cons (.nat 999) .nil) (.litNat 0)
+      : Value (.arrow .nat .nat)) = none := rfl
+
+-- deep: shared-DAG closure family; deepMagnitude is 0 at every
+-- depth, but the structural recursion re-walks both copies, so the
+-- check itself costs 2^n steps with no cost theorem / no charging
+def dag15 : Nat → Value (.arrow .nat .nat)
+  | 0 => .closure .nil (.litNat 0)
+  | n + 1 => .closure (.cons (dag15 n) (.cons (dag15 n) .nil)) (.litNat 0)
+
+theorem dag15_deepMagnitude (n : Nat) : (dag15 n).deepMagnitude = 0 := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+      simp [dag15, Value.deepMagnitude, VEnv.deepMagnitude, ih]
+
+example : checkDeepMagnitude 0 (dag15 30) = some (dag15 30) := by
+  simp [checkDeepMagnitude, dag15_deepMagnitude]
+
+def proc15 (pid : Nat) (code : List AxiomVM.Instr)
+    (caps : List AxiomVM.Kernel.Cap) : AxiomVM.Kernel.Process :=
+  { pid := pid, code := code, env := [], stack := [], caps := caps,
+    maxStack := 16 }
+
+def state15 (ready : List AxiomVM.Kernel.Process) (maxCaps : Nat) :
+    AxiomVM.Kernel.KernelState :=
+  { ready := ready, finished := [], trapped := [], boxes := [],
+    maxCaps := maxCaps }
+
+-- maxCaps: CapsBounded is preserved, never established.  With
+-- maxCaps = 0 the parent holding .spawn already violates it, yet
+-- spawn of a capless child succeeds and the violation remains.
+example :
+    (AxiomVM.Kernel.spawn (proc15 1 [] [.spawn]) (proc15 2 [] [])
+      (state15 [proc15 1 [] [.spawn]] 0)).isSome = true
+    ∧ ¬ AxiomVM.Kernel.CapsBounded (state15 [proc15 1 [] [.spawn]] 0) := by
+  refine ⟨by decide, ?_⟩
+  intro h
+  have := h (proc15 1 [] [.spawn]) (by simp [state15])
+  simp [proc15, state15] at this
+
+-- maxCaps: attenuate takes no maxCaps at all (relative bound only);
+-- duplicate padding at equal length is admitted, and an over-limit
+-- list attenuates to itself unchanged
+example : AxiomVM.Kernel.attenuate (proc15 1 [] [.send 0, .send 1])
+      [.send 0, .send 0]
+    = some (proc15 1 [] [.send 0, .send 0]) := by decide
+example : AxiomVM.Kernel.attenuate (proc15 1 [] [.send 0, .send 1])
+      [.send 0, .send 1]
+    = some (proc15 1 [] [.send 0, .send 1]) := by decide
+
+-- maxCaps: the public addCap has no limit check; the check lives
+-- only in grantCap, so addCap grows a list already at any limit
+example : (AxiomVM.Kernel.addCap [proc15 2 [] [.send 1]] 2 (.send 0)).map
+      (fun p => p.caps.length) = [2] := by decide
+
+-- maxCaps: duplicate pid -- the head target is empty, but the
+-- second record with the same pid is at the limit and does not hold
+-- the cap, so the whole grant is refused (all-records condition,
+-- while the source check reads only the head record)
+example : (AxiomVM.Kernel.grantCap
+    (state15 [proc15 1 [] [.send 0], proc15 2 [] [],
+      proc15 2 [] [.send 1]] 1) 1 2 (.send 0)).isNone = true := by decide
+
+-- runBudget: the budget is per call, not stored in the state;
+-- calling again with the same budget spends it again (3 + 3 > 3)
+example :
+    let st := state15 [proc15 1 (List.replicate 10 (.pushNat 0)) []] 256
+    (AxiomVM.Kernel.runBudget 100 5 3 st).2 = 3
+    ∧ (AxiomVM.Kernel.runBudget 100 5 3
+        (AxiomVM.Kernel.runBudget 100 5 3 st).1).2 = 3 := by decide
+
+-- runBudget: quantum 0 rotates the queue for free; spent = 0 does
+-- not mean nothing happened, and the budget does not bound ticks
+example :
+    let st := state15 [proc15 1 [.pushNat 0] [], proc15 2 [.pushNat 0] []] 256
+    (AxiomVM.Kernel.runBudget 0 5 1 st).2 = 0
+    ∧ (AxiomVM.Kernel.runBudget 0 5 1 st).1.ready.map
+        AxiomVM.Kernel.Process.pid = [2, 1] := by decide
+
+-- runBudget: a trapping instruction is charged, finishing an
+-- empty-code process is free
+example :
+    (AxiomVM.Kernel.runBudget 10 1 1
+      (state15 [proc15 1 [.add] []] 256)).2 = 1
+    ∧ (AxiomVM.Kernel.runBudget 10 1 1
+        (state15 [proc15 1 [] []] 256)).2 = 0
+    ∧ (AxiomVM.Kernel.runBudget 10 1 1
+        (state15 [proc15 1 [] []] 256)).1.finished = [(1, [])] := by decide
+
+-- runBudget: ticks * quantum <= budget is only sufficient for
+-- agreement with runTicks, not necessary
+example :
+    let st := state15 [proc15 1 (List.replicate 3 (.pushNat 0)) []] 256
+    (AxiomVM.Kernel.runBudget 100 5 3 st).1.ready = []
+    ∧ (AxiomVM.Kernel.runTicks 100 5 st).ready = []
+    ∧ ¬ (5 * 100 ≤ 3) := by decide
+
+-- runBudget: one instruction, arbitrary bits -- pushNat 2^100
+-- costs spent 1 (instruction count, not bit complexity)
+example :
+    let st := state15 [proc15 1 [.pushNat (2 ^ 100)] []] 256
+    (AxiomVM.Kernel.runBudget 10 1 1 st).2 = 1
+    ∧ (AxiomVM.Kernel.runBudget 10 1 1 st).1.finished
+        = [(1, [.nat (2 ^ 100)])] := by decide

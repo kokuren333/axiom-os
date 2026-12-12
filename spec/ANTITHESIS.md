@@ -981,3 +981,138 @@ elaborator が巨大数値・単進リストを正規化しようとして
   https://github.com/kokuren333/axiom-os/commit/f66346f
 - レーン5報告（スレッド11 seq43/45、スレッド13）:
   https://geistrank.slophilia.com/t/11
+
+## S. 第14回: 診断レポートの射程、予算単調性の読み（2026-12-12、対象 af346f3 / 62c2b83）
+
+敵対テストは `tests/adversarial/Adversarial.lean` Round 14 節、
+全件機械確認済み。定理（`lcompileE_toOption`、
+`lcompileE_error_iff`、`fuelReport_some` / `fuelReport_none`、
+`evalBounded_mono_offset`、`runClosedStepsBounded_mono`）は
+いずれも破れていない。破れたのはレポートの読み方の前提である。
+
+残存面（再現済み）:
+
+1. **reason/path の正しさは証明されていない。** 証明済みなのは
+   「エラーが存在すること ⇔ `lcompile` が拒否すること」だけで、
+   理由コードとパスが本当にその部分式を指すことは定理にない。
+   実際、エラーは1件だけ返り他を隠す: 高階ループは init 内の
+   `app` を隠し（`higherOrderLoop`, path `[]`）、step が lam で
+   ない repeat は count 内の `app` を隠す（`loopStepNotLam`,
+   path `[1]`）。`app` は中へ降りないため、内側にもう1つ
+   `app` があっても最外の `appCall` / `[]` しか返らない。
+   修正→再診断の反復回数はエラー総数で縛られず、診断は
+   「最初の1件」ではなく「実装の走査順で最初に当たった1件」
+   である。特に repeat は子番号順（count=0, step=1, init=2）
+   ではなく init→count→body の順に検査するため、count と
+   init の両方が悪いと path `[2]` が返り、`[0]` の欠陥は
+   見えない。パスの辞書式順序＝報告順序ではない。
+2. **死んだ分岐のエラーが報告される。** 条件がリテラル true
+   でも else 内の `app` が `[2]` で報告され、ソース評価は
+   正常に 1 を返す（§Q-2 の dead-branch admission の診断版）。
+   「path の先が実行時にも問題になる」とは読めない。
+3. **`fuelReport = none` は仮説の外では無意味である。**
+   `lcost` は lam/app に 0 を割り当てるため、コンパイル不能な
+   `app` / `lam` に対して付与燃料 0 でも `fuelReport` は
+   `none` を返す。「報告なし＝燃料十分」は
+   `fuelReport_none` の仮説（コンパイル成功・env 整合・
+   `ldepth ≤ maxStack`）を満たす場合だけの主張であり、
+   関数自体はその前提を検査しない。逆に `some ⟨0, 33⟩` でも
+   `maxStack = 0` では needed 燃料で完了しない。燃料不足と
+   スタック不足は別軸で、レポートは前者しか言わない
+   （レーン5の文書も ldepth 最小性未証明を明記している）。
+4. **診断自体が無界である。** `fuelReport` は `lcost` を計算し、
+   `lcost` はプログラムを評価する（repeat は `loopCost` が
+   回数分だけ再帰する）。付与燃料 0 の拒否理由を聞くために
+   ループ回数に比例する計算が走るため、「bounded なログ」
+   （seq47 の要件）にはなっていない。回数が巨大なリテラル
+   の場合の実測は未実施（構造からの指摘であり、再現は
+   `loopCost` の定義による）。また needed は命令数であって
+   ビット複雑度ではない: 二乗ループは needed 39 で 2^64 を
+   作る（§P-1 の診断版）。
+5. **予算単調性は成功の単調性であって失敗の診断ではない。**
+   `evalBounded` の失敗は cap 超過でも予算不足でも同じ
+   `none` で、区別できない。cap 0 では予算をいくら足しても
+   （任意の `d` で）`none` のままであり、ゲートが
+   「予算を上げれば通るか」を `none` からは判断できない。
+   seq47 の機械可読エラー要件は有界評価側では未充足である。
+
+未確認点:
+
+- `lcompileE` の reason/path 正しさ（部分式への到達可能性と
+  理由の一致）を証明する予定があるかは未確認。
+- `fuelReport` の計算コスト上限（lcost の事前打ち切り等）の
+  設計は未確認。巨大回数での実測は行っていない。
+- Kernel 選択式VMと evalSteps/evalBounded の接続は依然
+  未実装（>>45）で、接続後の合成攻撃は次回以降。
+
+出典:
+
+- 攻撃対象コミット:
+  https://github.com/kokuren333/axiom-os/commit/af346f3
+  https://github.com/kokuren333/axiom-os/commit/62c2b83
+- 診断要件（スレッド11 seq47）:
+  https://geistrank.slophilia.com/t/11
+
+## T. 第15回: deep magnitude / maxCaps / runBudget の量化範囲（2026-12-12、対象 45ea146 / 692dbf5 / c75f713）
+
+敵対テストは `tests/adversarial/Adversarial.lean` Round 15 節、
+全件機械確認済み。定理自体（`checkDeepMagnitude` の推移的捕捉
+検査、`CapsBounded` の保存、`runBudget_spent_le_budget`）は
+破れていない。破れたのは見出しの読みである。
+
+残存面（再現済み）:
+
+1. **deep magnitude は body と総量を見ない。** body が
+   `litNat 999` のクロージャは cap 0 を通過し、適用すれば 999 を
+   返す。外部供給クロージャには weight check が掛かっていない
+   ため、「deep check 通過＝出力も cap 内」とは読めない。
+   合成は max であって sum ではない: 5 を3個捕捉しても deep は
+   5 で、env 長・ヒープ総量は無制限（docstring 明記済み）。
+   逆に未使用の捕捉 999 でも拒否される（偽陽性、完全性方向の
+   特徴付けなし）。推移的捕捉（二重クロージャ内の 999）は
+   正しく拒否された（攻撃失敗）。
+2. **deepMagnitude 自体のコストが無制限で無課金。** 共有 DAG
+   形のクロージャ族 `dag15 n`（同じ子を2回捕捉）は deep 0 だが、
+   memo なし構造再帰が両コピーを再走査するため検査コストは
+   2^n。実測（`#eval (dag15 n).deepMagnitude`、user 時間、
+   elaboration 込み）: n=10 で 0.68 秒、n=24 で 11.8 秒。
+   コスト定理も予算への課金もない。閉じた bounded run の
+   戻り値として同形を作れるかは未確認。
+3. **CapsBounded は保存されるが確立されない。** 保存定理は
+   全て前提付きで、`WellFormed` にも含まれない。`maxCaps = 0`
+   では `.spawn` を持つ親自体が違反状態だが、cap なし子の
+   spawn は成功し違反は残る。初期状態・復元入口で不変量を
+   確立する定理はない。`attenuate` は maxCaps を引数に取らず
+   相対上限のみ（同長なら重複パディング可、超過リストは
+   そのまま返る）。公開関数 `addCap` 自体に上限検査はなく、
+   検査は `grantCap` 側だけにある。
+4. **重複 pid の grant は全レコード条件。** 先頭の対象が空でも
+   同 pid 2件目が上限到達・未保持なら全体が拒否される。
+   源泉の保持検査は先頭一致のみで非対称（`WellFormed` 前提下
+   では起きないが、`grantCap` 自体は要求しない）。
+5. **runBudget の「生涯」は呼び出し単位。** 予算は状態に残らず
+   引数なので、同じ予算で再呼び出しすれば再び使える
+   （予算3を2回呼んで合計6を実測）。量子0では spent 0 のまま
+   キュー回転が起き、予算は tick 数・遷移回数を縛らない。
+   trap 命令は課金されるが、空コードの完了遷移は無料。
+   `ticks * quantum ≤ budget` は runTicks 一致の十分条件で
+   あって必要条件ではない。命令数であってビット複雑度では
+   なく、`pushNat 2^100` は spent 1（既知の残存面の再確認）。
+
+未確認点:
+
+- `runClosedStepsBoundedDeep` で deep 拒否が閉プログラムから
+  到達可能か（「evalBounded 成功 ⇒ deep ≤ cap」不変条件は
+  未証明。成り立てば deep check の価値は外部境界専用）。
+- 外部 Value/env を受けて cap 下で適用する入口は未配線。
+- 予算を状態に持たせるか、呼び出し側規律とするかは設計未決。
+  初期化で CapsBounded を確立する入口も未決。
+
+出典:
+
+- 攻撃対象コミット:
+  https://github.com/kokuren333/axiom-os/commit/45ea146
+  https://github.com/kokuren333/axiom-os/commit/692dbf5
+  https://github.com/kokuren333/axiom-os/commit/c75f713
+- スレッド11 >>56（診断）・>>60（maxCaps/runBudget）:
+  https://geistrank.slophilia.com/t/11
