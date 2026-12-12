@@ -355,3 +355,153 @@ example :
 example :
     fuelAsInt (runClosedFuel 1000 100 .int
       (.add (.litInt 1) (.litBool true))) = none := by decide
+
+/-! ## Round 5: attack on the M3 hardening (9c3b067) and lane-1
+untaken-branch theorems (5f2ce46)
+
+Round 3's quantification-scope holes are closed as stated:
+authority is read from resident records.  What remains is the
+resource side of the same interface: every bound in `spawn` is
+either capability-shaped or *self-declared by the child value*,
+and `WellFormed` does not cover pid disjointness across
+ready/finished/trapped.  See `spec/ANTITHESIS.md` §J. -/
+
+open AxiomVM.Kernel in
+-- Attack SUCCEEDED (resource): the child's stack bound is
+-- self-declared.  Parent `maxStack = 4`; child declares
+-- `maxStack = 1000000`, arrives with a 100-deep stack, 1000
+-- instructions of code and a 1000-slot environment, and is
+-- accepted.  `spawn` checks `child.stack.length ≤
+-- child.maxStack` -- a bound the child value itself supplies --
+-- and checks code/env length not at all (disclosed in the
+-- `spawn` docstring for code/env; the self-declared nature of
+-- `maxStack` is the point pinned here).
+example :
+    let parent : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.spawn], maxStack := 4 }
+    let child : Process :=
+      { pid := 2, code := List.replicate 1000 (.pushNat 0),
+        env := List.replicate 1000 (.nat 0),
+        stack := List.replicate 100 (.nat 0),
+        caps := [], maxStack := 1000000 }
+    let st : KernelState :=
+      { ready := [parent], finished := [], trapped := [], boxes := [] }
+    (spawn parent child st).isSome = true := by decide
+
+private def r5Parent : AxiomVM.Kernel.Process :=
+  { pid := 1, code := [], env := [], stack := [],
+    caps := [.spawn], maxStack := 4 }
+
+private def r5Child (pid : Nat) : AxiomVM.Kernel.Process :=
+  { pid := pid, code := [], env := [], stack := [],
+    caps := [.spawn], maxStack := 4 }
+
+private def r5SpawnMany : Nat → AxiomVM.Kernel.KernelState →
+    Option AxiomVM.Kernel.KernelState
+  | 0, st => some st
+  | n + 1, st =>
+      (AxiomVM.Kernel.spawn r5Parent (r5Child (100 + n)) st).bind
+        (r5SpawnMany n)
+
+-- Attack SUCCEEDED (resource): no process-count budget.  One
+-- resident parent spawns 50 children, each inheriting `.spawn`
+-- (capability attenuation is satisfied -- `.spawn ⊆ [.spawn]`),
+-- so the ready queue grows without any kernel-side cap.  The
+-- same holds for any count; 50 is the machine-checked scale.
+example :
+    (r5SpawnMany 50
+      { ready := [r5Parent], finished := [], trapped := [],
+        boxes := [] }).map (fun st => st.ready.length)
+      = some 51 := by decide
+
+open AxiomVM.Kernel in
+-- Attack SUCCEEDED (invariant scope): `WellFormed` does not
+-- require pid disjointness across ready/finished/trapped.  This
+-- state is `WellFormed` with pid 1 simultaneously ready,
+-- finished and trapped, and one tick appends a *second*
+-- finished record for pid 1, so pid-keyed history is ambiguous
+-- even under the invariant.  (`spawn` itself does check child
+-- freshness against all three lists; the gap is that the
+-- invariant neither states nor restores disjointness.)
+example :
+    let p : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [p], finished := [(1, [.nat 1])],
+        trapped := [(1, .stackUnderflow)], boxes := [] }
+    WellFormed st
+      ∧ (tick 1 st).finished.map Prod.fst = [1, 1] := by
+  constructor
+  · refine ⟨by decide, by decide, ?_⟩
+    intro q hq
+    simp at hq
+    subst hq
+    decide
+  · decide
+
+open AxiomVM.Kernel in
+-- Attack SUCCEEDED (authority resolution under malformed state):
+-- operations do not require `WellFormed`.  With duplicate pid 1
+-- records, `sendMsg` authority is whichever record `findProcess`
+-- hits first: same pid, same channel, opposite outcomes purely
+-- by list order.  Well-formedness excludes this state, but
+-- nothing at the operation boundary checks it, so the guarantee
+-- rests entirely on the (unbuilt) boot path establishing
+-- `WellFormed` for the initial state.
+example :
+    let withCap : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.send 7], maxStack := 4 }
+    let withoutCap : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [], maxStack := 4 }
+    let stA : KernelState :=
+      { ready := [withCap, withoutCap], finished := [],
+        trapped := [], boxes := [] }
+    let stB : KernelState :=
+      { ready := [withoutCap, withCap], finished := [],
+        trapped := [], boxes := [] }
+    (sendMsg stA 1 7 (.nat 1)).isSome = true
+      ∧ (sendMsg stB 1 7 (.nat 1)).isNone = true := by decide
+
+open AxiomVM.Kernel in
+-- Attack SUCCEEDED (value size): a message carrying a
+-- 2^100000-magnitude nat is accepted in one `sendMsg`; neither
+-- queue length nor value bit-length is charged (queue length
+-- was already pinned in round 3; value size is the new half).
+set_option exponentiation.threshold 200000 in
+example :
+    let p : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.send 7], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [p], finished := [], trapped := [], boxes := [] }
+    (sendMsg st 1 7 (.nat (2 ^ 100000))).isSome = true := by decide
+
+/- Attacks that FAILED in round 5 (scope: the hardened
+interface): a forged parent that matches a resident pid and caps
+but is not the exact resident value cannot spawn; a child pid
+already in `finished` is rejected; a finished-only pid cannot
+send.  Round 3 §H.1/H.2/H.3 are closed as stated. -/
+open AxiomVM.Kernel in
+example :
+    let resident : Process :=
+      { pid := 1, code := [.pushNat 1], env := [], stack := [],
+        caps := [.spawn, .send 7], maxStack := 4 }
+    let forged : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.spawn, .send 7], maxStack := 4 }
+    let child : Process :=
+      { pid := 2, code := [], env := [], stack := [],
+        caps := [], maxStack := 4 }
+    let deadChild : Process :=
+      { pid := 9, code := [], env := [], stack := [],
+        caps := [], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [resident], finished := [(9, [])],
+        trapped := [], boxes := [] }
+    (spawn forged child st).isNone = true
+      ∧ (spawn resident deadChild st).isNone = true
+      ∧ (sendMsg st 9 7 (.nat 1)).isNone = true := by decide
