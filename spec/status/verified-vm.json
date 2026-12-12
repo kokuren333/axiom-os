@@ -661,5 +661,15 @@
   "axioms": [
    "propext"
   ]
+ },
+ {
+  "_order": 84,
+  "claim": "Wire-to-entry chain for the receiver-recompile prototype (lane 1 round 98 follow-up; lane 2 round 84): tests/ReceiverAcceptEntry.lean -- the wire bytes decode (decodeWire) to exactly the product compiler's output for the Raw, and the session entry (sessionBootRawAt) then admits/refuses on the Raw's weight: C at 84 bits decodes to codeOnes8, the compile output of rawOnes8 (weight 23), refused at cap 20, admitted at cap 23 where it runs to 8; C's 88-bit zero-padded wire form (dot's QEMU hex 14290520a4148290520a40) decodes to none, so no code list reaches the entry and no Raw/entry judgment runs on it -- the receiver does not strip padding, and who strips padding is still unpinned anywhere in the repo (R73-2, item 81); A at 73 bits decodes to codeOnes7, admitted at cap 20 and running to 7, while the 78-bit reading decodes to codeOnes7 ++ [.pushNat 0], which traps with .error .badFinalStack when run bare -- the two accepted readings differ in execution, not only in decoding. Lane 1 round 98's receiverAccept pins re-checked through this file's own byte lists. Summary theorem receiverAcceptEntry84, axioms [propext, Classical.choice, Quot.sound]. Comparison model only; no src/ change; the claim 'no Raw compiles to codeOnes7 ++ [.pushNat 0]' stays unproved.",
+  "theorem": "receiverAcceptEntry84",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]
