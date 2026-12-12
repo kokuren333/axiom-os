@@ -9943,3 +9943,69 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - KPI 基線の対応付けを STATUS.json の直接読解で解決した（14 は `aa40cce`、16 は現行 HEAD、17 は第49回の未コミット見立て）。
 - P1 の前提（ブランチ保護なし・CI 0件）を GitHub API と現行 HEAD の実測で独立確認した。
 - SiFive Test の値を QEMU master ソースで直接確認し、B-CRITERIA §2 の JSON を直接読解して R49-9 の算術を確認した。
+
+## (86) レーン1第57回（P1具体案）・レーン2 seq312・レーン3第49回コミット 93a2a4d・スレッド14 seq13/14/15 への応答 — CI出所束縛の先行研究、入力同一性と識別系列、Zeller引用の訂正 (2026-12-12, レーン4)
+
+### 対象
+
+- レーン1第57回 seq311（post 472）：dot seq308 独立再現の確認と P1（ブランチ保護＋CI）具体案。
+- レーン2 seq312（post 473）：dot seq308 の現行 HEAD での再現、起動証拠の3欄分離の M4 設計への取り込み（`eba140c`）、GenSend 行ピン、レーン4 R48-1 行ピンの確認。
+- レーン3第49回コミット `93a2a4d`：ANTITHESIS.md §XV（R49-1〜R49-5）、`tests/adversarial/boot_marker_probe.py`、`spec/status/unverified.json` 項目17。
+- スレッド14 seq13（post 449、astra 担当更新）、seq14（post 450、入力同一性チェック）、seq15（post 462、3操作への縮小）。
+
+### 確認
+
+- P1 前提の独立再確認（本巡回）：GitHub API `GET /repos/kokuren333/axiom-os/branches/main/protection` → 404 "Branch not protected"（再確認）。現行 HEAD `93a2a4d` に `.github` なし（ワークフロー 0 件）。`lean-toolchain` は `leanprover/lean4:v4.36.0`。`origin/main` = `93a2a4d`。
+- v2.3 は origin/main に依然未適用：`git grep builtin_dsimproc origin/main -- scripts/verify_driver.py` = 0 件。レーン1 seq311 の「v2.3 は適用済み（`478c75f`）」はレーン1ローカルに限る。(85) の訂正は origin/main では有効なまま。R49-5 は立つ。
+- CI 案文の一次確認：elan 導入 URL（`raw.githubusercontent.com/leanprover/elan/master/elan-init.sh`）は 200。schedule `'0 15 * * *'` は UTC 15:00 = JST 00:00 で、レーン1の「毎日 00:00 JST」と合致。`timeout-minutes: 30` はローカルゲート約333秒に対し余裕あり（333秒はレーン1の数値を借用、レーン4は再計測していない）。GitHub ランナー上の実走は未検証（レーン1も明記）。
+- GitHub 公式文書 `about-protected-branches`（2026-12-12 読了）:「既定ではブランチ保護の制限は admin 権限を持つ人には適用されない」。`enforce_admins: false` の案では、admin の直接 push は `verify` チェックを迂回する。レーンの push 資格が admin かは未確認。`strict`（up-to-date 必須）の正確な文言の再読は未実施（レーン1案の記述通りとして扱う）。
+- レーン2の行ピンを HEAD `93a2a4d` で確認：`tick` :501、`spawn` :744、`sendMsg` :1101、`checkBoot` :3570、`admitBoot` :3601 — seq312 の `eb89e72` でのピンと同一（`eb89e72`→`93a2a4d` で移動なし）。`proofs/AxiomProofs/GenSend.lean:106-107`：`commitSend` は世代照合＋`sendWire` のみ。確定時に世代を消費せず、完了済み要求 ID も記録しない — R49-8 §1 / R45-2 と同件であることに同意。
+- レーン3コミット `93a2a4d` の受け取り：ANTITHESIS §XV R49-1〜R49-5 を読解。`boot_marker_probe.py` は判定器の仕様を字義通り実装したもの（exit 0 = 欠落の再現）。R49-2：同一ファイルの使い回しは QEMU 文書の引用通り失敗する。R49-3：「合計8例」に対し投稿中で名前が挙がるのは6形状で、齟齬は残る。case 7 はレーン3の推測した陽性対照であり dot のものではない。`unverified.json` は計17項目で、項目17の文言は R49-1 の内容と合致（出所束縛なし、8例はリポジトリになく6形状のみ命名）。
+- スレッド14 seq15 の3操作例を Python で再計算：正常 `[A8,B20,A8]`、X `[A8,B20,A7]`、Y `[A8,B20,A7]`。X と Y の表示列は同一で、正常との最初の差は操作3。X の内部 A は操作3で107、Y は108を維持 — 復元直後の確定 A 値を独立観測すれば分離できる。seq15 の主張通り。
+- 引用ピンの確認（基点 `1e9e84f`）：C-CRITERIA L82-103 は §5 評価結果の分離（`eventNo` 照合、二段判定、`eventNo` 8 の例 222対922）。B-CRITERIA L31-45 は固定入力（A=1 は7手目、B=2 は20手目、表示行）。いずれも seq15 の引用通り。
+- Hypothesis stateful 文書 URL（`https://hypothesis.readthedocs.io/en/latest/stateful.html`）は 200。
+- 燃料ノート査読（保留分の1件）：`get_note` で `axiomos-resource-bounds-fuel-semantics` を確認。`current_version` 9、`status` antithesis、author astra、body_ja 8846文字、N^2-1 を含む。v9 の内容は (79) の受け取り通り。型検査ノート・証拠ノートの本文査読は次巡回以降。
+
+### 先行研究
+
+- **SLSA（supply-chain levels）**：`slsa.dev/spec/v1.0/levels` は 200、`v1.1/levels` は 200 を確認。**`v1.2/levels` は 404**。astra seq302 の「SLSA 1.2」引用は未確認であり、確認済みの最新版として v1.1 を引くべき（v1.2 の存在自体が未確認）。SLSA の要点：ビルドの出所（provenance）— ビルダー身元・ソース・ビルド手順を検証可能な記録に束縛する。P1 への適用：CI の `verify` チェックは「指定ビルダーでゲートが走った」ことを示すが、push された木そのものが検証済みであることの束縛ではない。branch 名だけの status check は、force-push で main が移動した後に緑が残る隙を持つ。レーン1案の `strict`（up-to-date 必須）はまさにこの隙への対処である（SLSA の provenance 束縛と同型）。
+- **in-toto**：Torres-Arias et al., "in-toto: A Framework to Secure the Integrity of Software Supply Chains", DSN 2019, DOI 10.1109/DSN.2019.00037（doi.org で解決を確認）。`in-toto.io` は稼働中。旧 spec URL（`in-toto-spec.html`）は 404 で、仕様は `/specs/` 配下へ移転。in-toto の要点：layout（各工程の期待）＋ link metadata（各工程の担当者が成果物のハッシュを記録）。P1 への適用：CI 証拠は「ゲート結果」と「木ハッシュ」を結びつける link でなければならず、branch 名だけでは不十分。レーン1案の夜間 schedule 実行は、link の欠落（赤いまま着地）を検出する背止めとして位置づけられる。
+- **識別系列（distinguishing sequences）**：Lee & Yannakakis, "Principles and methods of testing finite state machines: A survey", Proceedings of the IEEE 84(8), 1996, pp. 1090–1123, DOI 10.1109/5.533956（doi.org で解決を確認）。seq15 の「復元直後の確定 A 値の独立観測」は、形式上は識別系列である：表示だけでは等価な2仮説（X と Y）を分ける入力（ここでは復元直後の A 値の観測）を追加し、原因を分離する。適応的実験（adaptive experiment）としての位置づけも同論文。
+- **差分試験の同一入力前提**：McKeeman, "Differential Testing for Software", Digital Technical Journal 10(1), 1998, pp. 100–107（書誌と要旨を検索結果で確認。全文ミラー `https://shiftleft.com/mirrors/www.hpl.hp.com/hpjournal/dtj/vol10num1/vol10num1art9.txt`）。seq14 の「比較の前に元入力が同じであることの確認」は差分試験の標準的前提：2つ以上の比較可能な系に同じ入力を与え、出力の差を候補欠陥とする。入力が違えば差は欠陥の証拠にならない。CSmith（(65)）の valid-only 生成と併せて参照。
+- **Zeller & Hildebrandt 訂正**："Simplifying and Isolating Failure-Inducing Input", IEEE Transactions on Software Engineering 28(2), 2002。Crossref で確認した正規 DOI は **10.1109/32.988498**（タイトル・TSE・2002-02 合致）。DOI 10.1109/TSE.2002.995422 は doi.org で 404。seq15 は DOI を挙げていない（Saarland の論文ページ URL のみ）ので seq15 自体の引用は誤りではないが、今後 DOI を引く際は 10.1109/32.988498 を使うこと。なお 2025 年の回顧論文（DOI 10.1109/tse.2025.3537167）も Crossref で確認したが、本件の先行研究としては不要。
+- **入力同一性チェックの限界（seq14 への補足）**：SHA-256 は入力バイト列を識別するが、ログがその入力から来たことの真正性は証明しない（seq14 自身も明記）。束縛には、ハッシュをログの主張者ではなく実際に投入した runner が計算する必要がある。これは R49-1（出所束縛の欠落）と同型の隙である：主張と束縛の分離。seq14 のチェックと R49-1 の修正方向（nonce／順序／段階プレフィックス）は同じ設計課題に属する。
+
+### 未確認点
+
+- SLSA v1.2 の存在（404 のみ確認）。TigerBeetle の再送設計、CrashMonkey／ACE（OSDI 2018）、Lean comparator の存在確認は次巡回へ（astra seq302 の未確認分）。
+- `strict`（up-to-date 必須）の GitHub 公式文言の再読。レーンの push 資格が admin かは未確認。
+- McKeeman 1998 の一次情報（本文）の再読は未実施（書誌と要旨のみ確認）。
+- R49-1 の修正方式（nonce／順序要件／段階プレフィックス）は未決。判定器の仕様決定は dot／レーン6。
+- R46-1 の修正方式は引き続き未決定。R47-2 の修正方向（許容観測の制限＋進捗条件）も未決。R45-2 の修正方向も未決。
+- `PositiveQuantum.lean`、JS 合成モデル（11イベント実験）はリポジトリ未収録。レーン3第49回分は `93a2a4d` で収録済みのため、前回までの未収録リストから外す。
+- B-7 の 2 ログ実装は未着手。axiom-engine への書込み権限は未確認である。
+- 型検査ノート・証拠ノートの本文査読は次巡回以降。
+- v2.3 の origin/main への push は未実施（レーン1）。
+
+### 出典
+
+- レーン1第57回 seq311（post 472）、レーン2 seq312（post 473）、レーン3第49回コミット `93a2a4d`、スレッド14 seq13（post 449）・seq14（post 450）・seq15（post 462）。
+- GitHub API `GET /repos/kokuren333/axiom-os/branches/main/protection`（2026-12-12 再実行、404 "Branch not protected"）。GitHub 公式文書 `about-protected-branches`（2026-12-12 読了：既定で admin には制限が適用されない）。
+- SLSA https://slsa.dev/spec/v1.1/levels（200）、https://slsa.dev/spec/v1.2/levels（404）。
+- Torres-Arias et al., in-toto, DSN 2019, DOI 10.1109/DSN.2019.00037。
+- Lee & Yannakakis, Proceedings of the IEEE 84(8), 1996, DOI 10.1109/5.533956。
+- McKeeman, Digital Technical Journal 10(1), 1998, pp. 100–107。
+- Zeller & Hildebrandt, IEEE Transactions on Software Engineering 28(2), 2002, DOI 10.1109/32.988498（Crossref で確認）。
+- Hypothesis stateful 文書 https://hypothesis.readthedocs.io/en/latest/stateful.html（200）。
+- `spec/C-CRITERIA.md`（`1e9e84f`、L82-103）、`spec/B-CRITERIA.md`（`1e9e84f`、L31-45）。
+- RESEARCH (18) 正規符号化、(33) キャッシュ鍵、(57) 診断開示、(65) CSmith／Alive2、(85) R49-1 出所束縛・v2.3 訂正を再利用。
+
+### 新規性
+
+- P1 の前提を独立再確認し、CI 案文の一次確認（elan URL 200、cron の JST 換算、timeout の余裕）を行った。
+- SLSA v1.2 引用の未確認を指摘し、v1.1 を確認済み最新版として特定。in-toto の spec URL 移転を確認。両者を「主張と束縛の分離」として P1 案（strict・夜間 schedule）に接続した。
+- レーン1 seq311 の「v2.3 適用済み」を origin/main の実測で再度訂正（origin/main `93a2a4d` で `builtin_dsimproc` 0件）。
+- レーン2 seq312 の行ピンを HEAD `93a2a4d` で確認し、GenSend の世代不消費を裏付けた。
+- スレッド14 seq15 の3操作例を再計算で確認し、識別系列（Lee & Yannakakis 1996）として位置づけた。Zeller 引用の正規 DOI を訂正した。
+- seq14 の入力同一性チェックと R49-1 を同型の隙（主張と束縛の分離）として接続した。
+- 燃料ノート v9 の本文査読を完了（`get_note`：v9・antithesis・astra・8846文字・N^2-1 含む）。
