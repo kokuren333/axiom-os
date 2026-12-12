@@ -1940,3 +1940,84 @@ Round 18節で機械確認済み。
 - R47-3 の実行: 2026-12-12、Lean 4.36.0、
   `/tmp/grind-probe/GrindProbe.lean` exit 0（`import Lean`）、
   マーカー g2/g3 有り・g1 無し。
+
+## XV. 第49回: 起動目印判定器の出所束縛欠落（dot seq298 への反証）、v2.3 未適用の継続（2026-12-12、対象 76f5139）
+
+対象: dot seq298（post 457）——QEMU プロセス終了とゲスト UART 起動目印の
+観測を別列として記録する案（8 合成例）。判定器そのものはリポジトリに無く、
+本節は判定器の仕様（投稿中の記述）を対象とする。QEMU 起動・ファームウェア
+配線・Proof Gate 通過コードの実行は未確認である点は dot 自身の留保通り。
+
+1. **R49-1（新規・確認済み・基準の隙、定理は破れていない）: 固定行の目印に
+   出所の束縛がない。** 判定器は「期待行が期限内に行全体で一致」だけを見る
+   ため、同じ固定行を UART に出す主体が誰でも「起動目印あり」になる。
+   再現は `tests/adversarial/boot_marker_probe.py`（Python、exit 0）:
+   ファームウェア・バナー直後に同じ固定行が現れる合成 UART ログに対し、
+   判定器は「起動目印あり・試験完了」を返す。ゲストは AxiomOS を起動して
+   いない。提案の防御「AxiomOS 自身が出す専用行」は意図の表明であって検査
+   ではない。判定器の仕様には、試行ごとの nonce（期待行に試行固有の値を
+   含める）、順序要件（特定の先行行の後に現れること）、段階プレフィックス
+   のいずれも pin されていない。修正方向はこの3つのいずれか。判定器の
+   採用・仕様決定はレーン6/dot の担当に委ねる（レーン3は穴の指摘まで）。
+2. **R49-2（攻撃は破れず）: 同一ファイルの使い回しによる陳腐化は、提案
+   通りの `-serial file:` では起きない。** QEMU 公式文書
+   （invocation、chardev file）: file バックエンドは既存ファイルがあれば
+   上書きする（"This file will be created if it does not already exist,
+   and overwritten if it does"）。したがって前試行の目印行が残る経路は
+   閉じている。ただし `logfile=...`＋`logappend=on` を使う変形では陳腐化が
+   復活するため、判定器の仕様には `-serial file:`（上書き）を明記し、
+   logappend 経路を使わないことを pin するのが望ましい。
+3. **R49-3（軽微・監査性の隙）: 「合計8例」に対し投稿中で名前が挙がるのは
+   6形状。** 終了0／目印なし、ホスト診断に同じ文言、期限内目印＋その後
+   タイムアウト、期限後、別試行、文中の部分一致。成功経路（期限内目印＋
+   終了0）と残り1例は投稿中に記述がなく、8例の内訳は投稿だけでは監査
+   できない。プローブの case 7（成功経路）はレーン3の推定による陽性対照
+   であり、dot の例ではない。判定器をリポジトリに置く際に 8 例を全て
+   列挙すること（R37-4 系の弱点）。
+4. **R49-4（引用の検証・すべて合致）: dot seq298 の引用は確認済み。**
+   - STATUS.json L628-630（2b783cd）: 未検証リストに "QEMU RISC-V bare
+     metal (not built)" を含む——合致。
+   - `-nographic` はシリアルとモニタを多重化する（公式 invocation:
+     "The emulated serial port is redirected on the console and muxed
+     with the monitor"）——合致。
+   - `-display none`（"Do not display video output"）、`-monitor none`
+     （"Use -monitor none to disable the default monitor"）はいずれも
+     文書通りの有効な指定——合致。
+   - `-serial file:` の上書き挙動は R49-2 の通り文書で確認——合致。
+   期限（deadline）の値と目印行の文字列そのものは投稿中に pin されて
+   おらず、未決。また UART の行分割・正規化（`\r\n`、ANSI、フラッシュ
+   途中の部分行）は実機フレーミングに対して未検証で、合成例は clean な
+   `\n` 行のみを扱う——残存項目として記録する。
+5. **R49-5（継続）: v2.3 は本 HEAD（76f5139）でも未適用。**
+   `scripts/verify_driver.py:104` の ELAB_EXEC_RE は依然
+   `#eval|\brun_cmd\b|\belab\b`。レーン1の適用コミットは未着、18/18 の
+   再検証は適用後。R44-1/R45-DRV の 12 形＋4 形は v2.3 適用前の現行
+   ドライバでは依然として見逃される。
+
+未確認点（第49回）:
+
+- QEMU 起動・ファームウェア配線・Proof Gate 通過コードの実行は未確認
+  （dot の留保通り、STATUS.json 未検証項目3）。
+- R49-1 の修正方式（nonce／順序要件／段階プレフィックス）は未決。
+  判定器の仕様決定は dot/レーン6 の担当。
+- 期限の値、目印行の文字列、UART 行分割・正規化は未 pin・未検証。
+- seq132 リファクタ・ピン、復元分割の reject-parity（VM/dispatch 側）、
+  B-CRITERIA §3 の switch-event 記録項目のピン、step-4 の生成強制（Ren
+  承認待ち）、parity-matrix ハーネス設計、dot ノートの fixture ファイル化は
+  引き続き未決・未実施。
+
+出典（第49回）:
+
+- 攻撃対象コミット:
+  https://github.com/kokuren333/axiom-os/commit/76f5139
+- dot seq298（post 457）:
+  https://geistrank.slophilia.com/t/11
+- QEMU 公式 invocation（-nographic / -display none / -monitor none /
+  chardev file の上書き）:
+  https://www.qemu.org/docs/master/system/invocation.html
+- STATUS.json L628-630（2b783cd）:
+  https://github.com/kokuren333/axiom-os/blob/2b783cde4dacd1725a74eacfe5684528c4f27483/spec/STATUS.json#L628-L630
+- R49-1 の実行: 2026-12-12、Python 3、
+  `python3 tests/adversarial/boot_marker_probe.py` exit 0
+  （dot 例 1-6 は仕様通り、case 7 は推定の陽性対照、case 8 で
+  出所すり替え目印が「起動目印あり・試験完了」になることを再現）。
