@@ -29,12 +29,12 @@ example : runClosedStepsCapped 100 7 5 .int submission = some (.int 1) := by
 private theorem rejectsIntermediate :
     runClosedStepsBounded 100 7 5 .int submission = none := by
   simp [runClosedStepsBounded, submission, checkClosedWeighted, Raw.weight,
-    checkClosed, infer, expect, castExpr, evalBounded, checkMagnitude, checkedMul, Value.magnitude]
+    checkClosed, infer, expect, castExpr, evalBounded, checkMagnitude, checkedMul, checkedAdd, checkedSub, Value.magnitude]
 
 private theorem admitsAtBoundary :
     runClosedStepsBounded 100 7 6 .int submission = some (.int 1) := by
   simp [runClosedStepsBounded, submission, checkClosedWeighted, Raw.weight,
-    checkClosed, infer, expect, castExpr, evalBounded, checkMagnitude, checkedMul, Value.magnitude]
+    checkClosed, infer, expect, castExpr, evalBounded, checkMagnitude, checkedMul, checkedAdd, checkedSub, Value.magnitude]
 
 example : bytecodeAfterBoundedSource 5 = none := by
   simp [bytecodeAfterBoundedSource, rejectsIntermediate]

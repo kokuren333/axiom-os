@@ -23,11 +23,10 @@ an output-only cap (lane 3, `spec/ANTITHESIS.md` §L).
 - `runClosedStepsBounded_some` / `_int_some` / `_none_iff`:
   the gate entry point, characterised exactly.
 
-Honest limits: multiplication is pre-checked by division
-(`checkedMul_eq_checkMagnitude`), so a refused product is never
-materialised; one addition/subtraction step on within-cap
-operands can still materialise up to `2 * cap` magnitude before
-refusal.  Closures carry no magnitude (captured values are
+Arithmetic is pre-checked (`checkedAdd_eq_checkMagnitude`,
+`checkedSub_eq_checkMagnitude`, `checkedMul_eq_checkMagnitude`),
+so a refused sum, difference or product is never materialised.
+Honest limits: closures carry no magnitude (captured values are
 checked on lookup/production); this is not a VM-memory or
 wall-clock bound and is not yet connected to VM instruction
 fuel.
@@ -102,6 +101,35 @@ theorem checkedMul_eq_checkMagnitude (cap : Nat) (x y : Int) :
         rw [Int.natAbs_mul]
         exact fun hle => h ((Nat.le_div_iff_mul_le hy').mpr hle)
       simp [hy, h, hprod]
+
+/-- `checkedAdd` accepts exactly when the post-hoc magnitude
+check on the sum would: the sign/magnitude pre-check is neither
+weaker nor stronger.  The operational gain is that the refused
+branch never forms `x + y`. -/
+theorem checkedAdd_eq_checkMagnitude (cap : Nat) (x y : Int) :
+    checkedAdd cap x y = checkMagnitude cap (.int (x + y)) := by
+  unfold checkedAdd checkMagnitude Value.magnitude
+  by_cases hsign : (0 ≤ x ∧ 0 ≤ y) ∨ (x ≤ 0 ∧ y ≤ 0)
+  · by_cases h : y.natAbs ≤ cap ∧ x.natAbs ≤ cap - y.natAbs
+    · have hsum : (x + y).natAbs ≤ cap := by omega
+      simp [hsign, h, hsum]
+    · have hsum : ¬ (x + y).natAbs ≤ cap := by omega
+      simp [hsign, h, hsum]
+  · by_cases h : x.natAbs - y.natAbs ≤ cap ∧
+        y.natAbs - x.natAbs ≤ cap
+    · have hsum : (x + y).natAbs ≤ cap := by omega
+      simp [hsign, h, hsum]
+    · have hsum : ¬ (x + y).natAbs ≤ cap := by omega
+      simp only [hsign, h, hsum, ↓reduceIte]
+
+/-- `checkedSub` accepts exactly when the post-hoc magnitude
+check on the difference would; the refused branch never forms
+`x - y`. -/
+theorem checkedSub_eq_checkMagnitude (cap : Nat) (x y : Int) :
+    checkedSub cap x y = checkMagnitude cap (.int (x - y)) := by
+  unfold checkedSub
+  rw [checkedAdd_eq_checkMagnitude]
+  congr 2
 
 /-- Soundness transfer, evaluator and loop together, for every
 budget up to the induction bound. -/
@@ -211,7 +239,8 @@ private theorem evalBounded_loopBounded_to_steps : ∀ (b : Nat),
                           Option.bind_some, Option.map_some]
                         rw [← hxr]
             | add a b =>
-                simp only [evalBounded, Option.bind_eq_some_iff] at h
+                simp only [evalBounded, checkedAdd_eq_checkMagnitude,
+                  Option.bind_eq_some_iff] at h
                 obtain ⟨a₁, ha, a₂, hb, hres⟩ := h
                 obtain ⟨va, ⟨b₁, hb₁⟩⟩ := a₁
                 obtain ⟨vb, ⟨b₂, hb₂⟩⟩ := a₂
@@ -229,7 +258,8 @@ private theorem evalBounded_loopBounded_to_steps : ∀ (b : Nat),
                           Option.bind_some]
                         rw [← hwr]
             | sub a b =>
-                simp only [evalBounded, Option.bind_eq_some_iff] at h
+                simp only [evalBounded, checkedSub_eq_checkMagnitude,
+                  Option.bind_eq_some_iff] at h
                 obtain ⟨a₁, ha, a₂, hb, hres⟩ := h
                 obtain ⟨va, ⟨b₁, hb₁⟩⟩ := a₁
                 obtain ⟨vb, ⟨b₂, hb₂⟩⟩ := a₂
@@ -507,7 +537,8 @@ private theorem evalBounded_loopBounded_mono_mag : ∀ (b : Nat),
                           Option.bind_some, Option.map_some]
                         rw [← hxr]
             | add a b =>
-                simp only [evalBounded, Option.bind_eq_some_iff] at h
+                simp only [evalBounded, checkedAdd_eq_checkMagnitude,
+                  Option.bind_eq_some_iff] at h
                 obtain ⟨a₁, ha, a₂, hb, hres⟩ := h
                 obtain ⟨va, ⟨b₁, hb₁⟩⟩ := a₁
                 obtain ⟨vb, ⟨b₂, hb₂⟩⟩ := a₂
@@ -527,12 +558,14 @@ private theorem evalBounded_loopBounded_mono_mag : ∀ (b : Nat),
                           (by omega) b env hb
                         refine ⟨?_, hmag⟩
                         simp only [evalBounded,
+                          checkedAdd_eq_checkMagnitude,
                           ha', hb',
                           checkMagnitude_mono hcap hw,
                           Option.bind_some, Option.map_some]
                         rw [← hwr]
             | sub a b =>
-                simp only [evalBounded, Option.bind_eq_some_iff] at h
+                simp only [evalBounded, checkedSub_eq_checkMagnitude,
+                  Option.bind_eq_some_iff] at h
                 obtain ⟨a₁, ha, a₂, hb, hres⟩ := h
                 obtain ⟨va, ⟨b₁, hb₁⟩⟩ := a₁
                 obtain ⟨vb, ⟨b₂, hb₂⟩⟩ := a₂
@@ -552,6 +585,7 @@ private theorem evalBounded_loopBounded_mono_mag : ∀ (b : Nat),
                           (by omega) b env hb
                         refine ⟨?_, hmag⟩
                         simp only [evalBounded,
+                          checkedSub_eq_checkMagnitude,
                           ha', hb',
                           checkMagnitude_mono hcap hw,
                           Option.bind_some, Option.map_some]
@@ -869,7 +903,7 @@ private theorem evalSteps_loopSteps_to_bounded : ∀ (b : Nat),
                         obtain ⟨cb, hb'⟩ :=
                           ihEval b₁ (by omega) b env hb
                         refine ⟨max (max ca cb) (x + y).natAbs, ?_⟩
-                        simp only [evalBounded,
+                        simp only [evalBounded, checkedAdd_eq_checkMagnitude,
                           evalBounded_cap_mono (cap' := max (max ca cb) (x + y).natAbs) (e := a) (env := env)
                             (by omega) ha',
                           evalBounded_cap_mono (cap' := max (max ca cb) (x + y).natAbs) (e := b) (env := env)
@@ -893,7 +927,7 @@ private theorem evalSteps_loopSteps_to_bounded : ∀ (b : Nat),
                         obtain ⟨cb, hb'⟩ :=
                           ihEval b₁ (by omega) b env hb
                         refine ⟨max (max ca cb) (x - y).natAbs, ?_⟩
-                        simp only [evalBounded,
+                        simp only [evalBounded, checkedSub_eq_checkMagnitude,
                           evalBounded_cap_mono (cap' := max (max ca cb) (x - y).natAbs) (e := a) (env := env)
                             (by omega) ha',
                           evalBounded_cap_mono (cap' := max (max ca cb) (x - y).natAbs) (e := b) (env := env)
@@ -1160,6 +1194,8 @@ theorem hasType_runClosedStepsBounded_exists {maxWeight : Nat}
 end AxiomLang
 
 #print axioms AxiomLang.checkedMul_eq_checkMagnitude
+#print axioms AxiomLang.checkedAdd_eq_checkMagnitude
+#print axioms AxiomLang.checkedSub_eq_checkMagnitude
 #print axioms AxiomLang.checkMagnitude_some
 #print axioms AxiomLang.evalBounded_to_evalSteps
 #print axioms AxiomLang.loopBounded_to_loopSteps

@@ -28,13 +28,13 @@ Consequences, proved in `proofs/AxiomProofs/Bounded.lean`:
 - Cap monotonicity: success at `cap` is success at every larger
   cap with the same value and remaining budget.
 
-Multiplication is pre-checked by division (`checkedMul`): the
-product is only formed in the branch where its magnitude is
-already known to be within `cap`, so a refused multiplication
-never materialises a `cap * cap` value.  Addition/subtraction
-still check after the operation, so one such step on within-cap
-operands can materialise up to `2 * cap` before refusal; the
-bound on materialised intermediates is therefore `2 * cap`.
+Arithmetic is pre-checked (`checkedAdd` / `checkedSub` /
+`checkedMul`): each result is only formed in the branch where
+its magnitude is already known to be within `cap`, so a refused
+operation never materialises an over-cap result (previously
+multiplication could materialise `cap * cap`, addition and
+subtraction `2 * cap`, before refusal).  The pre-checks decide
+from operand signs and magnitudes only.
 Closures carry no magnitude:
 a captured environment is only checked when its values are
 looked up or produced.  This is a source-level bound, not a
@@ -64,6 +64,32 @@ def checkedMul (cap : Nat) (x y : Int) : Option (Value .int) :=
   if y = 0 then some (.int 0)
   else if x.natAbs ≤ cap / y.natAbs then some (.int (x * y))
   else none
+
+/-- Magnitude-capped addition, decided *before* forming the
+sum, from operand signs and magnitudes only: same-sign operands
+add magnitudes (checked against `cap` by subtraction, so no
+over-cap sum of magnitudes is formed either); opposite-sign
+operands subtract magnitudes, and the truncated differences are
+bounded by the operand magnitudes themselves.  `x + y` is
+evaluated only in the branch where its magnitude is within
+`cap` (proved as `checkedAdd_eq_checkMagnitude`), so a refused
+addition never materialises an over-cap sum (the previous
+post-check could materialise up to `2 * cap`). -/
+def checkedAdd (cap : Nat) (x y : Int) : Option (Value .int) :=
+  if (0 ≤ x ∧ 0 ≤ y) ∨ (x ≤ 0 ∧ y ≤ 0) then
+    if y.natAbs ≤ cap ∧ x.natAbs ≤ cap - y.natAbs then
+      some (.int (x + y))
+    else none
+  else if x.natAbs - y.natAbs ≤ cap ∧ y.natAbs - x.natAbs ≤ cap then
+    some (.int (x + y))
+  else none
+
+/-- Magnitude-capped subtraction via `checkedAdd` on the
+negated operand (same magnitude as `y`): `x - y` is formed
+only where its magnitude is within `cap` (proved as
+`checkedSub_eq_checkMagnitude`). -/
+def checkedSub (cap : Nat) (x y : Int) : Option (Value .int) :=
+  checkedAdd cap x (-y)
 
 mutual
 
@@ -109,14 +135,14 @@ def evalBounded (cap : Nat) : (b : Nat) → Expr Γ τ → VEnv Γ →
       (evalBounded cap b₁ b env).bind fun ⟨vb, ⟨b₂, hb₂⟩⟩ =>
       match va, vb with
       | .int x, .int y =>
-          (checkMagnitude cap (.int (x + y))).map fun v =>
+          (checkedAdd cap x y).map fun v =>
             (v, ⟨b₂, Nat.le_trans hb₂ (Nat.le_trans hb₁ (Nat.le_succ n))⟩)
   | n + 1, .sub a b, env =>
       (evalBounded cap n a env).bind fun ⟨va, ⟨b₁, hb₁⟩⟩ =>
       (evalBounded cap b₁ b env).bind fun ⟨vb, ⟨b₂, hb₂⟩⟩ =>
       match va, vb with
       | .int x, .int y =>
-          (checkMagnitude cap (.int (x - y))).map fun v =>
+          (checkedSub cap x y).map fun v =>
             (v, ⟨b₂, Nat.le_trans hb₂ (Nat.le_trans hb₁ (Nat.le_succ n))⟩)
   | n + 1, .mul a b, env =>
       (evalBounded cap n a env).bind fun ⟨va, ⟨b₁, hb₁⟩⟩ =>
