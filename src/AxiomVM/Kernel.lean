@@ -79,9 +79,10 @@ bytes: one message's `Value` size is still unbounded on the raw
 `WireValue` frame at the IPC boundary (`sendWire`): in a
 wire-formed state total queued frame bytes are at most
 `9 * maxChannels * capacity` (`WellFormed.totalWireBytes_le`).
-Not modelled (see `spec/KERNEL.md`): capability grant
-between running processes (kernel-level revocation is modelled
-below; who may invoke it is not decided), blocking receive, priority/fairness beyond
+Capability grant between running processes and kernel-level
+revocation are modelled below; who may invoke either, and copy
+vs. move semantics for grant, are not decided.  Not modelled
+(see `spec/KERNEL.md`): blocking receive, priority/fairness beyond
 round-robin order, heap bounds, effects in the language, and any
 hardware (M4).  Determinism of `tick` is by construction (it is a
 plain function); no separate determinism theorem is claimed as a
@@ -2521,6 +2522,270 @@ example :
       ∧ sendMsg (revokeCap st 1 (.send 0)) 1 0 (.nat 7) = none
       ∧ (sendMsg st 1 0 (.nat 7)).isSome = true := by
   decide
+
+
+/-! ## Capability grant (M3)
+
+Kernel-level grant: a resident source process that actually holds
+`cap` may copy it to a resident target process.  Authority is read
+from the resident source record (`findProcess`), never from a
+caller-supplied process value, so a fabricated source confers
+nothing -- the same interface discipline as `spawn`/`sendMsg`
+(Lane 3 round 3, §H).  Copy semantics: the source keeps its copy
+(this model does not decide copy vs. move, nor who may invoke a
+grant in a real system -- consent of source/target and Proof Gate
+policy are trust-boundary questions for human approval).  What is
+proved is the safety core: no capability is created ex nihilo
+(`grantCap_no_creation`: every capability held afterwards was
+held by some ready process before), a source that does not hold
+the capability (or is not resident, or whose target is not
+resident) grants nothing, non-target processes are untouched, and
+all kernel configuration, boxes and history are preserved. -/
+
+/-- Add `cap` to every ready process with pid `dst` that does not
+    already hold it (no duplicate copies are introduced). -/
+def addCap (ready : List Process) (dst : Nat) (cap : Cap) :
+    List Process :=
+  ready.map fun p =>
+    if p.pid = dst ∧ cap ∉ p.caps then
+      { p with caps := cap :: p.caps }
+    else p
+
+/-- Membership in the post-`addCap` ready queue, unfolded. -/
+theorem mem_addCap {ready : List Process} {dst : Nat} {cap : Cap}
+    {q : Process} :
+    q ∈ addCap ready dst cap ↔
+      ∃ p ∈ ready,
+        q = if p.pid = dst ∧ cap ∉ p.caps then
+              { p with caps := cap :: p.caps }
+            else p := by
+  simp only [addCap, List.mem_map]
+  constructor <;> rintro ⟨p, hp, h⟩ <;> exact ⟨p, hp, h.symm⟩
+
+/-- After `addCap`, every target process holds `cap`. -/
+theorem addCap_target_mem {ready : List Process} {dst : Nat}
+    {cap : Cap} {q : Process}
+    (hq : q ∈ addCap ready dst cap) (hpid : q.pid = dst) :
+    cap ∈ q.caps := by
+  rw [mem_addCap] at hq
+  obtain ⟨p, -, rfl⟩ := hq
+  by_cases hp : p.pid = dst ∧ cap ∉ p.caps
+  · simp [hp]
+  · rw [ite_eq_right hp]
+    rw [ite_eq_right hp] at hpid
+    by_cases hcap : cap ∈ p.caps
+    · exact hcap
+    · exact absurd ⟨hpid, hcap⟩ hp
+
+/-- `addCap` grows a process's capabilities by at most the granted
+    one, and changes no other field. -/
+theorem addCap_caps_subset_cons {ready : List Process} {dst : Nat}
+    {cap : Cap} {q : Process}
+    (hq : q ∈ addCap ready dst cap) :
+    ∃ p ∈ ready, p.pid = q.pid ∧ CapSubset q.caps (cap :: p.caps)
+      ∧ p.code = q.code ∧ p.env = q.env ∧ p.stack = q.stack
+      ∧ p.maxStack = q.maxStack := by
+  rw [mem_addCap] at hq
+  obtain ⟨p, hp, rfl⟩ := hq
+  by_cases hcond : p.pid = dst ∧ cap ∉ p.caps
+  · refine ⟨p, hp, by simp [hcond], ?_, by simp [hcond],
+      by simp [hcond], by simp [hcond], by simp [hcond]⟩
+    intro c hc
+    rw [ite_eq_left hcond] at hc
+    exact hc
+  · refine ⟨p, hp, by simp [hcond], ?_, by simp [hcond],
+      by simp [hcond], by simp [hcond], by simp [hcond]⟩
+    intro c hc
+    rw [ite_eq_right hcond] at hc
+    exact List.mem_cons_of_mem cap hc
+
+/-- Non-target processes are exactly unchanged by `addCap`. -/
+theorem addCap_other_unchanged {ready : List Process} {dst : Nat}
+    {cap : Cap} {q : Process}
+    (hq : q ∈ addCap ready dst cap) (hpid : q.pid ≠ dst) :
+    q ∈ ready := by
+  rw [mem_addCap] at hq
+  obtain ⟨p, hp, hq⟩ := hq
+  by_cases hcond : p.pid = dst ∧ cap ∉ p.caps
+  · rw [ite_eq_left hcond] at hq
+    subst hq
+    exact (hpid hcond.1).elim
+  · rw [ite_eq_right hcond] at hq
+    subst hq
+    exact hp
+
+/-- Adding twice is the same as adding once (no duplicates). -/
+theorem addCap_idempotent (ready : List Process) (dst : Nat)
+    (cap : Cap) :
+    addCap (addCap ready dst cap) dst cap = addCap ready dst cap := by
+  unfold addCap
+  rw [List.map_map]
+  apply List.map_congr_left
+  intro p _
+  by_cases hcond : p.pid = dst ∧ cap ∉ p.caps
+  · simp [hcond]
+  · simp [hcond]
+
+/-- Grant `cap` from resident source `src` to resident target
+    `dst`.  Succeeds only if the source record found in `ready`
+    actually holds `cap` and the target is resident; the source
+    keeps its copy.  Only the target's `caps` field changes. -/
+def grantCap (st : KernelState) (src dst : Nat) (cap : Cap) :
+    Option KernelState :=
+  match findProcess st.ready src, findProcess st.ready dst with
+  | some s, some _ =>
+      if cap ∈ s.caps then
+        some { st with ready := addCap st.ready dst cap }
+      else none
+  | _, _ => none
+
+/-- A non-resident source grants nothing. -/
+theorem grantCap_none_of_source_absent {st : KernelState}
+    {src dst : Nat} {cap : Cap}
+    (h : findProcess st.ready src = none) :
+    grantCap st src dst cap = none := by
+  unfold grantCap
+  rw [h]
+
+/-- A non-resident target receives nothing. -/
+theorem grantCap_none_of_target_absent {st : KernelState}
+    {src dst : Nat} {cap : Cap}
+    (h : findProcess st.ready dst = none) :
+    grantCap st src dst cap = none := by
+  unfold grantCap
+  cases hs : findProcess st.ready src with
+  | none => rfl
+  | some s => simp [h]
+
+/-- A source that does not hold the capability cannot grant it:
+    authority is never fabricated. -/
+theorem grantCap_none_of_not_held {st : KernelState}
+    {src dst : Nat} {cap : Cap} {s : Process}
+    (hs : findProcess st.ready src = some s)
+    (hnot : cap ∉ s.caps) :
+    grantCap st src dst cap = none := by
+  unfold grantCap
+  rw [hs]
+  cases findProcess st.ready dst with
+  | none => rfl
+  | some t => simp [hnot]
+
+/-- Unfold a successful grant: source held the capability, target
+    was resident, and the successor ready queue is `addCap`. -/
+theorem grantCap_some {st st' : KernelState} {src dst : Nat}
+    {cap : Cap} (h : grantCap st src dst cap = some st') :
+    ∃ s ∈ st.ready, s.pid = src ∧ cap ∈ s.caps
+      ∧ st'.ready = addCap st.ready dst cap
+      ∧ st'.boxes = st.boxes ∧ st'.finished = st.finished
+      ∧ st'.trapped = st.trapped
+      ∧ st'.capacity = st.capacity
+      ∧ st'.maxChannels = st.maxChannels
+      ∧ st'.maxProcesses = st.maxProcesses
+      ∧ st'.maxCode = st.maxCode ∧ st'.maxEnv = st.maxEnv
+      ∧ st'.maxStackLimit = st.maxStackLimit := by
+  unfold grantCap at h
+  cases hs : findProcess st.ready src with
+  | none => simp [hs] at h
+  | some s =>
+      cases hd : findProcess st.ready dst with
+      | none => simp [hs, hd] at h
+      | some t =>
+          simp only [hs, hd] at h
+          by_cases hcap : cap ∈ s.caps
+          · simp only [hcap, ↓reduceIte, Option.some.injEq] at h
+            subst h
+            exact ⟨s, (findProcess_some_mem hs).1,
+              (findProcess_some_mem hs).2, hcap,
+              rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+          · simp [hcap] at h
+
+/-- After a successful grant, every target process holds `cap`. -/
+theorem grantCap_target_mem {st st' : KernelState} {src dst : Nat}
+    {cap : Cap} (h : grantCap st src dst cap = some st')
+    {q : Process} (hq : q ∈ st'.ready) (hpid : q.pid = dst) :
+    cap ∈ q.caps := by
+  obtain ⟨-, -, -, -, hready, -⟩ := grantCap_some h
+  rw [hready] at hq
+  exact addCap_target_mem hq hpid
+
+/-- No creation ex nihilo: every capability held by any ready
+    process after a grant was already held by some ready process
+    before it.  Grant redistributes existing authority only. -/
+theorem grantCap_no_creation {st st' : KernelState} {src dst : Nat}
+    {cap : Cap} (h : grantCap st src dst cap = some st')
+    {q : Process} (hq : q ∈ st'.ready) {c : Cap}
+    (hc : c ∈ q.caps) :
+    ∃ p ∈ st.ready, c ∈ p.caps := by
+  obtain ⟨s, hs_mem, -, hs_cap, hready, -⟩ := grantCap_some h
+  rw [hready] at hq
+  obtain ⟨p, hp, -, hsub, -⟩ := addCap_caps_subset_cons hq
+  rcases List.mem_cons.mp (hsub c hc) with rfl | hc'
+  · exact ⟨s, hs_mem, hs_cap⟩
+  · exact ⟨p, hp, hc'⟩
+
+/-- Grant changes nothing but target caps: ready length and total
+    process records are preserved (the rest is in `grantCap_some`). -/
+theorem grantCap_preserves {st st' : KernelState} {src dst : Nat}
+    {cap : Cap} (h : grantCap st src dst cap = some st') :
+    st'.ready.length = st.ready.length
+      ∧ totalProcesses st' = totalProcesses st := by
+  obtain ⟨-, -, -, -, hready, -, hfin, htrap, -⟩ := grantCap_some h
+  constructor
+  · rw [hready]; simp [addCap]
+  · unfold totalProcesses
+    rw [hready, hfin, htrap]
+    simp [addCap]
+
+/-- Well-formedness is preserved by grant: pids, stack bounds and
+    queues are untouched. -/
+theorem grantCap_wellFormed {st st' : KernelState} {src dst : Nat}
+    {cap : Cap} (h : grantCap st src dst cap = some st')
+    (hwf : WellFormed st) : WellFormed st' := by
+  obtain ⟨-, -, -, -, hready, hboxes, -, -, hcapacity, -⟩ :=
+    grantCap_some h
+  obtain ⟨hnodup, hboxes_wf, hstack, hcap_wf⟩ := hwf
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · have hpidmap : (st'.ready.map Process.pid)
+        = st.ready.map Process.pid := by
+      rw [hready]
+      unfold addCap
+      rw [List.map_map]
+      apply List.map_congr_left
+      intro p _
+      by_cases hcond : p.pid = dst ∧ cap ∉ p.caps <;> simp [hcond]
+    rwa [hpidmap]
+  · rw [hboxes]; exact hboxes_wf
+  · intro q hq
+    rw [hready] at hq
+    obtain ⟨p, hp, -, -, -, -, hst, hms⟩ :=
+      addCap_caps_subset_cons hq
+    rw [← hst, ← hms]
+    exact hstack p hp
+  · intro chan
+    rw [hboxes, hcapacity]
+    exact hcap_wf chan
+
+/-- Grant example: a holder copies `send 0` to a process without
+    it (which can then send), a capability the source does not
+    hold cannot be granted, and an absent source grants nothing. -/
+example :
+    let p₁ : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.send 0], maxStack := 4 }
+    let p₂ : Process :=
+      { pid := 2, code := [], env := [], stack := [],
+        caps := [], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [p₁, p₂], finished := [], trapped := [],
+        boxes := [] }
+    (grantCap st 1 2 (.send 0)).map
+        (fun st' => st'.ready.map Process.caps)
+        = some [[.send 0], [.send 0]]
+      ∧ grantCap st 1 2 (.recv 0) = none
+      ∧ grantCap st 9 2 (.send 0) = none
+      ∧ (sendMsg st 2 0 (.nat 7)).isNone = true := by
+  decide
+
 
 /-! ## Examples (checked at build time) -/
 

@@ -47,7 +47,8 @@
   固定の `maxCode` / `maxEnv` / `maxStackLimit` 以内である場合
   のみ成功する（21、レーン3第5回 §J への応答）。
 - `attenuate`: 既存プロセスの Capability を部分集合へ落とす操作。
-  増やす操作はモデル内に存在しない。
+  無から Capability を作る操作はモデル内に存在しない（grant は
+  保持者のコピーのみ、23）。
 - IPC（M3第二スライス、§H後に強化）: `Mailboxes` はチャネル→
   FIFOキュー（`Value` のリスト）の連想リストで、`KernelState.boxes`
   に保持する。`sendMsg` / `recvMsg` は pid を受け取り、`st.ready`
@@ -57,7 +58,8 @@
   非ブロッキング）。重複したチャネルエントリは `queueOf` が
   連結として読み、`setQueue` が単一エントリへ正規化するため、
   メッセージの影隠れ・喪失は起きない。メッセージは `Value` のみで
-  Capability を運べない（譲渡は未モデル化、失効は22）。
+  Capability を運べない（譲渡はメッセージ経由でなく grant、23。
+  失効は22）。
 - IPC キュー上限（レーン4調査(8) `spec/RESEARCH.md` の選択肢 (a)
   容量付きキュー＋満杯時失敗）: `KernelState.capacity` は状態生成時に
   固定されるカーネル設定で、どの操作も変更しない。`sendMsg` は
@@ -257,10 +259,26 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
     不変、WellFormed は保存され、二重失効は冪等。ただしこれは
     プロセスが他プロセスの権限を失効させる syscall ではなく、
     誰が失効を起動できるか（所有者・親・Proof Gate 方針）は信頼
-    境界の判断として未決定・人間承認待ち。プロセス間の譲渡
-    （grant）は未実装のまま。既にキューへ入ったメッセージは
-    回収されない。ビルド時 example: 重複コピーの全除去、他
-    プロセス不変、失効後の送信拒否。
+    境界の判断として未決定・人間承認待ち。既にキューへ入った
+    メッセージは回収されない。ビルド時 example: 重複コピーの
+    全除去、他プロセス不変、失効後の送信拒否。
+23. **Capability 譲渡**（`grantCap` / `grantCap_no_creation` /
+    `grantCap_none_of_not_held` / `grantCap_none_of_source_absent` /
+    `grantCap_none_of_target_absent` / `grantCap_target_mem` /
+    `grantCap_preserves` / `grantCap_wellFormed` /
+    `addCap_idempotent`）: 在籍する源泉プロセスが実際に保持する
+    Capability のみを、在籍する対象プロセスへコピーできる
+    （権限は状態内の実在レコードから読み、捏造した源泉・保持して
+    いない Capability・不在の対象はいずれも `none`）。無からの
+    権限生成はなく、譲渡後の全 Capability は譲渡前に誰かが保持
+    していたもの（`grantCap_no_creation`）。対象外プロセス・
+    boxes・履歴・全カーネル設定上限は不変、WellFormed は保存、
+    重複コピーは追加されない。コピー意味論（源泉は保持し続ける）
+    か移動意味論か、誰が譲渡を起動できるか（源泉・対象の同意、
+    Proof Gate 方針）は信頼境界の判断として未決定・人間承認待ち。
+    メッセージ経由の Capability 運搬は依然なし。ビルド時
+    example: 保持者からのコピー成功、未保持 Capability の譲渡
+    拒否、不在源泉の拒否。
 
 finished / trapped 履歴の増大は、プロセス総数保存
 （`tick_count_preserved`）と spawn 資源上限（21）により
@@ -277,8 +295,8 @@ finished / trapped 履歴の増大は、プロセス総数保存
   無制限であり、ヒープ／カーネル全体のメモリ境界は未閉鎖。
   フレームのバイト列エンコード／デコードは証明済み（20）だが、
   実デバイス／ソケットへの接続は未実装
-- 実行中プロセス間の Capability 譲渡（grant）: 未実装。失効は
-  カーネルレベル遷移として証明済み（22）だが、起動権限の帰属は
+- Capability 譲渡（23）・失効（22）はカーネルレベル遷移として
+  証明済みだが、起動権限の帰属とコピー／移動意味論の選択は
   未決定（信頼境界、人間承認待ち）
 - 公平性（ラウンドロビン順序以上の保証、飢餓回避の定理）: 未証明
   （quantum ≥ 1 の進行・最終的な ready 空化は証明済み。quantum 0 の

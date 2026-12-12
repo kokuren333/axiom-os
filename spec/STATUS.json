@@ -278,6 +278,14 @@
         "Classical.choice",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "M3 capability grant (kernel-level, copy semantics): grantCap copies a capability only from a resident source process that actually holds it (authority read from resident record, fabricated/absent source, unheld capability and absent target all none) to a resident target; no creation ex nihilo (every capability held after was held by some ready process before), target holds it afterwards, no duplicate copies added (addCap idempotent), non-target processes/boxes/history/all kernel config bounds preserved, WellFormed preserved. Copy vs move semantics and who may invoke grant (consent, Proof Gate policy) undecided trust-boundary question for human approval; capabilities still cannot travel in messages",
+      "theorem": "AxiomVM.Kernel.grantCap_no_creation / grantCap_none_of_not_held / grantCap_none_of_source_absent / grantCap_none_of_target_absent / grantCap_target_mem / grantCap_preserves / grantCap_wellFormed / addCap_idempotent",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [
@@ -288,7 +296,7 @@
     "VM compile of lam/app/repeat (closures/loops not built); jump instructions (ite uses both-branch select, pure fragment only)",
     "VM compact binary encoding (LEB128 etc.), byte packing and file format (v0 unary bitstream only); heap memory bound (stack bound only)",
     "VM stack budget (stackDepth) minimality (sufficiency only); value-dependent budget for repeat dynamic count (loops not built)",
-    "capability model integration into Proof Gate / language effects (model only, human approval pending); IPC blocking/wait queues, channel creation/destruction (non-blocking FIFO only); queue-length, channel-entry and wire-frame byte bounds proved (total queued frames <= 9*maxChannels*capacity bytes in well-formed wire-formed states via sendWire), but raw sendMsg still admits unpackable values and heap/whole-kernel memory bound not closed; frame byte-layout encode/decode proved (tag + 8 little-endian bytes, canonical) but no socket/file/device performs it; capability grant (not built); kernel-level revocation proved but invocation authority undecided (trust boundary, human approval pending)",
+    "capability model integration into Proof Gate / language effects (model only, human approval pending); IPC blocking/wait queues, channel creation/destruction (non-blocking FIFO only); queue-length, channel-entry and wire-frame byte bounds proved (total queued frames <= 9*maxChannels*capacity bytes in well-formed wire-formed states via sendWire), but raw sendMsg still admits unpackable values and heap/whole-kernel memory bound not closed; frame byte-layout encode/decode proved (tag + 8 little-endian bytes, canonical) but no socket/file/device performs it; kernel-level capability grant (copy semantics) and revocation proved, but invocation authority and copy-vs-move choice undecided (trust boundary, human approval pending)",
     "scheduler fairness beyond round-robin order, priority/deadlines, per-process lifetime fuel budget (not proved/built)",
     "complexity budget / AIX requirements (added 2026-12-12 by owner approval): checker step-count bound proved (inferCounted_cost_le, O(size*weight) closed); concrete asymptotic bounds for VM execution, scheduler, IPC, encode/decode and the rest of Proof Gate checks are not yet set, proved or measured; checker bound is a traversal step model, not wall-clock/heap, and no lower bound; optimality claims require lower-bound evidence; machine-readable errors and counterexample-bearing proof/check failures not yet built"
   ],
