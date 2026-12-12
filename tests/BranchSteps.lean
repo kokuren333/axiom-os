@@ -49,3 +49,26 @@ example : asInt ((evalSteps 7 chain .nil).map Prod.fst) = some 7 := by
   simp [chain, asInt, evalSteps]
 example : brun 4 (3 * 7 / 2) [] ((bcompile chain).getD []) = .cont [.int 7] 0 := rfl
 example : brun 4 9 [] ((bcompile chain).getD []) = .outOfFuel := rfl
+
+/-! ### Composition with the magnitude cap (thread 11 seq 32)
+
+`if true then 1 else (-3) * 2` at cap 3: the untaken product `-6`
+exceeds the cap, but the taken path stays within it, so `evalBounded`
+succeeds and `bounded_to_jump_vm` gives the jump-VM run.  The converse
+fails: `if false then 1 else (-3) * 2` is refused at cap 3 while the
+jump VM (which has no magnitude cap) still computes `-6`. -/
+def capOk : Expr [] .int :=
+  .ite (.litBool true) (.litInt 1) (.mul (.litInt (-3)) (.litInt 2))
+def capBad : Expr [] .int :=
+  .ite (.litBool false) (.litInt 1) (.mul (.litInt (-3)) (.litInt 2))
+
+example : asInt ((evalBounded 3 3 capOk .nil).map Prod.fst) = some 1 := by
+  simp [capOk, asInt, evalBounded, checkMagnitude, AxiomLang.Value.magnitude]
+example : asInt ((evalBounded 3 2 capOk .nil).map Prod.fst) = none := by
+  simp [capOk, asInt, evalBounded, checkMagnitude, AxiomLang.Value.magnitude]
+example : brun 4 (3 * 3 / 2) [] ((bcompile capOk).getD []) = .cont [.int 1] 0 := rfl
+example : asInt ((evalBounded 3 10 capBad .nil).map Prod.fst) = none := by
+  simp [capBad, asInt, evalBounded, checkMagnitude, AxiomLang.Value.magnitude, checkedMul]
+example : asInt ((evalBounded 6 10 capBad .nil).map Prod.fst) = some (-6) := by
+  simp [capBad, asInt, evalBounded, checkMagnitude, AxiomLang.Value.magnitude, checkedMul]
+example : brun 4 5 [] ((bcompile capBad).getD []) = .cont [.int (-6)] 0 := rfl

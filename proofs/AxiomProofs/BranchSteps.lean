@@ -1,4 +1,5 @@
 import AxiomProofs.Steps
+import AxiomProofs.Bounded
 import AxiomVM.Branch
 
 /-!
@@ -326,5 +327,24 @@ theorem jump_vm_to_source_budget {Γ : List Ty} {τ : Ty} (e : Expr Γ τ)
     exact bcompile_fuel_minimal e envD hvals hcomp hval maxStack F hlt s s' F' h
   exact (evalSteps_exact e hcomp henv).2 F
     (Nat.le_trans (pathNodes_le_bcost e envD hcomp) hF)
+
+/-- Magnitude-capped source run ⇒ jump VM (thread 11 seq 32).  A
+successful `evalBounded cap b` run is an `evalSteps b` run with the same
+value and remaining budget (`evalBounded_to_evalSteps`), so the jump-VM
+code succeeds with fuel `3 * b / 2`.  One direction only: the VM has no
+magnitude cap, so a VM success does not give `evalBounded` success at
+any fixed `cap` (`tests/BranchSteps.lean`). -/
+theorem bounded_to_jump_vm {Γ : List Ty} {τ : Ty} (e : Expr Γ τ)
+    {code : List BInstr} (hcomp : bcompile e = some code)
+    {venv : VEnv Γ} {envD : Env Γ} (henv : VEnv.Rel venv envD)
+    {vals : List Value} (hvals : envValues envD = some vals)
+    {val : Value} (hval : valueOf τ (e.eval envD) = some val)
+    {cap b : Nat} {v : AxiomLang.Value τ} {r : {r : Nat // r ≤ b}}
+    (h : evalBounded cap b e venv = some (v, r))
+    (maxStack : Nat) (hs : bdepth e ≤ maxStack) :
+    brun maxStack (3 * b / 2) vals code =
+      .cont [val] (3 * b / 2 - bcost e envD) :=
+  source_budget_to_jump_vm e hcomp henv hvals hval
+    (evalBounded_to_evalSteps e venv h) maxStack hs
 
 end AxiomVM

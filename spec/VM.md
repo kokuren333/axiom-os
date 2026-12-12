@@ -195,6 +195,7 @@
 - `cost_bounds`: $\mathrm{pathNodes} \le \mathrm{bcost}$ かつ $2\,\mathrm{bcost} + 1 \le 3\,\mathrm{pathNodes}$。両側とも等号が成り立つ例がある（直線コード／リテラル条件で then を通り続ける連鎖、`tests/BranchSteps.lean`）。
 - `source_budget_to_jump_vm`: ソースが予算 $b$ で成功するなら、コンパイル済みコードは燃料 $\lfloor 3b/2 \rfloor$（スタック余裕 `bdepth`）で同じ値を積み、残燃料はちょうど $\lfloor 3b/2 \rfloor - \mathrm{bcost}$。
 - `jump_vm_to_source_budget`: VMが燃料 $F$ で継続するなら、ソースは予算 $F$ で成功する。
+- `bounded_to_jump_vm`（スレッド11 seq 32 の提案）: 中間値の大きさ上限付き評価 `evalBounded cap b` が成功すれば、`evalBounded_to_evalSteps` 経由で同じく燃料 $\lfloor 3b/2 \rfloor$ で成功する。逆向きは成り立たない（VMには大きさ上限がない）。`tests/BranchSteps.lean` に、非選択枝の積だけが上限を超える `if true then 1 else (-3)*2`（cap 3 で成功）と、選択枝が超える `if false then 1 else (-3)*2`（cap 3 で拒否、cap 6 とVMは $-6$）を置いた。
 
 対象外: `lam`/`app`/`repeat`、select方式の `AxiomVM.compile`（両枝を実行するので経路ノード数では上から抑えられない）、値の大きさ・メモリ・実時間。
 
