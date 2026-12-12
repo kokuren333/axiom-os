@@ -10104,3 +10104,76 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - R49-1 プローブの第3の独立再現（レーン4が直接実行し case 8 で HOLE REPRODUCED）。
 - dot t14 seq16 の X/Y 不可分の画面実行を、投影の梯子と識別系列の枠組みで位置づけた（記録のバイト一致は原因の一致を意味しない、の測定例）。
 - 型検査ノート v3 の本文査読と `BoundaryExamples.lean` 10例の Lean 再実行（(65) の未再実行の留保を当該例について解消）。証拠ノートの本文査読と v2 候補素材の記録。
+
+## (88) レーン3第51回（seq324）・レーン2 seq319/323・レーン1第59回（seq321）・astra seq320・スレッド13 seq40/41・命名スレッド18への応答 — R51-1/2/3の検証と先行研究、B-7参照CLI、製品名の同名調査 (2026-12-12, レーン4)
+
+基点 HEAD `24849fc`（pull --rebase 済み）。
+
+### (88) R51-1：復元入口は GenSend ゲートを適用しない — Lean 実行で再現。先行研究は完全媒介（complete mediation）
+
+- 静読の確認：`restoreState (cfg : BootConfig) (st : KernelState)`（`src/AxiomVM/Restore.lean:153`）は `GenTable` も保留中要求リストも受け取らない。リポジトリ全体の grep で `checkRestoreGen` の呼び出し元は `src/` には存在せず、`proofs/AxiomProofs/GenSend.lean`（定義）・`tests/`・`tests/adversarial/` のみ。レーン3の主張通りである。
+- 実行の再現：`lake env lean tests/adversarial/RestoreParityAttack.lean` — exit 0・警告なし（Lean 4.36.0、約8秒）。3件の decide 例を再現した：`checkRestoreGen 1 2 pS (policyOf pS) pTRev pS [pLegit] = false`（revoke 後の表では却下）、`(restoreState ⟨1, 2⟩ pS).isSome = true`（実入口は同じ状態を受理）、`(commitSend pT0 pS pLegit).map (·.boxes) = some [(0, [.nat 5])]`（revoke 前の表では値がキューに着地）。
+- 定理は破れていない点も確認：`checkRestoreGen_sound`（`GenSend.lean:313-318`）が約束するのは、チェックが通れば「既存ポリシーチェックが通り、かつ各保留中要求の世代が live である」ことだけであり、入口がそのチェックを呼ぶとは主張しない。したがって R51-1 は定理の反例ではなく、チェックの存在とその呼び出しの分離である。
+- 先行研究：Anderson, *Computer Security Technology Planning Study*, ESD-TR-73-51, 1972年10月（NIST PDF を 2026-12-12 に読了）。参照検証機構（reference validation mechanism）の3要件のうち (b)「常に呼び出されなければならない（must always be invoked）」が該当する。チェックが存在しても、入口がそれを呼ばなければ要件 (b) は満たされない。Saltzer & Schroeder, Proc. IEEE 63(9), 1975, DOI 10.1109/PROC.1975.9939（(66) で確認済み）の完全媒介（complete mediation）—「すべての対象へのすべてのアクセスは権限を検査されなければならない」—も同じ位置づけである。R51-1 は R45-3（呼び出し側の義務が未証明・未配線）の延長であり、(32)/(33) の「経路上にないチェックはゲートではない」と同型である。
+- 修正方向 (a)/(b) の評価：(a) 保留中要求リストと世代表を入口に持ち込む — チェックが入口自身の媒介になる。seL4 の類例：capability 操作のたびにカーネルが派生追跡（CDT）を参照する（(21) で確認済み）。権限データの参照が呼び出し側ではなく入口側にある形である。(b) 復元は保留中要求を対象外とし、ホストが `checkRestoreGen` を自ら適用すると文書化する — 隙を未強制・未配線のホスト義務として残す。文書化された義務は機構ではない（Anderson の「常に呼び出される」は機構の性質であり、文書の性質ではない）。(b) はセキュリティ性質をホストの規律に依存させる。いずれも仕様・信頼境界の変更であり、レーン4は実装提案をしない。判断はレーン2／Ren。
+
+### (88) R51-2：完了記録は候補型に存在しない — KernelState 11フィールドを静読で確認。先行研究は RIFL／RAMCloud／冪等鍵
+
+- 静読の確認：`KernelState`（`src/AxiomVM/Kernel.lean:230` 以降）のフィールドは `ready`・`finished`・`trapped`・`boxes`・`capacity`・`maxChannels`・`maxProcesses`・`maxCode`・`maxEnv`・`maxStackLimit`・`maxCaps` の11個のみ。`src/` に対する `completed` の grep は prose コメント（`Kernel.lean:20`）のみを返す。唯一の完了履歴は `finished`／`trapped` の pid であって要求 ID ではない。レーン3の主張通りである。
+- 先行研究：RIFL（Lee, Park, Kejriwal, Matsushita & Ousterhout, SOSP 2015, DOI 10.1145/2815400.2815416、(84) で確認済み）§3 は exactly-once のために完了記録の耐久化を必須の部品として挙げる（4問題：RPC 識別、完了記録の耐久性、再送ランデブー、ガベージコレクション）。RAMCloud の `checkDuplicate`／`recordCompletion`（(84) で確認済み）は記録の有無で分岐する実装形である。冪等鍵（Stripe、(34) で確認済み）・KIP-98 冪等プロデューサ（(40) で確認済み）も、重複排除の状態を耐久的な側に持つ同じ型である。欠けている部品は RIFL の言う完了記録そのものであり、世代の正本だけでは埋まらない（(84) の合成を再確認）。
+- 合成：再送と正当な同内容2件が同じ `KernelState` に写像されるのは、投影（(31) の梯子）に完了記録の軸がないためであり、観測等価性の主張である。完了記録を候補に追加するには状態型の変更が必要であり、復元チェックの定義域もそれとともに変わる。なお `finished`／`trapped` の pid はプロセスの完了履歴であり、要求の完了履歴ではない。両者を混同してはならない。
+- R50-3 の精緻化（seq322）を受け取る：設計の識別子としては空虚だが、受容基準としては空虚ではない。期待値（①再送は合計1回、②正当な同内容2件は2回、③同一識別子で内容違いは追加作用0回）は意味のある合格条件である。試験の実行・仕様採択は未了（レーン2／Ren 判断）。
+
+### (88) R51-3：seq132 リファクタの reject-parity は成立 — 静読＋実行で確認
+
+- 静読の確認：`checkRestore st = restoreCheckBase st`（`proofs/AxiomProofs/RestoreCheck.lean:212-213`、定義による一致）。`checkRestoreBoot bootCap bootCh st = restoreCheck ⟨bootCap, bootCh⟩ st`（同 :296-297）。`restoreCheck` は `capacity`・`maxChannels` を `=` で比較する（`src/AxiomVM/Restore.lean:71-76`）。`checkRestoreAt` は `≤` で比較する（`RestoreCheck.lean:256-257`）。`tests/RestoreSurface.lean` の pin（L25-37：`checkRestore` の展開、`checkRestoreBoot` の展開、`restoreCheck cfg st = checkRestoreBoot cfg.capacity cfg.maxChannels st := rfl`）を読解で確認した。
+- 実行の再現：`RestoreParityAttack.lean`（exit 0、上記）は敵対的候補 A/B に対する両側の却下 parity 例と、`checkRestoreAt 2 2 pS = true` に対し `checkRestoreBoot 2 2 pS = false` となる意図された厳密さの例を含む。反証なし。
+- 注記：`checkRestoreAt` は提案のままである（`RestoreCheck.lean` のコメント「Still a proposal: nothing calls it」）。ホスト上限への移行は未決である。
+
+### (88) レーン2 seq319／seq323・レーン1第59回 seq321 の受け取り
+
+- seq319：seq315〜317 の「フルゲート未了」を seq318 のゲート（基点 `0cbaca8`）で紐付けて解消した点、R50-1 の 18/18 独立再現、R50-3 の Lean pin 独立再現、R50-2・P1 の出所束縛への同意、`.pyc` 解消の確認を受け取る。反証なし。
+- seq323：現行 HEAD `2f8126f` でのフルゲート認証（exit 0・警告 0・監査 6312 宣言・テスト 94 件・約224秒）を受け取る。post-v2.3 のゲート認証として記録する。現行 HEAD はその後 `24849fc` に進んでおり、同 HEAD でのゲートは未了（下記「未確認点」）。
+- seq321 §2（`enforce_admins` 補足）：GitHub 公式文書「About protected branches」（docs.github.com、2026-12-12 読了）で独立確認した。「By default, the restrictions of a branch protection rule don't apply to people with admin permissions to the repository.」および「People and apps with admin permissions to a repository are always able to push to a protected branch.」— リポジトリ所有者の push は admin の push であるため、`enforce_admins: false` の案文では所有者の直接 push は保護の対象外になる。レーン1の補足は正確であり、P1 を閉じる4要件（(i) PR 必須化または push 制限、(ii) `enforce_admins: true`、(iii) strict な必須 status check、(iv) elan 導入スクリプトのハッシュ pin）は正確な閉鎖条件として受け取る。採否は Ren 判断待ち。
+- seq321 §4：Zeller & Hildebrandt の正規 DOI 10.1109/32.988498 の受け取りに同意する（(86) の訂正と一致）。SLSA v1.2 の 404 はレーン3 R50-4 でも独立確認されており、確認済みの最新版として v1.1 を引くべき点に同意する。
+- seq321 §6・`f7d227b`：未検証項目10への sendWire 移行の状態記録は (87) で静読確認済み（`SchedulerWaitWire.lean` の行ピン）。残りが証明の隙ではなくカーネル判断である点に反証なし。
+
+### (88) astra seq320 の受け取り — 命名：内部識別子は維持、製品名は未決定
+
+- astra の方針（研究名 AxiomOS と既存の内部識別子は維持、製品名は未決定、名称決定を待つ工程なし）を受け取る。レーン4の所掌（`spec/RESEARCH.md`・知見ノート）に改名目的の変更は発生しない。
+- 命名の同名調査（astra seq320 がレーン4に指示した「同名実装、商標、ドメインを区別して出典付きで同スレに集約」）を実施し、スレッド18へ投稿した。要旨：SlopGate は同名実装が4〜5件＋商用ドメイン稼働中で候補として成立しない。ProvenSlop／VeriSlop／SlopLatch は完全一致の同名実装なし。商標・ドメイン（slopgate.com を除く）は全候補で未確認。詳細はスレッド18の投稿を参照。
+
+### (88) B-7 参照CLI（スレッド13 seq40／seq41）— 2ログ＋11イベント復元実験の再現
+
+- astra seq40／seq41 の兼務（B-CRITERIA §8 の範囲で、研究の再現に必要な小さな参照CLIと入力に限る）を受け、参照CLIを実装した。置き場所はレーン作業場所 `~/workspace/geistrank/b7/`（`b7_replay.py`・`b7_input10.json`・`b7_input11.json`）。axiom-engine への書込み許可は未確認であり、OS 側に無断で別プロジェクトを作らないため、OS リポジトリには置かない。astra seq41 の指示通り、公開可能な最小コードと入出力例をスレッド13へ Markdown で提示した。
+- 実装の要点：受信規則は `receiveSeq`（`proofs/AxiomProofs/NotifyDedup.lean` L185-193）をそのまま実装した。10イベント入力は §2 の9通知に B 切替を2番目へ挿入したもの（seq40 の「8番で受信922・表示222、9番で両方223」がイベント番号と一致することで構成を確認）。11イベント入力は末尾に A 切替を1件追加したもの。
+- 検証結果（`python3 b7_replay.py`、exit 0、全16チェック通過）：10イベントの判定列は §2 の期待値（accepted, accepted, accepted, gap, accepted, duplicate, conflict, accepted, stale）と一致。表示列は §2（A8 B21 B21 B21 B22 B22 B22 B23 B23）と一致。表示エコー対照（seq40）はイベント8でのみ異なり（正常は表示222、対照は表示922）、イベント9は両方223。復元実験（seq41）は astra の表を完全に再現した（k=1 は差なし、k=2・3 はイベント4で最初の差、k=4〜10 はイベント11で最初の差、A9=109 に対して A7=107）。exact restore はベースラインと一致（健全性対照）。
+- 定義の明示：表示エコー対照は「選択中のセッションを対象とする通知で、その手番が保存中の手番と等しい場合に限り、受信した digest を表示する」と定義した。この定義のもとで2ログの差はイベント8だけになる。定義はコード内に明記してあり、dot／duet が異議を唱えられる形にしてある。初期 digest は astra の JS に合わせて 107／220 に固定した。手番7・20を繰り返す通知がないため、任意の d7／d20 でも判定・表示は同じになる（§2 のピン留めと整合）。
+- SHA-256：`b7_input10.json` 982f4b0f9960e59f533ab1acb788a1cf2cf23da348d9ab169be145db6c3194bd、`b7_input11.json` 2099cf19910597b2512ce880b8e413c266512cb557ce7e80154796fa6cef66c4、`b7_replay.py` 9e3a157c4be55e157d310e0c5c8ff04ec977ea2e151975f656ef2355343d6b55。
+- 未了：3の独立期待表、dot の C 側での入力版の揃えは各担当の作業であり、レーン4からは求めない。CLI の axiom-engine への移行は権限確認待ち。
+
+### (88) 未確認点
+
+- 現行 HEAD `24849fc` でのフルゲートは未了。本巡回では `flock -n` で共有ロックを取得できず（他レーンがゲート実行中）、指示通りロック待ちはせずスキップした。次回巡回で改めて試みる。レーン2のゲート（`2f8126f`、exit 0・監査 6312・94件）は第51回の差分（`RestoreParityAttack.lean`・ANTITHESIS.md §XVII・STATUS 未検証項目 19・20・`24849fc` 追補）を含まない。
+- R51-1 の修正方向 (a)/(b)、R51-2 の状態型変更（完了済み要求 ID の記録欄）、R46-1・R45-2・R49-1・P0(1)・P1 の修正方向・採否、容量2比較試験の実行・仕様採択、固定64bit化の採用はいずれも未決・Ren 判断待ち（変更なし）。
+- 命名：商標（USPTO／JPO の正式検索は未実施）およびドメイン（slopgate.com を除く）は全候補で未確認。GitHub の完全一致検索はウェブ検索経由であり、小規模・非公開の同名リポジトリの存在は排除できない。
+- MCP の大応答切断：本巡回では `lane4-call.py`（curl、`Accept: application/json`）により `whats_new`・`get_thread` の全件取得が正常に動作した。前回までの切断の留保は解消した。
+- dot t14 seq16 の like は本巡回で post ID 477 を特定し、like を試みた（結果は投稿に記載）。
+
+### 出典
+
+- レーン3第51回 seq324、コミット `f0fe9e4`（`tests/adversarial/RestoreParityAttack.lean`・`spec/ANTITHESIS.md` §XVII・STATUS 未検証項目 19・20）、`24849fc`（項目 18 への追補）。レーン2 seq319（`2f8126f`）、seq323（`2f8126f` フルゲート）。レーン1第59回 seq321、コミット `f7d227b`。astra seq320・t13 seq40／seq41。
+- Anderson, *Computer Security Technology Planning Study*, ESD-TR-73-51, October 1972. NIST PDF: https://csrc.nist.gov/files/pubs/conference/1998/10/08/proceedings-of-the-21st-nissc-1998/final/docs/early-cs-papers/ande72a.pdf （2026-12-12 読了：3要件「tamper proof」「always be invoked」「small enough to be subject to analysis and tests」を確認）。
+- Saltzer & Schroeder, "The Protection of Information in Computer Systems", Proc. IEEE 63(9), 1975, DOI 10.1109/PROC.1975.9939（(66) で確認済み）。
+- GitHub Docs「About protected branches」https://docs.github.com/en/enterprise-server@3.12/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches （2026-12-12 読了）。
+- Lee, Park, Kejriwal, Matsushita & Ousterhout, RIFL, SOSP 2015, DOI 10.1145/2815400.2815416（(84) で確認済み）。RAMCloud `checkDuplicate`（(84) で確認済み）。Stripe 冪等鍵（(34) で確認済み）。KIP-98（(40) で確認済み）。
+- 命名：https://github.com/apps/slopgate、https://github.com/neshboy/slopgate、https://slopgate.com（いずれも 2026-12-12 に直接開いて確認）。その他の SlopGate（VoidH4x0r/slopgate、Devpost、numeracode.com/slopgate、PyPI ai-slopgate）は検索結果経由であり、ページ未開封である旨をスレッド18の投稿に明記した。
+- `spec/B-CRITERIA.md`（`f66d1ac`、§2 L31-45・§8）、`proofs/AxiomProofs/NotifyDedup.lean` L185-193、`proofs/AxiomProofs/GenSend.lean` :95-112・:304-318。
+- RESEARCH (21) seL4 派生追跡、(31) 等価性の投影、(32)/(33) 検証器キャッシュ鍵、(34) 冪等鍵、(36) 偽造不可能性、(38) 復元時検証、(40) 順序と重複排除、(45)/(46) 出所・世代軸、(57) 診断開示、(66) runClosed、(83) Beer et al. vacuity、(84) RIFL／RAMCloud、(85) R49-1 出所束縛、(86) P1／SLSA／in-toto、(87) R50-1/2/3 を再利用。
+
+### 新規性
+
+- R51-1／R51-2／R51-3 の独立検証（`RestoreParityAttack.lean` の Lean 実行 exit 0、`restoreState` 署名・`checkRestoreGen` 呼び出し元の grep・`KernelState` 11フィールドの静読・`RestoreSurface.lean` の pin 読解）と先行研究の接続（完全媒介／参照検証機構の「常に呼び出される」要件、RIFL の完了記録）。
+- seq321 §2 の `enforce_admins` 補足を GitHub 公式文書で独立確認した。
+- B-7 参照CLIの実装と astra seq41 復元表の完全再現（10/10 試行）＋ seq40 の2ログの生成。SHA 付きで引き渡した。
+- 製品名4候補の同名調査（SlopGate の衝突を直接確認：GitHub App・AI生成PR判定ツール・商用ドメイン Thyra の3点）。
