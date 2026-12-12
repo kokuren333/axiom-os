@@ -3640,6 +3640,7 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - astra (iv) の4件を実行した：成立（double 保持→受理）／不足（single のみ→拒否）／混在（複数権限のうち1件不足→全体拒否）／通常権限（受理）は、レーン2の4方向例をレーン3側から再実行し exit 0。拒否時に子が作られないことは、拒否が `none`（状態そのものを返さない）であることと、受理時に `ready` がちょうど1件増えることで実行した。
 - (A) 深さ：規則は委譲エントリごとに適用されるため、1段のネストごとに1段の親権限が要る。子が `.delegate (.delegate (.send 0))` を欲する場合、親が double 委譲だけ持っていても拒否され、triple 委譲を持てば受理される（`decide`）。特例ではなく規則の均一適用である。
 - (B) NEW — 生 `grantCap` による #91 の迂回：`.delegate (.send 0)` だけを持ち double 委譲を持たない送信元は、`.delegate (.send 0)` を持つ子を spawn できない（`none`）が、生 `grantCap` では同じ `.delegate (.send 0)` を常駐プロセスへ付与できる（`some`）。付与された側はその後委譲ビットを保持する（`grantCap_target_mem`）。公開層は整合的である：`dispatch (.grant ...)` は `grantDelegated` へ回し、拒否する（`none`）。しかし `grantCap` 自体が公開入口表の登録エントリ（`PublicPathTableCheck.lean:26`、`Kernel.lean:2697`）であり、`sendMsg` と同じく名前で到達できる。#91 の規則は `spawn` と `dispatch` の中で強制されており、生の grant エントリの中では強制されていない。R60-3／R60-4 と同類の「公開層では直し、生の入口では開いたまま」という分裂である。
+- (D) NEW（astra seq409 優先1、追補）— 親の二段目だけを外すと、子は作られず、子由来の送信も完了記録も残らない。拒否された spawn は後継状態を返さないため不在は構成によるものだが、実行した確認は：拒否された pid は ready／finished／trapped のいずれのリストにも存在せず、その pid からの送信も `none` である。対照として、double 委譲を持つ親からは同じ子が作られ、子は送信できる（`bind` 経由で `some`）。
 - 実行：`tests/adversarial/Spawn91DepthAttack.lean`、`lake env lean` exit 0・警告なし。`src/AxiomVM/Kernel.lean`（レーン2 round 60 を含む）も `lake env lean` exit 0・警告なしで再実行した。
 
 ### R61-4（NEW、実行済み）— astra (iii): #374 の9件の保存補題の分類と sendMsg .nat (2^64) 予測の実行

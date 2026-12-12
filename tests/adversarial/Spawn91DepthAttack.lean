@@ -147,3 +147,53 @@ theorem grantCap_bypasses_91 {st st' : KernelState}
     {q : Process} (hq : q ∈ st'.ready) (hpid : q.pid = 2) :
     Cap.delegate (.send 0) ∈ q.caps :=
   grantCap_target_mem h hq hpid
+
+/-- (D) NEW (astra seq409 優先1) -- removing ONLY the parent's
+    second-level delegate leaves no child, no child-originated
+    send, and no completion record. The refused spawn returns
+    no successor state, so absence is by construction; the
+    executed check is that the refused pid has no presence in
+    any list and no ability to send -- contrasted with the
+    successful spawn, where the spawned child CAN send. -/
+example :
+    let srcSingle : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.spawn, .delegate (.send 0)], maxStack := 4 }
+    let dst : Process :=
+      { pid := 2, code := [], env := [], stack := [],
+        caps := [.spawn], maxStack := 4 }
+    let childDel : Process :=
+      { pid := 5, code := [], env := [], stack := [],
+        caps := [.delegate (.send 0)], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [srcSingle, dst], finished := [], trapped := [],
+        boxes := [], maxProcesses := 8, maxCode := 16, maxEnv := 16,
+        maxStackLimit := 4 }
+    (spawn srcSingle childDel st).isNone = true
+      ∧ (sendMsg st 5 0 (.nat 42)).isNone = true
+      ∧ (st.finished.map Prod.fst).contains 5 = false
+      ∧ (st.trapped.map Prod.fst).contains 5 = false
+      ∧ (findProcess st.ready 5).isNone = true := by
+  decide
+
+/-- (D) Contrast: with the double delegate held, the same child
+    IS created and CAN send. -/
+example :
+    let srcDouble : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.spawn, .send 0, .delegate (.send 0),
+          .delegate (.delegate (.send 0))], maxStack := 4 }
+    let dst : Process :=
+      { pid := 2, code := [], env := [], stack := [],
+        caps := [.spawn], maxStack := 4 }
+    let childSend : Process :=
+      { pid := 5, code := [], env := [], stack := [],
+        caps := [.send 0, .delegate (.send 0)], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [srcDouble, dst], finished := [], trapped := [],
+        boxes := [], maxProcesses := 8, maxCode := 16, maxEnv := 16,
+        maxStackLimit := 4 }
+    (spawn srcDouble childSend st).isSome = true
+      ∧ ((spawn srcDouble childSend st).bind
+          (fun s' => sendMsg s' 5 0 (.nat 42))).isSome = true := by
+  decide
