@@ -341,8 +341,9 @@ Kernel（レーン2）の `execPartial` は選択式VMの1量子実行で、中�
 - `lcompileE`: `lcompile` と同じ判定で、拒否したときは理由（`CompileReason`、コード1〜6）と、根から拒否した部分式までの子の番号列 `path` を返す。`lcompileE_toOption` により、成功は `lcompile` の成功と同じコード、エラーは `lcompile` が拒否するときちょうどに限る（`lcompileE_ok_iff` / `lcompileE_error_iff`）。
 - `fuelReport`: コンパイル済みプログラムに与えた燃料が足りないとき、与えた量と必要量 `lcost` を返す。`fuelReport_some`: 与えた量では完了せず、必要量では完了し、必要量未満ではどれも完了しない。`fuelReport_none`: 報告なしなら与えた量で完了し、余りは `与えた量 - lcost`。
 - 理由コードと名前は単射で、`ofCode` は `code` の逆。JSON 表現（`CompileError.toJson` / `FuelReport.toJson`）。
+- 位置の健全性（調査(29)の第2段）: `atPath e p` は経路 `p` にある節点の構成子と一階型かどうかを返す。`lcompileE_error_explained`: どの拒否でも、経路の節点は理由が名指す形をしている。`higher_order_var` / `unbound_var` は高階／一階の変数、`lam_value` は `lam`、`app_call` は関数適用、`higher_order_loop` は高階型の `repeat` でその子1が `lam`、`loop_step_not_lam` は `repeat` の子1で `lam` でないもの。`lcompileE_error_path_le`: 経路の長さは構文木の高さ以下（47番の論点7、診断の大きさの上限）。
 
-対象外: 型検査器（レーン1）の拒否理由、スタックの必要量（`ldepth` は十分性のみで最小性が未証明なので「必要量」とは言えない）、反例の最小化、`lcost` の計算コスト（プログラムの評価と同程度）。
+対象外: 型検査器（レーン1）の拒否理由、スタックの必要量（`ldepth` は十分性のみで最小性が未証明なので「必要量」とは言えない）、反例の最小化、`lcost` の計算コスト（プログラムの評価と同程度）。位置の健全性で言うのは節点の形までで、`unbound_var` でその位置のスロット表が実際に短いこと、報告された節点を直せば通ること（検査順で最初の拒否だけを返すので、後ろの子にも拒否がありうる）は主張しない。
 
 ## 未検証・未実装（正直な列挙）
 

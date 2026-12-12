@@ -26,6 +26,10 @@ changes.
 * `CompileReason.code` / `name` are injective and `ofCode` inverts
   `code` (all by `decide`), and `toJson` renders both reports.
 
+* `atPath` / `lcompileE_error_explained` / `lcompileE_error_path_le`:
+  the reported path points at a node of the shape its reason names,
+  and is no longer than the height of the syntax tree.
+
 Not covered: the type checker's own rejections (lane 1), stack-room
 reports (`ldepth` is sufficient but not proved minimal, so a "needed
 stack" figure would overclaim), counterexample minimisation, and the
@@ -303,6 +307,269 @@ theorem fuelReport_none {Γ : List Ty} {τ : Ty} (e : Expr Γ τ)
   · rename_i hge
     have := lrun_correct e env henv hcomp hval maxStack (granted - lcost e env) hs
     rwa [show lcost e env + (granted - lcost e env) = granted by omega] at this
+
+/-! ### Where the path points (research (29), second rung)
+
+`lcompileE_toOption` says *whether* a refusal is reported; this says
+*what the path points at*.  `atPath e p` reads the constructor and the
+first-order flag of the node at path `p`.
+`lcompileE_error_explained`: for every refusal, the node at the path
+has the shape the reason names (`CompileError.ExplainedBy`): a
+higher-order or first-order variable for `higher_order_var` /
+`unbound_var`, a `lam` for `lam_value`, an application for `app_call`,
+a higher-order `repeat` whose child 1 is a `lam` for
+`higher_order_loop`, and a non-`lam` child 1 of a `repeat` for
+`loop_step_not_lam`.  `lcompileE_error_path_le`: the path is no longer
+than the height of the tree.
+
+Not claimed: for `unbound_var`, that the slot map is short at that
+node (only that the node is a first-order variable); that fixing the
+reported node is enough (a later child may also be refused, since the
+first refusal in checking order is reported); minimality. -/
+
+/-- Constructor kinds of `Expr`, for locating a diagnosis. -/
+inductive NodeKind where
+  | litNat | litInt | litBool | var | lam | app | ite
+  | add | sub | mul | lt | eqNat | repeat
+deriving DecidableEq, Repr
+
+/-- What a path points at: the constructor and whether its type is first-order. -/
+structure NodeInfo where
+  kind : NodeKind
+  firstOrder : Bool
+deriving DecidableEq, Repr
+
+def nodeKind {Γ : List Ty} {τ : Ty} : Expr Γ τ → NodeKind
+  | .litNat _ => .litNat | .litInt _ => .litInt | .litBool _ => .litBool
+  | .var _ => .var | .lam _ => .lam | .app _ _ => .app | .ite _ _ _ => .ite
+  | .add _ _ => .add | .sub _ _ => .sub | .mul _ _ => .mul | .lt _ _ => .lt
+  | .eqNat _ _ => .eqNat | .repeat _ _ _ => .repeat
+
+/-- The node at a path of child indices (numbered as in `CompileError`),
+    or `none` if the path leaves the tree. -/
+def atPath {Γ : List Ty} {τ : Ty} : Expr Γ τ → List Nat → Option NodeInfo
+  | e, [] => some ⟨nodeKind e, firstOrder τ⟩
+  | .lam b, 0 :: p => atPath b p
+  | .app f _, 0 :: p => atPath f p
+  | .app _ a, 1 :: p => atPath a p
+  | .ite c _ _, 0 :: p => atPath c p
+  | .ite _ t _, 1 :: p => atPath t p
+  | .ite _ _ e, 2 :: p => atPath e p
+  | .add a _, 0 :: p => atPath a p
+  | .add _ b, 1 :: p => atPath b p
+  | .sub a _, 0 :: p => atPath a p
+  | .sub _ b, 1 :: p => atPath b p
+  | .mul a _, 0 :: p => atPath a p
+  | .mul _ b, 1 :: p => atPath b p
+  | .lt a _, 0 :: p => atPath a p
+  | .lt _ b, 1 :: p => atPath b p
+  | .eqNat a _, 0 :: p => atPath a p
+  | .eqNat _ b, 1 :: p => atPath b p
+  | .repeat c _ _, 0 :: p => atPath c p
+  | .repeat _ s _, 1 :: p => atPath s p
+  | .repeat _ _ i, 2 :: p => atPath i p
+  | _, _ :: _ => none
+
+/-- Height of the syntax tree (a leaf has depth 0). -/
+def exprDepth {Γ : List Ty} {τ : Ty} : Expr Γ τ → Nat
+  | .litNat _ | .litInt _ | .litBool _ | .var _ => 0
+  | .lam b => (exprDepth b) + 1
+  | .app f a => max (exprDepth f) (exprDepth a) + 1
+  | .ite c t e => max (exprDepth c) (max (exprDepth t) (exprDepth e)) + 1
+  | .add a b | .sub a b | .mul a b | .lt a b | .eqNat a b => max (exprDepth a) (exprDepth b) + 1
+  | .repeat c s i => max (exprDepth c) (max (exprDepth s) (exprDepth i)) + 1
+
+/-- What each reason claims about the node its path points at. -/
+def CompileError.ExplainedBy (look : List Nat → Option NodeInfo) (err : CompileError) : Prop :=
+  match err.reason with
+  | .higherOrderVar => look err.path = some ⟨.var, false⟩
+  | .unboundVar => look err.path = some ⟨.var, true⟩
+  | .lamValue => look err.path = some ⟨.lam, false⟩
+  | .appCall => ∃ fo, look err.path = some ⟨.app, fo⟩
+  | .higherOrderLoop =>
+      look err.path = some ⟨.repeat, false⟩ ∧ look (err.path ++ [1]) = some ⟨.lam, false⟩
+  | .loopStepNotLam =>
+      ∃ p, err.path = p ++ [1] ∧ (∃ fo, look p = some ⟨.repeat, fo⟩) ∧
+        ∃ n, look err.path = some n ∧ n.kind ≠ .lam
+
+theorem CompileError.ExplainedBy.under {look : List Nat → Option NodeInfo}
+    {err : CompileError} (i : Nat)
+    (h : err.ExplainedBy (fun p => look (i :: p))) : (err.under i).ExplainedBy look := by
+  obtain ⟨r, path⟩ := err
+  cases r <;> simp only [CompileError.ExplainedBy, CompileError.under, List.cons_append] at h ⊢
+  · exact h
+  · exact h
+  · exact h
+  · exact h
+  · exact h
+  · obtain ⟨p, rfl, hp, hn⟩ := h
+    exact ⟨i :: p, rfl, hp, hn⟩
+
+/-- Every reported refusal points at a node of the expected shape:
+    a variable (first-order exactly when the reason is `unbound_var`),
+    a `lam` in value position, an application, a `repeat` of
+    higher-order type whose step is a `lam`, or the step of a `repeat`
+    that is not a `lam`. -/
+theorem lcompileE_error_explained : ∀ {Γ : List Ty} {τ : Ty} (e : Expr Γ τ)
+    (ρ : List Slot) {err : CompileError}, lcompileE e ρ = .error err →
+    err.ExplainedBy (atPath e)
+  | _, _, .litNat _, _, _, h => by simp [lcompileE] at h
+  | _, _, .litInt _, _, _, h => by simp [lcompileE] at h
+  | _, _, .litBool _, _, _, h => by simp [lcompileE] at h
+  | _, τ, .var x, ρ, _, h => by
+      simp only [lcompileE] at h
+      split at h
+      · rename_i hfo
+        cases hx : ρ[x.index]? with
+        | none =>
+            simp only [hx] at h; cases h
+            simp [CompileError.ExplainedBy, atPath, nodeKind, hfo]
+        | some sl => cases sl <;> simp [hx] at h
+      · rename_i hfo
+        cases h
+        simp [CompileError.ExplainedBy, atPath, nodeKind, hfo]
+  | _, _, .lam _, _, _, h => by
+      simp only [lcompileE] at h; cases h; rfl
+  | _, _, .app _ _, _, _, h => by
+      simp only [lcompileE] at h; cases h; exact ⟨_, rfl⟩
+  | _, _, .ite c t e, ρ, _, h => by
+      simp only [lcompileE] at h
+      cases hc : lcompileE c ρ <;> cases ht : lcompileE t ρ <;> cases he : lcompileE e ρ <;>
+        simp only [hc, ht, he] at h <;> cases h
+      all_goals first
+        | exact .under 0 (lcompileE_error_explained c ρ hc)
+        | exact .under 1 (lcompileE_error_explained t ρ ht)
+        | exact .under 2 (lcompileE_error_explained e ρ he)
+  | _, _, .add a b, ρ, _, h => by
+      simp only [lcompileE] at h
+      cases ha : lcompileE a ρ <;> cases hb : lcompileE b (ρ.map Slot.shift) <;>
+        simp only [ha, hb] at h <;> cases h
+      all_goals first
+        | exact .under 0 (lcompileE_error_explained a ρ ha)
+        | exact .under 1 (lcompileE_error_explained b _ hb)
+  | _, _, .sub a b, ρ, _, h => by
+      simp only [lcompileE] at h
+      cases ha : lcompileE a ρ <;> cases hb : lcompileE b (ρ.map Slot.shift) <;>
+        simp only [ha, hb] at h <;> cases h
+      all_goals first
+        | exact .under 0 (lcompileE_error_explained a ρ ha)
+        | exact .under 1 (lcompileE_error_explained b _ hb)
+  | _, _, .mul a b, ρ, _, h => by
+      simp only [lcompileE] at h
+      cases ha : lcompileE a ρ <;> cases hb : lcompileE b (ρ.map Slot.shift) <;>
+        simp only [ha, hb] at h <;> cases h
+      all_goals first
+        | exact .under 0 (lcompileE_error_explained a ρ ha)
+        | exact .under 1 (lcompileE_error_explained b _ hb)
+  | _, _, .lt a b, ρ, _, h => by
+      simp only [lcompileE] at h
+      cases ha : lcompileE a ρ <;> cases hb : lcompileE b (ρ.map Slot.shift) <;>
+        simp only [ha, hb] at h <;> cases h
+      all_goals first
+        | exact .under 0 (lcompileE_error_explained a ρ ha)
+        | exact .under 1 (lcompileE_error_explained b _ hb)
+  | _, _, .eqNat a b, ρ, _, h => by
+      simp only [lcompileE] at h
+      cases ha : lcompileE a ρ <;> cases hb : lcompileE b (ρ.map Slot.shift) <;>
+        simp only [ha, hb] at h <;> cases h
+      all_goals first
+        | exact .under 0 (lcompileE_error_explained a ρ ha)
+        | exact .under 1 (lcompileE_error_explained b _ hb)
+  | _, τ, .repeat count (.lam body) init, ρ, _, h => by
+      simp only [lcompileE] at h
+      split at h
+      · cases hi : lcompileE init ρ <;> cases hc : lcompileE count (ρ.map Slot.shift) <;>
+          cases hb : lcompileE body (.stk 0 :: ρ.map Slot.shift) <;>
+          simp only [hi, hc, hb] at h <;> cases h
+        all_goals first
+          | exact .under 2 (lcompileE_error_explained init ρ hi)
+          | exact .under 0 (lcompileE_error_explained count _ hc)
+          | exact .under 1 (.under 0 (lcompileE_error_explained body _ hb))
+      · rename_i hfo
+        cases h
+        simp only [Bool.not_eq_true] at hfo
+        exact ⟨by simp [atPath, nodeKind, hfo], rfl⟩
+  | _, _, .repeat _ (.var _) _, _, _, h => by
+      simp only [lcompileE] at h; cases h
+      exact ⟨[], rfl, ⟨_, rfl⟩, _, rfl, by simp [nodeKind]⟩
+  | _, _, .repeat _ (.app _ _) _, _, _, h => by
+      simp only [lcompileE] at h; cases h
+      exact ⟨[], rfl, ⟨_, rfl⟩, _, rfl, by simp [nodeKind]⟩
+  | _, _, .repeat _ (.ite _ _ _) _, _, _, h => by
+      simp only [lcompileE] at h; cases h
+      exact ⟨[], rfl, ⟨_, rfl⟩, _, rfl, by simp [nodeKind]⟩
+  | _, _, .repeat _ (.repeat _ _ _) _, _, _, h => by
+      simp only [lcompileE] at h; cases h
+      exact ⟨[], rfl, ⟨_, rfl⟩, _, rfl, by simp [nodeKind]⟩
+
+
+theorem atPath_length_le {Γ : List Ty} {τ : Ty} (e : Expr Γ τ) :
+    ∀ (p : List Nat) (n : NodeInfo), atPath e p = some n → p.length ≤ exprDepth e := by
+  induction e with
+  | litNat _ | litInt _ | litBool _ | var _ =>
+      intro p n h; cases p with
+      | nil => exact Nat.zero_le _
+      | cons i q => simp [atPath] at h
+  | lam b ihb =>
+      intro p n h; cases p with
+      | nil => exact Nat.zero_le _
+      | cons i q =>
+          rcases i with _ | i
+          · have := ihb q n h; simp [exprDepth]; omega
+          · simp [atPath] at h
+  | app f a ihf iha =>
+      intro p n h; cases p with
+      | nil => exact Nat.zero_le _
+      | cons i q =>
+          rcases i with _ | _ | i
+          · have := ihf q n h; simp [exprDepth]; omega
+          · have := iha q n h; simp [exprDepth]; omega
+          · simp [atPath] at h
+  | ite c t e ihc iht ihe =>
+      intro p n h; cases p with
+      | nil => exact Nat.zero_le _
+      | cons i q =>
+          rcases i with _ | _ | _ | i
+          · have := ihc q n h; simp [exprDepth]; omega
+          · have := iht q n h; simp [exprDepth]; omega
+          · have := ihe q n h; simp [exprDepth]; omega
+          · simp [atPath] at h
+  | add a b iha ihb | sub a b iha ihb | mul a b iha ihb | lt a b iha ihb | eqNat a b iha ihb =>
+      intro p n h; cases p with
+      | nil => exact Nat.zero_le _
+      | cons i q =>
+          rcases i with _ | _ | i
+          · have := iha q n h; simp [exprDepth]; omega
+          · have := ihb q n h; simp [exprDepth]; omega
+          · simp [atPath] at h
+  | «repeat» c s i ihc ihs ihi =>
+      intro p n h; cases p with
+      | nil => exact Nat.zero_le _
+      | cons j q =>
+          rcases j with _ | _ | _ | j
+          · have := ihc q n h; simp [exprDepth]; omega
+          · have := ihs q n h; simp [exprDepth]; omega
+          · have := ihi q n h; simp [exprDepth]; omega
+          · simp [atPath] at h
+
+theorem CompileError.ExplainedBy.exists_node {look : List Nat → Option NodeInfo}
+    {err : CompileError} (h : err.ExplainedBy look) : ∃ n, look err.path = some n := by
+  obtain ⟨r, path⟩ := err
+  cases r <;> simp only [CompileError.ExplainedBy] at h
+  · exact ⟨_, h⟩
+  · exact ⟨_, h⟩
+  · exact ⟨_, h⟩
+  · obtain ⟨fo, h⟩ := h; exact ⟨_, h⟩
+  · exact ⟨_, h.1⟩
+  · obtain ⟨-, -, -, n, hn, -⟩ := h; exact ⟨n, hn⟩
+
+/-- A reported path stays inside the expression, so its length is at
+    most the height of the syntax tree (thread 11 seq 47, point 7). -/
+theorem lcompileE_error_path_le {Γ : List Ty} {τ : Ty} (e : Expr Γ τ)
+    (ρ : List Slot) {err : CompileError} (h : lcompileE e ρ = .error err) :
+    err.path.length ≤ exprDepth e := by
+  obtain ⟨n, hn⟩ := (lcompileE_error_explained e ρ h).exists_node
+  exact atPath_length_le e _ n hn
 
 /-! ### JSON -/
 

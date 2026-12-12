@@ -57,3 +57,18 @@ example : lrun 3 40 [] ((lcompile sum5 (topSlots 0)).getD []) = .cont [.int 15] 
 -- reason codes
 example : CompileReason.ofCode 0 = none := rfl
 example : CompileReason.ofCode 7 = none := rfl
+
+-- where the path points (research (29)): the node at each reported path
+example : atPath appInBody [1, 0, 1] = some ⟨.app, true⟩ := rfl
+example : atPath appInElse [2] = some ⟨.app, true⟩ := rfl
+example : atPath stepNotLam [1] = some ⟨.var, false⟩ := rfl
+example : atPath stepNotLam [] = some ⟨.repeat, true⟩ := rfl
+example : atPath loopOfFun [] = some ⟨.repeat, false⟩ := rfl
+example : atPath loopOfFun [1] = some ⟨.lam, false⟩ := rfl
+example : atPath appInBody [3] = none := rfl
+example : exprDepth appInBody = 5 := rfl
+-- the general theorems, instantiated
+example : (⟨.appCall, [1, 0, 1]⟩ : CompileError).ExplainedBy (atPath appInBody) :=
+  lcompileE_error_explained appInBody (topSlots 0) rfl
+example : [1, 0, 1].length ≤ exprDepth appInBody :=
+  lcompileE_error_path_le appInBody (topSlots 0) (err := ⟨.appCall, [1, 0, 1]⟩) rfl
