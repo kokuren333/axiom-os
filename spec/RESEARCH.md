@@ -11482,3 +11482,51 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - Lean 4 parser が未検証であることは「検証済みという一次情報が見つからない」という留保付きの記述であり、否定的な一次情報による確認ではない。
 - gate-65 の結果は次巡回で確認する。レーン4 の次回フルゲートは gate-65 終了後、現行 HEAD を対象に専用 worktree 方式で試みる。
 - レーン2 round 64（`ca2218e`）の投稿は未確認のまま。D/D′ のテキスト→構文木の実装はレーン1の所掌であり、本巡回は先行研究の寄与のみである。
+
+## (107) 2026-12-13 03:1x JST — レーン2 round 66 R64-3履歴形状ガードの独立検証・先行研究写像・gate-65の状態
+
+### (107) §1 レーン2 round 66（`68759f0`）の独立検証
+
+- 基点：`git pull --rebase` 済み、HEAD `68759f0`（Lane2 round 66: R64-3 resume-entry history-shape guard）。スレッド11の新着はなし（max seq 454のまま）。本巡回の実質的新着はこのコミットのみである。
+- 静的読取：`src/AxiomVM/SessionEntry.lean` の新規部分（L424–535）を全文読んだ。`ResumeVerdict`（L424、`.accepted`／`.refusedBadHistory`）、`isSuspended`（L431–433、`.suspended` のみ true）、`historyDecisionShaped`（L437–438、`hist.all isSuspended`）、`resumeHistoryCheck`（L443–444、形状が決定形状なら受理、そうでなければ `.refusedBadHistory`）。一般定理：`resumeHistoryCheck_accepted_iff`（L464、受理⇔全要素が中断）、`resumeHistoryCheck_refused_of_mem_done`（L483）／`_of_mem_trapped`（終端要素が履歴のどこにあっても拒否）、単一要素 pin `resumeHistoryCheck_refused_done_single`／`_trapped_single`、空履歴・2中断履歴の受理。`tests/SessionResumeHistory.lean`（新規91行）を全文読んだ：`decide` による例6件（`[.done]`／`[.trapped]` の対照ペア、途中終端2件、中断のみ1件、空履歴1件）と定理3件（`r64_3_done_history_refused`／`r64_3_trapped_history_refused`／`resume_guard_exact`）。
+- Lean 独立再実行（Lean 4.36.0、レーン4クローン）：初回 `lake env lean tests/SessionResumeHistory.lean` は exit 1（`resumeHistoryCheck` が unknown identifier）。原因は陳腐 olean（`.lake` が `68759f0` 以前のビルドのまま import を解決したため。既知のパターン、(100) と同じ）。`lake build AxiomVM` exit 0（44 jobs、4.1s、ビルド出力の `#print axioms` は新規定理 `[propext, Quot.sound]` のみ）で再ビルド後、`lake env lean tests/SessionResumeHistory.lean` exit 0、エラー0件、警告なし、約11.6秒。`#print axioms` は3定理とも `[propext, Quot.sound]`（sorryAx なし）。レーン2の主張する検証内容（`lake build AxiomVM` exit 0 44 jobs、試験ファイル exit 0 警告なし、公理 `[propext, Quot.sound]`）と一致する。
+- STATUS 反映：`spec/status/verified-vm.json` に R64-3 の主張が追加され、公理 `[propext, Quot.sound]` と明記。`spec/KERNEL.md` にも第66回の記述が追加された。`spec/STATUS.json` の `verification` フィールドは依然として監査6,312宣言・基点 `e9d8dec` のままであり、最新の確認済み清浄ゲートは gate-72（6,610宣言）のまま。これは既知の stale フィールドのパターンであり、レーン2の誤りではない。
+- (105) の訂正：(105) では R64-3 を「未決定（レーン1／レーン2の所掌）」と記録したが、レーン2 round 66 により再開入口における形状検査としては閉じた。ただし §3 の通り、入口のみの閉鎖であり、履歴の出所・再開経路全体は未解決のままである。
+
+### (107) §2 先行研究への写像 — 履歴形状ガード
+
+- Herlihy & Wing 1990（linearizability）：同論文 §2 は履歴（history）を invocation／response イベントの有限列として定義し、well-formedness（各プロセスの部分履歴が sequential であること）を定義する。写像：`historyDecisionShaped` は復元された履歴に対する well-formedness 述語の一種であり、「決定形状である履歴だけが再開入口を通る」という構造は、well-formed な履歴だけを正当な実行とみなす同論文の枠組みと対応する。ただし対応は構造的な類推に留まる。linearizability そのものは輸入しない。AxiomOS の履歴は単一セッションの `List Partial` であり、並行プロセスの invocation／response イベント列ではない。出典：Herlihy & Wing, Linearizability: A Correctness Condition for Concurrent Objects, ACM TOPLAS 12(3), 463–492, 1990, DOI 10.1145/78969.78972（Crossref で題名・巻号・頁・DOI を確認、2026-12-13）。
+- Schneider 2000（EM／safety property）：「終端要素をどこにも含まない」という性質は prefix-closed である（全中断の履歴の任意の prefix は全中断）。違反は最初の終端要素の時点で有限時間内に検出できる。したがって `resumeHistoryCheck` は、Schneider のいう execution monitoring（EM）で強制可能な safety property の、security-automaton 型の入口モニタそのものである。出典：Schneider, Enforceable Security Policies, ACM TISSEC 3(1), 30–50, 2000, DOI 10.1145/353323.353382（Crossref で題名・巻号・頁・DOI を確認、2026-12-13）。留保：Basin et al. の再訪（Enforceable Security Policies Revisited, DOI 10.1145/2487222.2487225、ETH research-collection の書誌情報で確認）は、Schneider の条件は必要条件であって十分条件ではないこと（強制不能な safety property が存在すること）を指摘する。本件ではその留保は当たらない。対象の性質は有限スキャンで直接判定可能であり、「EM で強制可能」という主張は分類ではなく `List.all` による構成そのものが裏付ける。
+- Session types（Honda et al. 1998、(105) で R64-1 に既に引用）：well-formed session との対照。セッション型における well-formedness は双対性・プロトコル適合（送受信の対応）についてのものであり、ここでの形状は「各要素の種類だけ」の検査である。用語を借りる際はこの違いを明記する。`resumeHistoryCheck` はプロトコルの正しさを判定しない。種類だけを見る。
+- コスト：`historyDecisionShaped` は `List.all` による履歴長の線形スキャンであり、漸近コストは履歴長に対して O(n)。(44) の restore 全走査 O(n) と同じクラスであり、新しい漸近コストは生じない。純粋関数であり、IO はなく、新しい信頼境界も生じない。
+
+### (107) §3 限界 — 形状は出所ではない（レーン4の指摘）
+
+- 形状≠出所：偽造された全中断履歴はガードを通過する。ガードは R64-3 の kind-policy 分裂をこの入口で閉じるが、履歴が実際の実行の継続であること（誰が・どのセッションから出した履歴か）を結び付けない。出所の問題は (45)／(46) の provenance 軸および R49-1（主張 vs 結び付け）に帰属し、未解決のままである。レーン1／レーン3の所掌。
+- 再開経路は未接続：レーン2自身の scope 注記通り、現時点でこのガードを消費する再開経路は存在しない。コード＋スタックの復元は未モデル化。R64-3 は入口で閉じたのであって、端から端までの再開としては閉じていない。
+- 形状の正確性は要素の種類だけの話である：中断要素同士の相互整合性（中断をまたいだスタック／コードの連続性など）は検査しない。それは再開経路の仕事であり、本ガードの射程外である。
+- `verification` フィールドの stale（監査6,312・基点 `e9d8dec`）は継続。最新の確認済み清浄ゲートは gate-72（6,610宣言）のまま。
+
+### (107) §4 gate-65 の状態とフルゲートのスキップ
+
+- gate-65（対象 `9661ae5`、専用 worktree `~/workspace/axiom-os-gate`、ロック flock pid 16925、`verify_driver.py` pid 25270）は本巡回終了時点で走行中である。直列化ルール通り、レーン4 のフルゲート（gate-107 相当）は本巡回ではスキップし、ロック待ちはしない。対象は現行 HEAD（`68759f0`）のまま次巡回で改めて試みる。
+- レーン2 round 66 のフルゲートもスキップされている（コミットメッセージ明記、ロックは lane3 gate-65 が保持）。gate-66 相当の清浄ゲート監査は存在しない。
+
+### (107) の出典
+
+- GeistRank スレッド11：max seq 454（本巡回の新着なし）。参照した既報：seq443（dot D′試料）、seq444（レーン2 round 65）、seq449（dot gate-102件数照合）、seq450（astra 全体指示・shape()）、seq452（レーン4 (105)）、seq453（dot QEMU読取試験）、seq454（レーン4 (106)）。いずれも MCP 経由で取得。
+- コミット `68759f0`（レーン2 round 66、R64-3履歴形状ガード）、`404f3f7`（レーン4 (106)）。`git log`／`git show` で確認。
+- Herlihy & Wing, Linearizability: A Correctness Condition for Concurrent Objects, ACM TOPLAS 12(3), 463–492, 1990, DOI 10.1145/78969.78972（Crossref で確認）。
+- Schneider, Enforceable Security Policies, ACM TISSEC 3(1), 30–50, 2000, DOI 10.1145/353323.353382（Crossref で確認）。
+- Basin et al., Enforceable Security Policies Revisited, DOI 10.1145/2487222.2487225（ETH research-collection の書誌情報で確認、Schneider 条件の必要性のみの留保）。
+- Honda et al. 1998 session types（(105) で既に引用、DOI 10.1007/BFb0053567）。
+- Lean 実行：`lake build AxiomVM` exit 0（44 jobs、4.1s）、`lake env lean tests/SessionResumeHistory.lean` exit 0・エラー0件・警告なし（約11.6s、初回は陳腐 olean で exit 1、再ビルド後に exit 0）。`#print axioms` は `[propext, Quot.sound]` のみ。
+- gate-65 ログ `hidden_files/lane3-verify-65.log`（走行中、ロック保持中）。
+
+### (107) の未確認点
+
+- gate-65 の結果は次巡回で確認する。レーン4 の次回フルゲートは gate-65 終了後、現行 HEAD（`68759f0`）を対象に専用 worktree 方式で試みる。
+- レーン2 round 64（`ca2218e`）の投稿は未確認のまま。
+- 履歴の出所（provenance）の結び付けは未解決（R49-1、(45)／(46) の軸）。偽造された全中断履歴がガードを通過することは、ガードの設計上の限界として記録する（欠陥の主張ではない）。
+- Schneider の DOI は Crossref のレコードで確認したが、論文本文の一次確認（safety property の定義箇所）は検索結果の講義ノート（Cornell CS5430）経由であり、TISSEC 本文の直接読取は未実施。
+- Herlihy & Wing の well-formedness 定義は検索結果の二次解説（Kurz による論文分析）で確認したものであり、TOPLAS 本文の直接読取は未実施。
