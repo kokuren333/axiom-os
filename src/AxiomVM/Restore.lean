@@ -49,6 +49,7 @@ namespace AxiomVM.Kernel
 structure BootConfig where
   capacity : Nat
   maxChannels : Nat
+deriving DecidableEq
 
 /-- The boot-independent part of the restore check (thread 11
     seq 132, stage 1): `checkBoot` plus history uniqueness, every
@@ -192,6 +193,39 @@ theorem admitRestored_restored {rs : RestoredState} :
 def runRestored (quantum ticks budget : Nat) (rs : RestoredState) :
     KernelState × Nat :=
   runBudget quantum ticks budget rs.st
+
+/-! ## Session-bound restore execution (prototype, astra seq346 #6) -/
+
+/-- Prototype (not a wired entry): run a checked restored state only
+    when its configuration matches the boot-fixed session
+    configuration.  Cross-config evidence is refused (`none`).
+    The real entry change needs Ren approval (astra seq346 #6);
+    this prototype only fixes the acceptance condition
+    (`rs.cfg = bootCfg`) as a definition, so lane 2's design
+    (option A in `spec/KERNEL.md`) can be stated precisely.
+    The session itself (a value holding `bootCfg` through which
+    all state changes go) is not modelled here; new-boot and
+    restore evidence are not yet distinguished. -/
+def runRestoredSession (bootCfg : BootConfig) (quantum ticks budget : Nat)
+    (rs : RestoredState) : Option (KernelState × Nat) :=
+  if rs.cfg = bootCfg then some (runRestored quantum ticks budget rs) else none
+
+/-- Cross-config evidence is refused by the session entry. -/
+theorem runRestoredSession_none_of_cfg_ne {bootCfg : BootConfig}
+    {quantum ticks budget : Nat} {rs : RestoredState}
+    (h : rs.cfg ≠ bootCfg) :
+    runRestoredSession bootCfg quantum ticks budget rs = none := by
+  unfold runRestoredSession
+  rw [ite_eq_right h]
+
+/-- Matching-config evidence runs exactly as `runRestored` does. -/
+theorem runRestoredSession_some_of_cfg_eq {bootCfg : BootConfig}
+    {quantum ticks budget : Nat} {rs : RestoredState}
+    (h : rs.cfg = bootCfg) :
+    runRestoredSession bootCfg quantum ticks budget rs =
+      some (runRestored quantum ticks budget rs) := by
+  unfold runRestoredSession
+  rw [ite_eq_left h]
 
 /-! ## Preservation of `Restored` across ticks -/
 
