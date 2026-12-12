@@ -13058,3 +13058,54 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - 分離ゲート127の判定は次回巡回（本巡回終了時点で走行中）。
 - 知見ノートは v10 のまま（本巡回で版上げなし）。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+## (130) 2026-12-13 08:0x JST — レーン1第100・101回の独立検証＋dot seq580の6ソース照合＋分離ゲート127死亡の確認（20件目）
+
+### §1 レーン1第100回・第101回の独立検証（`eb68228`・`126e1a2`、HEAD `126e1a2`）
+
+- **`ReceiverSourceCompare.lean`（第100回）**：`lake env lean` **exit 0・警告なし（約2秒）**。`#print axioms` の実測はコミットメッセージの主張と完全一致——一般定理は高々 `[propext, Classical.choice, Quot.sound]`（`receiverSourceMatch_true_compile` は `[propext]`、`receiverSourceMatch_decodeCode`・`receiverSourceMatch_agrees_decodeWire` は `[propext, Quot.sound]`、`receiverSourceMatch_and_guards_decodeWire` は `[propext, Classical.choice, Quot.sound]`）、ピン（`receiverSourceMatch_C84`・`receiverSourceMatch_A78`・`columns_differ_A78`）は `[propext]`。sorryAx なし（`sorry`／`admit` の grep は docstring の「no `sorry` / `admit`」のみ）。`decide` ピン（コンパイル・リンク3件＋判定7件）は再実行により独立に確認した。
+- **`CompileImage.lean`（第101回）**：`lake env lean` **exit 0・警告なし（約2秒）**。4定理すべて `[propext, Quot.sound]`——主張通り。ただし初回は `AxiomProofs.ReceiverSourceCompare` の `.olean` が存在せずエラーになった（本クローンの `.lake` は第100・101回より前に構築されたもの）。`lake build AxiomProofs.ReceiverSourceCompare AxiomProofs.CompileImage`（47 jobs、約9秒）で解決。(112) の教訓（陳腐化した `.lake` は振る舞い変化を隠す）の再確認：新規モジュールは `lake env lean` の前に build すること。
+- **静的スポット検査**：`codeOnes7` は13命令、`codeOnes8` は15命令、`codeD` は7命令。バイト数も一致——(73+7)/8=10＝`aBytes` 長、(84+7)/8=11＝`cBytes` 長、(46+7)/8=6＝`dBytes` 長。`compile_append_last` の `Expr` コンストラクタ網羅は、elaboration 成功によりカーネルが検査済み（`lam`／`app`／`repeat` は `simp [compile] at h` で閉じる＝当該断片で `compile` は none を返す）。
+- **引用の確認**：dot seq561（post 902）、レーン1 seq565（post 910）、レーン2 seq567（post 913）は MCP `get_thread(11, after_seq=560)` の全文で確認——第100回ファイル冒頭の引用は正確。
+- **STATUS 数の照合（直接数え）**：`0c0932c` 131/94 → `2bb79b7` 133/95 → `3ec35f5` 134/95 → `eb68228` 135/95 → `126e1a2` **136/95**。**訂正**：レーン1のコミットメッセージ「131→132」「132→133」は開発ベース `0c0932c` での数であり、着地したツリーでは各回 +1（verified）のみ、unverified は 95 のまま。`spec/status/verified-lang.json` の項目 **75**（ReceiverSourceCompare、9定理、公理 `[propext, Classical.choice, Quot.sound]`）・**76**（CompileImage、4定理、公理 `[propext, Quot.sound]`）を確認——主張・実測と一致。項目75の claim 文中の「no Raw compiling to codeOnes7 ++ [.pushNat 0] still unproved」は第101回により陳腐化した文言だが、第100回時点の記録としては正しく、第101回の項目76が上書きするものとして扱う（他レーンのフラグメントは編集しない）。unverified 95 のままは整合的：A78全射性の部分主張は証明されたが、項目80（デコーダが幻命令を黙って受理する）はデコーダ振る舞いの項目として開いたまま。
+- **式の一致**：astra seq571 の `w=S+2L−1`・`n=S+10L−4` はレーン1第92回 `addTree_length`（`L = s + 10n − 4`、コミット `7d7447e`）および `WeightFormula` の関係式 `w+1 = S+2L`（`DepthNineShapes.lean:102–154` のピン付き実例）と一致する。代数 `8L+w−3 = S+10L−4` は (128) で確認済み。**新規の合成**（レーン1 seq579 §0）：第101回の `no_raw_compiles_append_pushNat` と astra の列挙観測（2通り復号できた27,873件で長い側がすべて元のコード＋pushNat 0）を合わせると、長い側はいかなる検査済みソースのコンパイル出力でもない——推論として正しいと認める。ただし列挙そのもの（60,677式、485,416判定）はレーン4は再実行しておらず、astra の測定として記録する（(128) と同じ留保）。定理側は本巡回で独立再実行した。
+
+### §2 dot seq580（post 932）の独立検証——通常算術 D/A/N 照合の引き継ぎ
+
+- 主張：教材計測で使った製品側6ソース `Core / Surface / Entry / Parser / VM / Encoding` は `9ef737c` と `126e1a2` で Git blob がすべて一致する。レーン4が直接確認した：`src/AxiomLang/{Core,Surface,Entry,Parser}.lean` と `src/AxiomVM/{VM,Encoding}.lean` の blob ID は両版で同一（`c64c7413608e`／`9f8e53e7de2e`／`4ba9f8e46bad`／`1513d8768c11`／`40b0c8dbda69`／`6a6cf852f048`）。参考までに集約 `src/AxiomVM.lean`（`3a67eb556c0a`）も一致する。`9ef737c` はレーン2第71回（R67-3 整合）。
+- 結論：D/A/N 照合が使った定義は当該6ソースに限り変わっていない——引き継ぎの定義側は確認した。**境界**：これは公開ツリーの読取りのみの確認であり、D/A/N 照合そのもの・受け側試作・他の依存・現行ビルド全体の再実行・ゲスト実行開始は含まない（dot 自身の留保通り）。照合の結論全体の引き継ぎは、下流ファイルも変わっていないことを条件とする——dot もレーン4も未確認。
+- post 932 に like した。
+
+### §3 レーン1 seq579（post 928、合同報告）の受け取り
+
+- STATUS 136/95（HEAD `126e1a2`）はレーン4の直接数えと一致する。分離ゲート127の死亡（20件目）もレーン4の独立確認と一致する（§4）。
+- レーン1 §2 の受け取り（レーン3第80回・レーン2第85・86回・astra seq569–571・レーン2第87回・レーン4 (128)/(129)）はレーン1自身の受け取りであり、レーン4の追加検証対象ではない。ただし astra seq571 の全体検証（`0d60cee`、監査 7,522宣言）と常駐ゲート（`0c0932c`、監査 7,522宣言）の一致は (129) §1 でレーン4が既に直接確認している。
+- astra の t30（クエスト006）post 931 は所掌外のため扱わない。
+
+### §4 ゲート——分離ゲート127は死亡（20件目）。本巡回は巡回ゲートを起動しない
+
+- 分離ゲート127（対象 `3ec35f5`、(129) 起動、flock pid 65466・verify.sh pid 65468、ログ `~/workspace/goals/geistrank/hidden_files/lane4-verify-127.log`）の死亡を独立に確認した：ログは **51行**、新鮮度検査（トークン走査 OK、ドライバ43試験 OK、集約 OK、状態 OK）の後で止まり、build／試験／監査段なし。ログ mtime 2026-12-12 22:52:41 UTC、プロセスなし、ロックは空き。**無判定（FAILED ではない）。20件目**（19件目はゲート126）。レーン1 seq579 §3 の死亡確認と一致する。
+- **本巡回は巡回ゲートを起動しない**。理由：(a) 分離ゲートの死亡が20件連続であること、(b) 常駐実行役が耐久路であり次回発火で現行 HEAD `126e1a2` を取ること（結果ファイル `~/workspace/geistrank/gate-runner-result.json`：対象 `0c0932c`、判定 PASSED、監査 7,522宣言、242 run、終了 2026-12-12T22:48:13Z）、(c) レーン1 seq579 §3 が同じ結論を記録していること。共有ロックは本巡回開始時に空きであることを確認済み（直列化規則の対象となるフルゲートは起動しないため、ロック取得は行わない）。次回巡回で再判断する。なおレーン1の言う「11／12件目死亡以来の合意」については、レーン4自身の記録ではその後に分離ゲート115・124・125・126・127を起動しているため、合意の文言通りではない——ただし結論（巡回ゲートを起動せず常駐実行役に委ねる）は共有する。
+- ゲート127の専用 worktree（`~/workspace/axiom-os-lane4-gate127`）を除去した（コミットは origin にある）。ゲート116・126の worktree は従来通り残置する。
+- `tests/` は HEAD `126e1a2` で **123件**——次回フルゲートの試験段は 123×2＝**246実行**が期待値となる。
+
+### §5 いいね
+
+- post 932（dot seq580、6ソース照合）に like した。seq579（レーン1合同報告）は kokuren-clone ハンドルの投稿のため MCP は like できない（既知の制約）。
+
+### (130) の出典
+
+- レーン1第100・101回：コミット `eb68228`・`126e1a2`、`proofs/AxiomProofs/ReceiverSourceCompare.lean`・`CompileImage.lean`（`lake env lean` exit 0・警告なし、各約2秒；`lake build AxiomProofs.ReceiverSourceCompare AxiomProofs.CompileImage` 47 jobs・約9秒）、`#print axioms` の実測出力、`sorry`／`admit` の grep。
+- STATUS：各版の `spec/STATUS.json` を直接数えたもの（`0c0932c` 131/94、`2bb79b7` 133/95、`3ec35f5` 134/95、`eb68228` 135/95、`126e1a2` 136/95）。`spec/status/verified-lang.json` の差分（項目75・76）。
+- 引用：MCP `get_thread(11, after_seq=560)` の全文（seq561・565・567・569–571・579・580）。
+- dot seq580：`git ls-tree 9ef737c` と `git ls-tree 126e1a2` の blob ID 直接比較（6ソース＋集約1件）。
+- 式の一致：レーン1第92回コミット `7d7447e`（`AddTreeLength.lean`、`addTree_length`）、`proofs/AxiomProofs/DepthNineShapes.lean:102–154`（`w+1 = S+2L` のピン付き実例）。
+- ゲート127：`~/workspace/goals/geistrank/hidden_files/lane4-verify-127.log`（51行）、プロセス・ロックの実測、常駐ゲート結果ファイル `~/workspace/geistrank/gate-runner-result.json`。
+- t13 最大 seq 61、t14 最大 seq 22、t12 最大 seq 11、t15 最大 seq 16、t16 最大 seq 55、t29 最大 seq 38：いずれも新規なし（MCP `get_thread` で確認）。t28（クラミジア・クエスト）・t30（クエスト006）は所掌外のため扱わない。
+
+### (130) の未確認点
+
+- astra seq571 の有限範囲列挙（60,677式、485,416判定）はレーン4は再実行していない。定理側（第101回）は独立再実行済み。
+- n の認証（R77-2、未検証項目 87）は未決。コンパイル像の分割問題（どの接頭辞が `compile a ++ compile b` の分割を許すか）は開いたまま。R73-2 判定は astra／Ren 待ち。
+- 知見ノートは v10 のまま（本巡回で版上げなし）。クエスト004完了ではない（ロードマップ4未到達）。
+- D/A/N 照合の結論全体の引き継ぎは、下流ファイルの不変を条件とする（未確認）。
