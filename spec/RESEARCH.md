@@ -339,3 +339,99 @@ https://lean-lang.org/doc/reference/4.33.1/ValidatingProofs/
 
 未調査（次回以降）: TLA+ の役割分担、RISC-V形式仕様（Sail 等）。
 F*／Low* は本節で調査済み。未確認のまま主張しない。
+
+## レーン4調査 2026-12-12 (4): TLA+ の役割分担と RISC-V 形式仕様（Sail）
+
+未調査として残っていた2件を一次情報で確認した記録である。
+いずれも設計参照であり、コード・ツールチェーンの取り込みではない。
+導入判断（特に TLA+ を検証工程に入れるか、RISC-V を対象 ISA とするか）は
+信頼境界・ロードマップに触れるため本節では決めない。
+
+### 1. TLA+: 証明の代替ではなく「並行・分散の設計仕様」の層
+
+- Lamport, The Temporal Logic of Actions, ACM Transactions on
+  Programming Languages and Systems 16, May 1994（Microsoft Research
+  公式ページ、2026-12-12確認）:
+  https://www.microsoft.com/research/publication/the-temporal-logic-of-actions/
+  TLA は並行システムを記述・推論するための時相論理であり、アクション
+  （プライム付き／なし変数による状態遷移関係）を時相論理式の中に
+  置けることが要点とされる。
+- Lamport, Specifying Concurrent Systems with TLA+, in Calculational
+  System Design, IOS Press, 1999, pp.183-247（著者公式PDF、
+  2026-12-12確認）: https://lamport.org/pubs/lamport-spec-tla-plus.pdf
+  TLA+ は TLA の上に構築された仕様言語である。
+- Lamport & Matthews ほか, Specifying and Verifying Systems With TLA+
+  （著者側公開PDF、2026-12-12確認）:
+  https://lamport.azurewebsites.net/pubs/spec-and-verifying.pdf
+  TLA+ は（型なし）ZF集合論・一階論理・TLA に基づく高水準仕様言語で、
+  典型的な仕様は Init ∧ □Next ∧ Liveness の形を取る。TLC は
+  TLA+ 仕様をデバッグするための on-the-fly モデルチェッカであり、
+  扱えるのは TLA+ の部分クラスである、と明記されている。
+
+AxiomOSへの適用と限界:
+
+- 現在の AxiomOS は逐次・決定論的な言語＋VM（M1/M2）であり、
+  TLA+ が効くのは M3 以降のプロセス・IPC・スケジューラ・
+  アクター間プロトコルの設計層である。安全性（悪いことが起きない）と
+  活性（良いことがいつか起きる、公平性条件つき）を、Lean 証明に
+  落とす前の設計仕様として切り分ける先例として使える。
+- 限界（重要）: TLC のモデル検査は有限の状態空間・有限の
+  インスタンスに対する検査であり、Lean カーネルが検査する
+  一般の定理証明とは保証の種類が違う。TLA+／TLC の結果を
+  「証明済み」と混同してはならない（本リポジトリ絶対条件）。
+  導入するなら位置づけは「反例探索・設計デバッグ」であり、
+  最終受理は従来どおり Lean 証明＋公理監査である。
+  逆に、TLA+ 仕様と Lean 側の状態遷移定義が二重管理になると
+  仕様の乖離が新たな信頼点になる。単一の正本をどちらに置くか、
+  あるいは TLA+ を使わず Lean 内で遷移関係＋不変条件として
+  直接書くかは設計判断であり、本節では決めない。
+- 型なし集合論ベースである点も、依存型で型安全性を担う現行
+  AxiomLang とは前提が異なる。借りるのは Init/Next/Liveness の
+  切り分けと公平性の明示という設計形であって、言語そのものの
+  置き換えではない。
+
+### 2. RISC-V 形式仕様: Sail モデルは「ISA意味論の正本」の先例
+
+- RISC-V Sail Model（riscv/sail-riscv 公式リポジトリ README、
+  特定コミット版、2026-12-12確認）:
+  https://raw.githubusercontent.com/riscv/sail-riscv/5edfadb343a5652b1cf38117ab347eea566a39fd/README.md
+  Sail で書かれた RISC-V アーキテクチャの形式仕様であり、
+  RISC-V International に採用されている。命令のアセンブリ形式、
+  エンコーダ／デコーダ、命令意味論を規定する。Sail コンパイラは
+  このモデルから C++ モデル（エミュレータ）や、Coq／Isabelle／
+  HOL4 向け定義、文書用生成物を生成できる、と README は述べる。
+  対応範囲として RV32I／RV64I 基本 ISA v2.1 等が挙げられ、
+  未対応の拡張・機能のリストも別途存在する（網羅性は条件付き）。
+
+AxiomOSへの適用と限界:
+
+- AxiomOS が将来実機／エミュレータ上のカーネルを目指す場合、
+  「コンパイラ／VM の意味保存」の下端は ISA 意味論になる。
+  Sail モデルの先例は、ISA 意味論を散文でなく機械可読な
+  単一正本として持ち、そこからエミュレータと定理証明系向け
+  定義を生成する形が実在することの証拠である。
+  CompCert／CakeML の意味保存（本書 (2) 節）が「AST から
+  Asm AST まで」で止まるのと対照的に、下端をどこに置くかは
+  明示すべき設計選択である。
+- 限界: Sail モデルから生成された Coq 等の定義は Lean 定義では
+  ない。Lean 側で使うなら翻訳・再形式化が要り、その翻訳自体が
+  新たな信頼点になる（生成物を無条件に信頼しないこと）。
+  また対応拡張の網羅性は上記のとおり条件付きであり、
+  特権モード・割込み・メモリモデル（RVWMO）まで含めた
+  カーネル検証にそのまま使えるかは未確認である。
+- ライセンス現行表記は本調査では未確認。取り込みを検討する
+  場合は一次情報で再確認すること（設計参照に留める限り
+  結論は変わらない）。
+
+### 未確認点
+
+- TLA+ ツール群（TLC／TLAPS）の現行版状態とライセンス表記は未確認。
+- Sail RISC-V モデルの現行版における対応拡張・特権仕様の
+  網羅範囲、Lean 向け生成の有無は未確認。
+- 対象 ISA を RISC-V とするか自体が未決定であり、本節は
+  その決定を先取りしない。
+
+未調査リスト（seL4、Lean 4、CakeML、CompCert、F*/Low*、
+WebAssembly、TLA+、RISC-V形式仕様）は本節で一巡する。
+Rust の所有権／借用検査の一次情報調査は未実施として残る。
+未確認のまま主張しない。
