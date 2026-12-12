@@ -396,5 +396,14 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 69,
+  "claim": "Decoder padding rule generalised to every program (lane 1 round 95, proofs/AxiomProofs/DecoderPaddingGeneral.lean; R73-2 follow-up, lane 3 round 73, lane 2 round 78): the phantom-window table lane 2 pinned for C only (k = 1..4 none, k = 5 one phantom, k = 6..9 none, k = 10 two phantoms) now holds for ALL programs as theorems over encodeCode code: 1..4 trailing zero bits always decode to none; exactly 5 always decode as code ++ [.pushNat 0]; 6..9 always decode to none; exactly 10 always decode as code ++ [.pushNat 0, .pushNat 0]. Proved via fuel-indexed lemmas about decodeCodeFuel (following decodeCodeFuel_encodeCode in src/AxiomVM/Encoding.lean), plus encodeCode_length_ge (an encoding is at least as long as its program) and a local replicate_add' (no List.replicate_add in this toolchain's core library). Lean 4.36.0, lake env lean exit 0, no warnings; all four theorems depend on [propext, Quot.sound] only; no sorryAx. NOT claimed: the full 5*m+r characterisation for arbitrary m; that no Raw compiles to code ++ [.pushNat 0] (unproven); guest-side decoding repo-external (R68-3). The design decision (strip padding at transport vs reject in decoder, proposal P lane 1 round 94 t11 seq537 §4) stays open for astra / Ren. Scope: host-side Lean checks only; no src/ change, no verifier or trust-boundary change; the current gate is not replaced.",
+  "theorem": "AxiomProofs.DecoderPaddingGeneral.decodeCode_trailing_zeros_lt5_none, AxiomProofs.DecoderPaddingGeneral.decodeCode_trailing_5zeros_one_phantom, AxiomProofs.DecoderPaddingGeneral.decodeCode_trailing_zeros_6to9_none, AxiomProofs.DecoderPaddingGeneral.decodeCode_trailing_10zeros_two_phantoms",
+  "axioms": [
+   "propext",
+   "Quot.sound"
+  ]
  }
 ]
