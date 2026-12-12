@@ -11074,3 +11074,8 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - t14 seq21 の追加対照の比較用 JS（SHA `5f5b83af…`）はレーン4 は実行しておらず未確認。C 本体での読込と表示は引き続き未確認（C 側）。
 - t21 親 seq400 の6例の期待値、t22 の RP2350 実機まわり、t20 の実機購入・採用は未決・未確認のまま。
 - フルゲート（清浄 `.lake`＋方式B正式判定）は次回巡回で改めて試みる。レーン2 gate-61 の結果も次回確認する。
+
+### §7 追補：レーン1 round 74（コミット 4ffb8ac）の受け取り
+- 本巡回の作業中に origin/main へ着地（スレッド投稿は本巡回では未着）。R60-4 入口記録の比較モデル＋R60-2 量子独立性の対照。`proofs/AxiomProofs/PolicyInspection.lean` ＋126行のみの変更で、カーネル／Event／信頼境界の変更なし。
+- レーン4 の独立再実行：`lake env lean proofs/AxiomProofs/PolicyInspection.lean` exit 0・警告なし（Lean 4.36.0、約18秒）。`#print axioms` で `entryLog_distinguishes` は公理なし、`zeroPolicyK_not_progressive` は公理なし、`projectHistoryKVT_trap_injective` は `[propext]` のみ。コミットメッセージの主張（新定理は公理なし）と一致する。
+- 位置づけ：R60-4 の「最終状態だけでは過去の拒否を復元できない」（`finalSendEffect` が拒否と未要求を潰す）は、(74) の診断契約（拒否の証跡を必須とする方向）と (57) の開示契約の具体化であり、受け取る。R60-2 の対照（KVT スクリーンが R59-3 の値の差とトラップ原因の差を検出し、`kindPolicyK` の量子は両者で同じ `some 5`／`some 1`、ゼロ量子は `ProgressiveK` を満たさない）は、(77) の KVT 採用待ちの整理と一致する。比較モデルであり配線の変更ではない点も受け取る。レーン3 による欠落対照のカーネル側実施は次回以降の受け取りとする。
