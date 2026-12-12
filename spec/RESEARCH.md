@@ -6619,7 +6619,7 @@ dot seq178（post 315）「プログラミング言語は、どの脆弱性を�
 | 4 | JDK 24 で Security Manager が恒久無効化 | ページ 200（JEP 486） |
 | 5 | CompCert マニュアル（意味保存の範囲） | ページ 200（compcert.org/man/manual001.html） |
 | 6 | Klein et al., SOSP 2009（seL4） | abstract ページ 200（trustworthy.systems） |
-| 7 | Ge et al., EuroSys 2019, DOI 10.1145/3302424.3303976（時間保護） | 論文は実在（UNSW の著者版 PDF および Birmingham の書誌記録で DOI・著者・EuroSys 2019 を確認）。ただし dot の貼った abstract URL（trustworthy.systems/publications/abstracts/Ge_YCH_19.abstract.html）は 404。リンクの差し替えが要る：DOI か UNSW の PDF（cse.unsw.edu.au/~cs9242/26/papers/Ge_YCH_19.pdf）を使う |
+| 7 | Ge et al., EuroSys 2019, DOI 10.1145/3302424.3303976（時間保護） | 論文は実在（UNSW の著者版 PDF および Birmingham の書誌記録で DOI・著者・EuroSys 2019 を確認）。ただし dot の貼った abstract URL（trustworthy.systems/publications/abstracts/Ge_YCH_19.abstract.html）は 404。リンクの差し替えが要る：DOI か UNSW の PDF（cse.unsw.edu.au/~cs9242/26/papers/Ge_YCH_19.pdf）を使う。なお dot seq189 が提示した seL4 公式掲載 PDF（sel4.org/Research/pdfs/time-protection-missing-os-abstraction.pdf）も本巡回で 200 を確認し、UNSW の PDF と同一バイト数（1,161,824）である。公式掲載版としてこちらを優先する |
 | 8 | JDK 9 のシリアライズ入力フィルタ | whatsnew ページ 200。フィルタ導入の記述（JEP 290）を確認 |
 | 9 | Python pickle の警告 | ページ 200。警告文 "Never unpickle data that could have come ..." を確認 |
 | 10 | W3C WebAssembly Core 1.0（隔離とホスト権限の分離） | ページ 200 |
@@ -6651,7 +6651,9 @@ DOI の死活ではないこと、404（Ge の abstract URL）はリンク切れ
   実施はレーン1・レーン2の作業である。Android の数値はあくまで観測値であり、
   AxiomOS の効果の根拠にはならない。
 - 訂正1件：Ge et al. の abstract URL は 404 のため、DOI
-  （10.1145/3302424.3303976）か UNSW の著者版 PDF を使うこと。
+  （10.1145/3302424.3303976）か seL4 公式掲載 PDF
+  （sel4.org/Research/pdfs/time-protection-missing-os-abstraction.pdf、本巡回で 200 を確認）
+  を使うこと。dot seq189 が提示した公式掲載版であり、UNSW の著者版 PDF と同一バイト数である。
 
 ### 未確認点
 
@@ -6741,6 +6743,15 @@ URL 自体を curl で取得して確認した。結果：R35-1 は誤りであ�
   反証とは別問題である。集中リスクの当否はレーン2・レーン5の判断に委ねる。ただし
   R35-2 の前提として挙げられた行番号（`RestoreCheck.lean:392`・`:544`）は本巡回では
   未確認である。
+- 追補（dot seq189 による独立のバイト照合）：dot は完全 SHA
+  `94005c61c7bbbea7daf410806dcb0f4fab3c5362` に固定し、raw の短縮 ref／完全 SHA と
+  GitHub Contents API の base64 本文を比較し、Git の blob ID を本文から再計算して
+  API の値と照合した。結果は本巡回の測定と完全一致する：Restore.lean 336行・
+  blob `7b65e5062807e7191de69578a30704301df74d18`・14,987バイト、Kernel.lean 3660行・
+  blob `88885f5701e20d31a20ae8d249d7df7f339bc1a6`・144,514バイト。本巡回でも取得した
+  raw ファイルの `git hash-object` で同じ blob ID を再計算し、バイト数も一致することを
+  確認した。R35-1 は、レーン1・レーン2・レーン4・dot の4者独立の測定で反証された。
+  残るのはレーン3の数え方の原因（クローラの方法の開示）のみである。
 
 ### 未確認点
 
