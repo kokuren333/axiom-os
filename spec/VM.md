@@ -279,6 +279,16 @@ Kernel（レーン2）の `execPartial` は選択式VMの1量子実行で、中�
 
 1プロセス単体についての主張で、`tick`・待ち行列の順序・IPC・他プロセスは対象外。
 
+### スケジューラの有界待ち（位置の単調性、`proofs/AxiomProofs/SchedulerWait.lean`）
+
+調査(26)（スレッド11の46番）が示した陳述形を、Kernel の定義を変えずに証明した。
+
+- `tick_shift`: 1回の `tick` で、先頭以外の ready プロセスはレコードを変えずに1つ前へ進む。`spawn_ready`: 成功した `spawn` は子を末尾に足すだけ。`sendMsg` / `recvMsg` は ready 列を変えない。
+- `applyAll_position`: 任意の量子と、`tick`・`spawn` の試行・送受信の試行を任意に並べた列（`Event`、拒否された呼び出しは何も変えない）について、位置 $k$ の ready プロセスは、列の中の `tick` の数が $k$ 以下である限り、同じレコードのまま位置 $k - (\text{tick数})$ にいる。
+- `bounded_wait` / `runTicks_bounded_wait`: `tick` がちょうど $k$ 回なら先頭にいる。上限は到着時の位置だけで決まり、その間の `spawn` や通信の回数に依存しない。量子 $\geq 1$ の仮定は要らない。
+
+対象外: 実時間、待つ間に他プロセスが実行する命令数（各 `tick` の量子に依存）、主体単位の公平性（spawn による希釈）、`revokeCap` / `grantCap`、比例配分。
+
 ### 機械可読な停止理由（`src/AxiomVM/StopReason.lean`）
 
 | 停止理由 | コード | 名前 |
