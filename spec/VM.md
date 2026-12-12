@@ -336,6 +336,8 @@ Kernel の定義、`checkBoot` / `admitBoot`、検証器は変えていない。
 
 **送信を sendWire に移しても対象は狭まらない（`proofs/AxiomProofs/SchedulerWaitWire.lean`、スレッド11の93番の項目2）。** `Event` と `applyAll` は変えず、生の送信と `sendWire` の両方を持つ `EventW` を別に置いた。`bounded_waitW`: tick・spawn・生送信・`sendWire`・受信を任意に混ぜても、位置 `k` のプロセスは tick がちょうど `k` 回で先頭に来て、記録は同じ。`applyAllW_toW` / `ticksW_toW`: 旧 `Event` は同じ結果・同じ tick 数で埋め込めるので、旧定理は `sendWire` を含まない特別な場合（`bounded_wait_via_W`）。移行が「置き換え」でも「並置」でも有界待ちの範囲は保たれる。ただしこれは待ち順の定理についてで、置き換えが配送まで同じという主張ではない（反証R19-2の指摘どおり）。置き換え `Event.toWire`（生の送信を `sendWire` に）で変わるのは、符号化できない値の拒否だけ。`sendWire_apply_refused`: 拒否された送信は状態を変えず、理由は `out_of_range`。`rejectsW` は実行中の拒否を順に並べて見えるようにし、`applyAllW_toWire`: 拒否が一つもなければ置き換えた実行は旧実行と状態まで一致する（`ticksW_toWire` で tick 数も同じ）。権能なしなど状態による失敗は両経路で同じ（`sendWire_eq_sendMsg_of_pack`）。拒否を実行の記録に残すかどうか（カーネルの事象記録の変更）はレーン2と Ren の判断で、ここでは記録を外から計算できることまでを示した。対象外は従来どおり、準備列の権能リストを書き換える `grantCap` / `revokeCap` と公開層の `grantDelegated` / `revokeHeldCap`（位置は変わらないが記録が変わる）。
 
+**送信の適用が拒否を返す（`proofs/AxiomProofs/WireVerdict.lean`、レーン3第20回 R20-6）。** `EventW.apply` は状態だけを返すので、事象を1件ずつ適用するホストには拒否された送信が「状態が変わらなかった」ことしか見えず、権能なし・キュー満杯など状態による拒否はどの経路でも見えなかった。`EventW.applyV` は `EventW.apply` と同じ状態に加えて `Outcome`（`done`、または `refused r`）を返す。`r` は値だけで決まる入力拒否の理由（`some .outOfRange`）で、状態による拒否は `none`。`applyV_fst`: 状態は `EventW.apply` と同じ。`applyV_refused_keeps`: 拒否された事象は状態を変えない。`applyV_input_iff`: `refused (some r)` になるのは `EventW.reject = some r` のときちょうど。`applyAllV_fst` / `applyAllV_inputs`: 実行全体でも最終状態は `applyAllW` と同じで、入力拒否の理由を順に並べると `rejectsW` に一致する。`EventW.apply` と `applyAllW` は変えていない。未主張: `refused none` はどの状態条件で失敗したかを区別しない（診断の設計、スレッド11の56・59番に属する）。カーネルの事象記録に結果を残すかはレーン2と Ren の判断。
+
 ### 機械可読な停止理由（`src/AxiomVM/StopReason.lean`）
 
 | 停止理由 | コード | 名前 |
@@ -393,6 +395,7 @@ Kernel の定義、`checkBoot` / `admitBoot`、検証器は変えていない。
 - `runDigestKeyed`: ダイジェストを鍵に含める比較モデル。`digestKeyed_accepts_conflict`: 同じ手の違う結果を2件目として受理する（21番の比較結果を定理にした）。
 - `duplicate_same_result`: 「重複」判定が同じ結果を意味するのは、ダイジェストが結果に対して単射のときだけ。`collision_hides_conflict`: 単射でなければ、本当の衝突が黙って重複扱いになる。暗号学的ハッシュの衝突困難性は計算量の仮定で、Lean では証明できない。
 - `receiveSeq` / `runSeq`: セッションごとに最後の手番号とダイジェストだけを持つ変種。確定時の手番号は直前の番号に1を足したもの（`TurnModel.advance`）なので、新しい結果には `turn = last + 1` を求められる。記録はセッション数に比例し、保持期間が要らず、古い手（`stale`）と飛ばした手（`gap`）も区別できる。`runSeq_accepted_nodup`: 同じ（セッション, 手番号）を2回受理しない。
+- `receiveSeqFrom` / `runSeqFrom`（`proofs/AxiomProofs/NotifyFrom.lean`、レーン3第20回 R20-3）: `receiveSeq` は初回の手を番号を問わず受理するので、手5から始まったセッションでは0〜4がずっと `stale` になり、飛ばした先頭部分が `gap` として出ない。`receiveSeqFrom start` はセッション `s` の初回の手を `start s` に固定し、新しいセッションでは `start s` だけを受理、それより前は `stale`、後は `gap` を返す。初回受理の後は `receiveSeq` と同じで、`receiveSeq` 自体は変えていない。開始番号を定数0ではなくセッションの関数にしたのは、TurnModel の手番号がホストの選ぶスナップショット `p` から始まり、確定する手は `p.turn + 1` だから（`src/AxiomVM/Turn.lean` の `settle`）。`runSeqFrom_nodup`: 同じ（セッション, 手番号）を2回受理しない。`runSeqFrom_ge_start`: 受理した手はそのセッションの開始番号以上。`runSeqFrom_prefix`: ある手を受理していれば、そのセッションの開始番号からその手までをすべて受理している（飛ばした先頭部分は残らない）。未主張: セッションを開くときに開始番号を記録して受信側に渡すのはホストの義務で、モデル外。
 
 未主張: 同じ盤面から二つのセッションを始めた場合（分岐）、どちらの受信器も両方を受理する。鍵のセッションIDが盤面の系列ごとに一意であることは、ホスト側の義務として残る。`TurnModel` の確定と通知発行が同じ原子操作であることはモデル外。
 

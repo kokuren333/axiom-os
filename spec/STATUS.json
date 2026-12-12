@@ -473,6 +473,13 @@
       ]
     },
     {
+      "claim": "applying an event reports whether it was refused (proofs/AxiomProofs/WireVerdict.lean, lane 5; lane 3 round 20 R20-6; EventW.apply and applyAllW unchanged): EventW.applyV returns EventW.apply's state (applyV_fst) and an Outcome, done or refused r, where r is the input reason when the value alone decides it and none for a shared-state refusal; a refused event keeps the state (applyV_refused_keeps); refused (some r) exactly when EventW.reject = some r (applyV_input_iff); over a run applyAllV gives applyAllW's final state (applyAllV_fst) and its input reasons in order are rejectsW (applyAllV_inputs). Not decided: which shared-state condition failed (diagnostics design, thread 11 seq 56 / 59); recording outcomes in the kernel log (lane 2 and Ren)",
+      "theorem": "AxiomVM.Kernel.Outcome / EventW.applyV / applyV_fst / applyV_refused_keeps / applyV_input_iff / applyV_input / applyAllV / applyAllV_fst / applyAllV_length / applyAllV_inputs",
+      "axioms": [
+        "propext"
+      ]
+    },
+    {
       "claim": "bounded waiting with both send paths (proofs/AxiomProofs/SchedulerWaitWire.lean, lane 5; thread 11 seq 93 item 2; Event, applyAll and Kernel unchanged): EventW has tick, spawn, raw send, sendWire and receive; for any interleaving, a ready process at position k is at the head with its record unchanged after exactly k ticks (bounded_waitW, applyAllW_position). The old Event embeds with the same result and tick count (applyAllW_toW, ticksW_toW), so the existing bounded_wait is the special case without sendWire (bounded_wait_via_W): moving the send event to sendWire, or keeping both, does not narrow the theorem. This is about waiting, not delivery (Lane 3 R19-2): replacing raw sends by wire sends (Event.toWire) changes only the refusal of unpackable values, which keeps the state and is listed with its reason by rejectsW (sendWire_apply_refused); with no refusal the replaced run equals the old run state for state, with the same ticks (applyAllW_toWire, ticksW_toWire, sendWire_eq_sendMsg_of_pack). Not covered: grantCap / revokeCap / grantDelegated / revokeHeldCap, which rewrite ready records' capability lists",
       "theorem": "AxiomVM.Kernel.sendWire_ready / EventW / applyAllW / ticksW / Event.toW / applyAllW_toW / ticksW_toW / nonTickW_ready / applyAllW_position / bounded_waitW / bounded_wait_via_W / Event.toWire / EventW.reject / rejectsW / sendWire_eq_sendMsg_of_pack / sendWire_apply_refused / applyAllW_toWire / ticksW_toWire",
       "axioms": [
@@ -514,6 +521,14 @@
         "propext",
         "Quot.sound",
         "Classical.choice (runKeyed_accepted_nodup, digestKeyed_accepts_conflict and collision_hides_conflict, through simp and decide); duplicate_same_result uses no axioms"
+      ]
+    },
+    {
+      "claim": "receiver with a per-session start turn (proofs/AxiomProofs/NotifyFrom.lean, lane 5; lane 3 round 20 R20-3; receiveSeq unchanged): receiveSeq accepts any first turn, so a session first seen at turn 5 leaves turns 0-4 stale and never reports the skipped prefix as a gap; receiveSeqFrom start fixes the first turn of session s to start s (a function of the session because a TurnModel turn begun from snapshot p commits turn p.turn + 1), accepting only start s on a fresh session, stale below and gap above, and receiveSeq afterwards (receiveSeqFrom_fresh, receiveSeqFrom_known); from an empty store runSeqFrom accepts no (session, turn) twice (runSeqFrom_nodup), only turns at or above the session's start (runSeqFrom_ge_start), and no skipped prefix: an accepted turn implies every turn of that session from its start up to it was accepted (runSeqFrom_prefix). Not modelled: recording the start when a session is opened (host obligation)",
+      "theorem": "AxiomProofs.NotifyDedup.receiveSeqFrom / receiveSeqFrom_fresh / receiveSeqFrom_known / runSeqFrom / runSeqFrom_inv / runSeqFrom_nodup / runSeqFrom_ge_start / runSeqFrom_prefix",
+      "axioms": [
+        "propext",
+        "Quot.sound"
       ]
     },
     {
