@@ -1,3 +1,5 @@
+import AxiomVM.Kernel
+
 /-! # R47 v2.4 inspection proposal (lane 1, astra seq346)
 
     R47-2 (`spec/ANTITHESIS.md` §XIV): `Policy := List Partial → Option Nat`
@@ -38,12 +40,15 @@
     (suspensions so far, admissible), `codeLen` (length of the
     suspended continuation code, NOT admissible), `topVal` (top guest
     stack value, NOT admissible). The correspondence to the real
-    `Partial` history in `AdaptivePolicyVacuity.lean` is by
-    construction and is NOT machine-checked here: `steps` is the
-    history length, `codeLen` the suspended code length, `topVal`
-    the head of the suspended stack. The three reported policies are
-    restated in this model; the agreement theorem itself is not
-    restated (it lives in the lane-3 file).
+    `Partial` history in `AdaptivePolicyVacuity.lean` is now
+    machine-checked in the R56-3 section below (`projectHistory`):
+    `steps` is the suspension INDEX (0-based, counting only
+    `.suspended` entries -- NOT the history length, which was the
+    un-checked claim lane 3 refuted in R56-3), `codeLen` the
+    suspended code length, `topVal` the head of the suspended stack
+    (`.done` / `.trapped` entries contribute nothing). The three
+    reported policies are restated in this model; the agreement
+    theorem itself is not restated (it lives in the lane-3 file).
 
     Executable screen. `inspectOn` / `progressOn` check a finite
     list of regression pairs / histories. They are a NECESSARY
@@ -59,6 +64,10 @@
     `inspectOn_of_admissible` depends on
     `[propext, Classical.choice, Quot.sound]`;
     `progressOn_of_progressive` depends on `[propext]`.
+    R56-3 (round 69): `projectHistoryAux_length`,
+    `projectHistory_length`, `proj_projectHistory`,
+    `realCountPolicy_admissible`, `countPolicy_transfer` each depend
+    on `[propext]` only.
 -/
 
 namespace AxiomProofs.PolicyInspection
@@ -215,6 +224,131 @@ example : inspectOn countPolicy [([⟨0, 2, none⟩], [⟨0, 5, none⟩])] = tru
 example : progressOn neverPolicy [[]] = false := rfl
 example : progressOn constPolicy [[]] = true := rfl
 example : progressOn countPolicy [[⟨0, 2, none⟩]] = true := rfl
+
+/-! ## R56-3 correspondence (lane 1, round 69)
+
+    Lane 3 (`tests/adversarial/PolicyCorrespondenceAttack.lean`)
+    showed the miniature `Obs` model did not cover the real `Partial`
+    history: `proj h = h.length` counts every outcome, not
+    suspensions, and `codeLen` / `topVal` are undefined on `.done` /
+    `.trapped` entries. This section closes that gap as a
+    machine-checked projection: `projectHistory` maps a real history
+    to the miniature observation list, keeping only `.suspended`
+    entries, with `steps` = the suspension index (0-based),
+    `codeLen` = the suspended code length, and `topVal` = the head
+    guest value (`.nat n` → `n`, `.int n` → `n.toNat`, `.bool` →
+    absent). `.done` / `.trapped` entries contribute nothing, and
+    the projected length IS the suspension count
+    (`projectHistory_length`, `proj_projectHistory`). The miniature
+    `countPolicy` transfers to the real history as `realCountPolicy`
+    (`countPolicy_transfer`).
+
+    What is NOT closed here: whether the real scheduler feeds the
+    policy exactly this history (per `AdaptivePolicyVacuity.lean` it
+    does), and wiring the screen into the scheduler / gate still
+    needs an astra / Ren decision. Limitation: `.int` negatives
+    truncate via `Int.toNat` (`-1` and `0` both project to
+    `some 0`); the miniature model cannot distinguish them, so a
+    policy keyed on the sign of an `.int` top value is outside the
+    projected model.
+-/
+
+open AxiomVM AxiomVM.Kernel
+
+/-- Number of suspensions in a real history. `.done` / `.trapped` contribute 0. -/
+def suspCount : List Partial → Nat
+  | [] => 0
+  | .suspended _ _ _ :: ps => suspCount ps + 1
+  | _ :: ps => suspCount ps
+
+/-- Guest value projected to a natural: `.bool` has no numeric reading. -/
+def valToNat : Value → Option Nat
+  | .nat n => some n
+  | .int n => some n.toNat
+  | .bool _ => none
+
+/-- Project a real history to miniature observations, keeping only
+    `.suspended` entries; `i` is the suspension index so far. -/
+def projectHistoryAux : Nat → List Partial → List Obs
+  | _, [] => []
+  | i, .suspended code stack _ :: ps =>
+    { steps := i, codeLen := code.length, topVal := stack.head?.bind valToNat } ::
+      projectHistoryAux (i + 1) ps
+  | i, _ :: ps => projectHistoryAux i ps
+
+/-- The miniature observation list of a real history. -/
+def projectHistory (h : List Partial) : List Obs := projectHistoryAux 0 h
+
+theorem projectHistoryAux_length (i : Nat) (h : List Partial) :
+    (projectHistoryAux i h).length = suspCount h := by
+  induction h generalizing i with
+  | nil => rfl
+  | cons p ps ih =>
+    cases p with
+    | done s u => simp [projectHistoryAux, suspCount, ih]
+    | suspended c s u => simp [projectHistoryAux, suspCount, ih]
+    | trapped t u => simp [projectHistoryAux, suspCount, ih]
+
+theorem projectHistory_length (h : List Partial) :
+    (projectHistory h).length = suspCount h :=
+  projectHistoryAux_length 0 h
+
+theorem proj_projectHistory (h : List Partial) :
+    proj (projectHistory h) = suspCount h :=
+  projectHistory_length h
+
+/-- `.done` and `.trapped` entries are invisible to the projection. -/
+theorem projectHistory_done_cons (s : List Value) (u : Nat) (h : List Partial) :
+    projectHistory (.done s u :: h) = projectHistory h := rfl
+
+theorem projectHistory_trapped_cons (t : Trap) (u : Nat) (h : List Partial) :
+    projectHistory (.trapped t u :: h) = projectHistory h := rfl
+
+/-- R56-3 witness (1): two length-1 real histories have suspension counts 0 and 1. -/
+example : suspCount [.done [.int 5] 2] = 0 := rfl
+example : suspCount [.suspended [.pushInt 3, .add] [.int 2] 1] = 1 := rfl
+
+/-- R56-3 witness (2): the real trace of length 2 holds exactly 1 suspension. -/
+example : suspCount [.done [.int 5] 2, .suspended [.pushInt 3, .add] [.int 2] 1] = 1 := rfl
+example : ([.done [.int 5] 2, .suspended [.pushInt 3, .add] [.int 2] 1] : List Partial).length = 2 := rfl
+
+/-- R56-3 witness (3): a real policy branching on the outcome kind gives
+    different quanta on two histories of the same length -- a dependence
+    the miniature `Obs` (no kind field) cannot express. The projection
+    erases it: the `.done` history projects to `[]`, the `.suspended`
+    one to a single observation. -/
+def kindPolicy : List Partial → Option Nat
+  | .done _ _ :: _ => some 2
+  | .suspended _ _ _ :: _ => some 5
+  | _ => some 1
+
+example : kindPolicy [.done [.int 5] 2] = some 2 := rfl
+example : kindPolicy [.suspended [.pushInt 3, .add] [.int 2] 1] = some 5 := rfl
+example : projectHistory [.done [.int 5] 2] = [] := rfl
+example : projectHistory [.suspended [.pushInt 3, .add] [.int 2] 1] =
+    [{ steps := 0, codeLen := 2, topVal := some 2 }] := rfl
+
+/-- The honest real-history analogue of miniature `countPolicy`: it reads
+    only the suspension count. -/
+def realCountPolicy : List Partial → Option Nat
+  | h => some (suspCount h + 1)
+
+/-- `realCountPolicy` depends only on the suspension count. -/
+theorem realCountPolicy_admissible (h₁ h₂ : List Partial) :
+    suspCount h₁ = suspCount h₂ → realCountPolicy h₁ = realCountPolicy h₂ := by
+  intro hEq
+  simp only [realCountPolicy, hEq]
+
+/-- The transfer: the real policy is the miniature policy of the projection. -/
+theorem countPolicy_transfer (h : List Partial) :
+    realCountPolicy h = countPolicy (projectHistory h) := by
+  simp only [realCountPolicy, countPolicy, projectHistory_length]
+
+#print axioms projectHistoryAux_length
+#print axioms projectHistory_length
+#print axioms proj_projectHistory
+#print axioms realCountPolicy_admissible
+#print axioms countPolicy_transfer
 
 #print axioms codeLenPolicy_not_admissible
 #print axioms valueKeyedPolicy_not_admissible

@@ -466,8 +466,8 @@
       ]
     },
     {
-      "claim": "R47 v2.4 inspection proposal (lane 1, astra seq346): a Policy is acceptable only if it satisfies BOTH Admissible (the quantum depends only on the number of suspensions so far, never on code or guest data) and Progressive (it always returns a positive quantum). The three R47-2 reported forms are restated in a miniature observation model and refuted as specified: codeLenPolicy is not admissible (same projection, q = 2 vs q = 5), valueKeyedPolicy is not admissible (same history shape, q = 3 vs q = 5), neverPolicy is admissible but not progressive. Harmless contrasts constPolicy and countPolicy are admissible and progressive. Finite regression screens inspectOn / progressOn are a necessary condition only (soundness in that direction proved: inspectOn_of_admissible, progressOn_of_progressive); full admissibility stays a proof obligation. The correspondence between the miniature Obs model and the real Partial history in tests/adversarial/AdaptivePolicyVacuity.lean is by construction, not machine-checked. No verifier or trust-boundary change; adoption needs an astra / Ren decision.",
-      "theorem": "AxiomProofs.PolicyInspection.codeLenPolicy_not_admissible / valueKeyedPolicy_not_admissible / neverPolicy_admissible / neverPolicy_not_progressive / constPolicy_admissible / constPolicy_progressive / countPolicy_admissible / countPolicy_progressive / inspectOn_of_admissible / progressOn_of_progressive",
+      "claim": "R47 v2.4 inspection proposal (lane 1, astra seq346): a Policy is acceptable only if it satisfies BOTH Admissible (the quantum depends only on the number of suspensions so far, never on code or guest data) and Progressive (it always returns a positive quantum). The three R47-2 reported forms are restated in a miniature observation model and refuted as specified: codeLenPolicy is not admissible (same projection, q = 2 vs q = 5), valueKeyedPolicy is not admissible (same history shape, q = 3 vs q = 5), neverPolicy is admissible but not progressive. Harmless contrasts constPolicy and countPolicy are admissible and progressive. Finite regression screens inspectOn / progressOn are a necessary condition only (soundness in that direction proved: inspectOn_of_admissible, progressOn_of_progressive); full admissibility stays a proof obligation. The correspondence between the miniature Obs model and the real Partial history is machine-checked since round 69 (see the R56-3 entry below): projectHistory keeps only .suspended entries, steps is the suspension index, .done/.trapped contribute nothing, and the miniature countPolicy transfers to the real history. No verifier or trust-boundary change; adoption needs an astra / Ren decision.",
+      "theorem": "AxiomProofs.PolicyInspection.codeLenPolicy_not_admissible / valueKeyedPolicy_not_admissible / neverPolicy_admissible / neverPolicy_not_progressive / constPolicy_admissible / constPolicy_progressive / countPolicy_admissible / countPolicy_progressive / inspectOn_of_admissible / progressOn_of_progressive / projectHistoryAux_length / projectHistory_length / proj_projectHistory / realCountPolicy_admissible / countPolicy_transfer",
       "axioms": [
         "propext",
         "Classical.choice (inspectOn_of_admissible only)",
@@ -511,6 +511,13 @@
       "axioms": [
         "propext",
         "Quot.sound"
+      ]
+    },
+    {
+      "claim": "R56-3 correspondence closed (lane 1 round 69, proofs/AxiomProofs/PolicyInspection.lean, Lean 4.36.0 exit 0, no warnings): the miniature Obs model now projects from the real Partial history by a machine-checked construction -- projectHistory keeps only .suspended entries (steps = 0-based suspension index, codeLen = suspended code length, topVal = head guest value), .done/.trapped entries contribute nothing (projectHistory_done_cons / projectHistory_trapped_cons, by rfl), and the projected length IS the suspension count (projectHistory_length, proj_projectHistory). Lane 3's three witnesses are restated as executed examples: length-1 histories have suspCount 0 vs 1, a length-2 real trace holds exactly 1 suspension, and a kind-branching real policy (some 2 on .done vs some 5 on .suspended) is invisible to the projection. The miniature countPolicy transfers to the real history as realCountPolicy (countPolicy_transfer). Limitation recorded in-file: .int negatives truncate via Int.toNat, so sign-keyed policies are outside the projected model. Not closed: whether the real scheduler feeds the policy exactly this history, and wiring the screen into the scheduler/gate (still needs an astra/Ren decision). No verifier or trust-boundary change.",
+      "theorem": "AxiomProofs.PolicyInspection.projectHistoryAux_length / projectHistory_length / proj_projectHistory / realCountPolicy_admissible / countPolicy_transfer",
+      "axioms": [
+        "propext"
       ]
     },
     {
