@@ -27,6 +27,10 @@ Consequences, proved in `proofs/AxiomProofs/Bounded.lean`:
   a semantic one.
 - Cap monotonicity: success at `cap` is success at every larger
   cap with the same value and remaining budget.
+- Budget monotonicity: granting `d` extra budget at the same cap
+  preserves the value and adds exactly `d` to the remaining
+  budget, so `runClosedStepsBounded` is monotone in both gate
+  parameters (budget and cap).
 
 Arithmetic is pre-checked (`checkedAdd` / `checkedSub` /
 `checkedMul`): each result is only formed in the branch where

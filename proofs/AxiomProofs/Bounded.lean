@@ -1191,6 +1191,368 @@ theorem hasType_runClosedStepsBounded_exists {maxWeight : Nat}
   refine ⟨budget, cap, v, ?_, e, he, hrel, herase⟩
   simp [runClosedStepsBounded, he, hbounded]
 
+/-- Budget monotonicity with exact remaining-budget offset for the
+magnitude-capped evaluator and loop together (strengthened to all
+`m ≤ b` as in the cap monotonicity proof).  The cap is fixed: every
+magnitude check that passed at budget `m` passes identically at
+`d + m`, because checks do not depend on the budget. -/
+private theorem evalBounded_loopBounded_mono_offset : ∀ (b : Nat),
+    (∀ (cap m : Nat), m ≤ b → ∀ {Γ : List Ty} {τ : Ty}
+      (e : Expr Γ τ) (env : VEnv Γ) {v : Value τ} {r : Nat}
+      {hr : r ≤ m},
+      evalBounded cap m e env = some (v, ⟨r, hr⟩) → ∀ (d : Nat),
+      evalBounded cap (d + m) e env = some (v, ⟨d + r, by omega⟩)) ∧
+    (∀ (cap m : Nat), m ≤ b → ∀ {Γ : List Ty} {τ : Ty}
+      (body : Expr (τ :: Γ) τ) (env : VEnv Γ) (k : Nat)
+      {v w : Value τ} {r : Nat} {hr : r ≤ m},
+      loopBounded cap body env k m v = some (w, ⟨r, hr⟩) →
+      ∀ (d : Nat),
+      loopBounded cap body env k (d + m) v =
+        some (w, ⟨d + r, by omega⟩)) := by
+  intro b
+  induction b with
+  | zero =>
+      constructor
+      · intro cap m hm Γ τ e env v r hr h d
+        obtain rfl : m = 0 := by omega
+        cases e <;> simp [evalBounded] at h
+      · intro cap m hm Γ τ body env k v w r hr h d
+        obtain rfl : m = 0 := by omega
+        cases k with
+        | zero =>
+            simp only [loopBounded, Option.map_eq_some_iff] at h
+            obtain ⟨x, hx, hxr⟩ := h
+            obtain ⟨rfl, -⟩ := checkMagnitude_some hx
+            simp only [Prod.mk.injEq, Subtype.mk.injEq] at hxr
+            obtain ⟨rfl, rfl⟩ := hxr
+            simp [loopBounded, hx]
+        | succ k => simp [loopBounded] at h
+  | succ n ih =>
+      obtain ⟨ihEval, ihLoop⟩ := ih
+      constructor
+      · intro cap m hm Γ τ e env v r hr h d
+        cases m with
+        | zero => cases e <;> simp [evalBounded] at h
+        | succ m =>
+            have hm' : m ≤ n := by omega
+            show evalBounded cap ((d + m) + 1) e env =
+              some (v, ⟨d + r, by omega⟩)
+            cases e with
+            | litNat k =>
+                simp only [evalBounded, Option.map_eq_some_iff] at h
+                obtain ⟨x, hx, hxr⟩ := h
+                obtain ⟨rfl, -⟩ := checkMagnitude_some hx
+                simp only [Prod.mk.injEq, Subtype.mk.injEq] at hxr
+                obtain ⟨rfl, rfl⟩ := hxr
+                simp [evalBounded, hx]
+            | litInt k =>
+                simp only [evalBounded, Option.map_eq_some_iff] at h
+                obtain ⟨x, hx, hxr⟩ := h
+                obtain ⟨rfl, -⟩ := checkMagnitude_some hx
+                simp only [Prod.mk.injEq, Subtype.mk.injEq] at hxr
+                obtain ⟨rfl, rfl⟩ := hxr
+                simp [evalBounded, hx]
+            | litBool k =>
+                simp only [evalBounded, Option.map_eq_some_iff] at h
+                obtain ⟨x, hx, hxr⟩ := h
+                obtain ⟨rfl, -⟩ := checkMagnitude_some hx
+                simp only [Prod.mk.injEq, Subtype.mk.injEq] at hxr
+                obtain ⟨rfl, rfl⟩ := hxr
+                simp [evalBounded, hx]
+            | var x =>
+                simp only [evalBounded, Option.map_eq_some_iff] at h
+                obtain ⟨y, hy, hyr⟩ := h
+                obtain ⟨rfl, -⟩ := checkMagnitude_some hy
+                simp only [Prod.mk.injEq, Subtype.mk.injEq] at hyr
+                obtain ⟨rfl, rfl⟩ := hyr
+                simp [evalBounded, hy]
+            | lam body =>
+                simp only [evalBounded, Option.some.injEq,
+                  Prod.mk.injEq, Subtype.mk.injEq] at h
+                obtain ⟨rfl, rfl⟩ := h
+                simp [evalBounded]
+            | app f a =>
+                simp only [evalBounded, Option.bind_eq_some_iff] at h
+                obtain ⟨a₁, hf, a₂, ha, hbody⟩ := h
+                obtain ⟨vf, ⟨b₁, hb₁⟩⟩ := a₁
+                obtain ⟨va, ⟨b₂, hb₂⟩⟩ := a₂
+                dsimp only at ha hb₂ hbody
+                cases vf with
+                | closure env' body =>
+                    cases hb : evalBounded cap b₂ body
+                        (.cons va env') with
+                    | none => simp [hb] at hbody
+                    | some x =>
+                        obtain ⟨v', ⟨r', hr'⟩⟩ := x
+                        simp only [hb, Option.map_some,
+                          Option.some.injEq, Prod.mk.injEq,
+                          Subtype.mk.injEq] at hbody
+                        obtain ⟨rfl, rfl⟩ := hbody
+                        simp only [evalBounded, Option.bind_eq_some_iff]
+                        refine ⟨(.closure env' body,
+                            ⟨d + b₁, Nat.add_le_add_left hb₁ d⟩),
+                          ihEval cap m hm' f env hf d,
+                          (va, ⟨d + b₂, Nat.add_le_add_left hb₂ d⟩),
+                          ihEval cap b₁ (by omega) a env ha d, ?_⟩
+                        simp only [ihEval cap b₂ (by omega) body _
+                          hb d, Option.map_some]
+            | ite c t e =>
+                simp only [evalBounded, Option.bind_eq_some_iff] at h
+                obtain ⟨a₁, hc, hbranch⟩ := h
+                obtain ⟨vc, ⟨b₁, hb₁⟩⟩ := a₁
+                dsimp only at hbranch
+                cases vc with
+                | bool bb =>
+                    cases bb with
+                    | true =>
+                        cases hb : evalBounded cap b₁ t env with
+                        | none => simp [hb] at hbranch
+                        | some x =>
+                            obtain ⟨v', ⟨r', hr'⟩⟩ := x
+                            simp only [hb, Option.map_some,
+                              Option.some.injEq, Prod.mk.injEq,
+                              Subtype.mk.injEq] at hbranch
+                            obtain ⟨rfl, rfl⟩ := hbranch
+                            simp only [evalBounded,
+                              Option.bind_eq_some_iff]
+                            refine ⟨(.bool true,
+                                ⟨d + b₁, Nat.add_le_add_left hb₁ d⟩),
+                              ihEval cap m hm' c env hc d, ?_⟩
+                            rw [ihEval cap b₁ (by omega) t env hb d]
+                            simp
+                    | false =>
+                        cases hb : evalBounded cap b₁ e env with
+                        | none => simp [hb] at hbranch
+                        | some x =>
+                            obtain ⟨v', ⟨r', hr'⟩⟩ := x
+                            simp only [hb, Option.map_some,
+                              Option.some.injEq, Prod.mk.injEq,
+                              Subtype.mk.injEq] at hbranch
+                            obtain ⟨rfl, rfl⟩ := hbranch
+                            simp only [evalBounded,
+                              Option.bind_eq_some_iff]
+                            refine ⟨(.bool false,
+                                ⟨d + b₁, Nat.add_le_add_left hb₁ d⟩),
+                              ihEval cap m hm' c env hc d, ?_⟩
+                            rw [ihEval cap b₁ (by omega) e env hb d]
+                            simp
+            | add a b =>
+                simp only [evalBounded, Option.bind_eq_some_iff] at h
+                obtain ⟨a₁, ha, a₂, hb, hres⟩ := h
+                obtain ⟨va, ⟨b₁, hb₁⟩⟩ := a₁
+                obtain ⟨vb, ⟨b₂, hb₂⟩⟩ := a₂
+                dsimp only at hb hb₂ hres
+                cases va with
+                | int x =>
+                    cases vb with
+                    | int y =>
+                        simp only [Option.map_eq_some_iff] at hres
+                        obtain ⟨w, hw, hwr⟩ := hres
+                        simp only [Prod.mk.injEq,
+                          Subtype.mk.injEq] at hwr
+                        obtain ⟨rfl, rfl⟩ := hwr
+                        simp only [evalBounded, Option.bind_eq_some_iff]
+                        exact ⟨(.int x,
+                            ⟨d + b₁, Nat.add_le_add_left hb₁ d⟩),
+                          ihEval cap m hm' a env ha d,
+                          (.int y,
+                            ⟨d + b₂, Nat.add_le_add_left hb₂ d⟩),
+                          ihEval cap b₁ (by omega) b env hb d, by
+                          simp [hw]⟩
+            | sub a b =>
+                simp only [evalBounded, Option.bind_eq_some_iff] at h
+                obtain ⟨a₁, ha, a₂, hb, hres⟩ := h
+                obtain ⟨va, ⟨b₁, hb₁⟩⟩ := a₁
+                obtain ⟨vb, ⟨b₂, hb₂⟩⟩ := a₂
+                dsimp only at hb hb₂ hres
+                cases va with
+                | int x =>
+                    cases vb with
+                    | int y =>
+                        simp only [Option.map_eq_some_iff] at hres
+                        obtain ⟨w, hw, hwr⟩ := hres
+                        simp only [Prod.mk.injEq,
+                          Subtype.mk.injEq] at hwr
+                        obtain ⟨rfl, rfl⟩ := hwr
+                        simp only [evalBounded, Option.bind_eq_some_iff]
+                        exact ⟨(.int x,
+                            ⟨d + b₁, Nat.add_le_add_left hb₁ d⟩),
+                          ihEval cap m hm' a env ha d,
+                          (.int y,
+                            ⟨d + b₂, Nat.add_le_add_left hb₂ d⟩),
+                          ihEval cap b₁ (by omega) b env hb d, by
+                          simp [hw]⟩
+            | mul a b =>
+                simp only [evalBounded, Option.bind_eq_some_iff] at h
+                obtain ⟨a₁, ha, a₂, hb, hres⟩ := h
+                obtain ⟨va, ⟨b₁, hb₁⟩⟩ := a₁
+                obtain ⟨vb, ⟨b₂, hb₂⟩⟩ := a₂
+                dsimp only at hb hb₂ hres
+                cases va with
+                | int x =>
+                    cases vb with
+                    | int y =>
+                        simp only [Option.map_eq_some_iff] at hres
+                        obtain ⟨w, hw, hwr⟩ := hres
+                        simp only [Prod.mk.injEq,
+                          Subtype.mk.injEq] at hwr
+                        obtain ⟨rfl, rfl⟩ := hwr
+                        simp only [evalBounded, Option.bind_eq_some_iff]
+                        exact ⟨(.int x,
+                            ⟨d + b₁, Nat.add_le_add_left hb₁ d⟩),
+                          ihEval cap m hm' a env ha d,
+                          (.int y,
+                            ⟨d + b₂, Nat.add_le_add_left hb₂ d⟩),
+                          ihEval cap b₁ (by omega) b env hb d, by
+                          simp [hw]⟩
+            | lt a b =>
+                simp only [evalBounded, Option.bind_eq_some_iff] at h
+                obtain ⟨a₁, ha, a₂, hb, hres⟩ := h
+                obtain ⟨va, ⟨b₁, hb₁⟩⟩ := a₁
+                obtain ⟨vb, ⟨b₂, hb₂⟩⟩ := a₂
+                dsimp only at hb hb₂ hres
+                cases va with
+                | int x =>
+                    cases vb with
+                    | int y =>
+                        simp only [Option.some.injEq, Prod.mk.injEq,
+                          Subtype.mk.injEq] at hres
+                        obtain ⟨rfl, rfl⟩ := hres
+                        simp only [evalBounded, Option.bind_eq_some_iff]
+                        exact ⟨(.int x,
+                            ⟨d + b₁, Nat.add_le_add_left hb₁ d⟩),
+                          ihEval cap m hm' a env ha d,
+                          (.int y,
+                            ⟨d + b₂, Nat.add_le_add_left hb₂ d⟩),
+                          ihEval cap b₁ (by omega) b env hb d, rfl⟩
+            | eqNat a b =>
+                simp only [evalBounded, Option.bind_eq_some_iff] at h
+                obtain ⟨a₁, ha, a₂, hb, hres⟩ := h
+                obtain ⟨va, ⟨b₁, hb₁⟩⟩ := a₁
+                obtain ⟨vb, ⟨b₂, hb₂⟩⟩ := a₂
+                dsimp only at hb hb₂ hres
+                cases va with
+                | nat x =>
+                    cases vb with
+                    | nat y =>
+                        simp only [Option.some.injEq, Prod.mk.injEq,
+                          Subtype.mk.injEq] at hres
+                        obtain ⟨rfl, rfl⟩ := hres
+                        simp only [evalBounded, Option.bind_eq_some_iff]
+                        exact ⟨(.nat x,
+                            ⟨d + b₁, Nat.add_le_add_left hb₁ d⟩),
+                          ihEval cap m hm' a env ha d,
+                          (.nat y,
+                            ⟨d + b₂, Nat.add_le_add_left hb₂ d⟩),
+                          ihEval cap b₁ (by omega) b env hb d, rfl⟩
+            | «repeat» count step init =>
+                simp only [evalBounded, Option.bind_eq_some_iff] at h
+                obtain ⟨a₁, hc, a₂, hs, a₃, hi, hloop⟩ := h
+                obtain ⟨vc, ⟨b₁, hb₁⟩⟩ := a₁
+                obtain ⟨vs, ⟨b₂, hb₂⟩⟩ := a₂
+                obtain ⟨vi, ⟨b₃, hb₃⟩⟩ := a₃
+                dsimp only at hs hi hloop hb₂ hb₃
+                cases vc with
+                | nat k =>
+                    cases vs with
+                    | closure env' body =>
+                        cases hl : loopBounded cap body env' k b₃ vi with
+                        | none => simp [hl] at hloop
+                        | some x =>
+                            obtain ⟨v', ⟨r', hr'⟩⟩ := x
+                            simp only [hl, Option.map_some,
+                              Option.some.injEq, Prod.mk.injEq,
+                              Subtype.mk.injEq] at hloop
+                            obtain ⟨rfl, rfl⟩ := hloop
+                            simp only [evalBounded,
+                              Option.bind_eq_some_iff]
+                            refine ⟨(.nat k,
+                                ⟨d + b₁, Nat.add_le_add_left hb₁ d⟩),
+                              ihEval cap m hm' count env hc d,
+                              (.closure env' body,
+                                ⟨d + b₂, Nat.add_le_add_left hb₂ d⟩),
+                              ihEval cap b₁ (by omega) step env hs d,
+                              (vi,
+                                ⟨d + b₃, Nat.add_le_add_left hb₃ d⟩),
+                              ihEval cap b₂ (by omega) init env hi d,
+                              ?_⟩
+                            simp only [ihLoop cap b₃ (by omega) body
+                                env' k hl d, Option.map_some]
+      · intro cap m hm Γ τ body env k v w r hr h d
+        cases k with
+        | zero =>
+            simp only [loopBounded, Option.map_eq_some_iff] at h
+            obtain ⟨x, hx, hxr⟩ := h
+            obtain ⟨rfl, -⟩ := checkMagnitude_some hx
+            simp only [Prod.mk.injEq, Subtype.mk.injEq] at hxr
+            obtain ⟨rfl, rfl⟩ := hxr
+            simp [loopBounded, hx]
+        | succ k =>
+            cases m with
+            | zero => simp [loopBounded] at h
+            | succ m =>
+                have hm' : m ≤ n := by omega
+                show loopBounded cap body env (k + 1) ((d + m) + 1) v =
+                  some (w, ⟨d + r, by omega⟩)
+                simp only [loopBounded, Option.bind_eq_some_iff] at h
+                obtain ⟨x, hx, a₁, hbody, hloop⟩ := h
+                obtain ⟨rfl, -⟩ := checkMagnitude_some hx
+                obtain ⟨v', ⟨b₁, hb₁⟩⟩ := a₁
+                dsimp only at hloop
+                cases hl : loopBounded cap body env k b₁ v' with
+                | none => simp [hl] at hloop
+                | some x =>
+                    obtain ⟨w', ⟨r', hr'⟩⟩ := x
+                    simp only [hl, Option.map_some, Option.some.injEq,
+                      Prod.mk.injEq, Subtype.mk.injEq] at hloop
+                    obtain ⟨rfl, rfl⟩ := hloop
+                    simp only [loopBounded, Option.bind_eq_some_iff]
+                    refine ⟨_, hx, (v',
+                        ⟨d + b₁, Nat.add_le_add_left hb₁ d⟩),
+                      ihEval cap m hm' body _ hbody d, ?_⟩
+                    rw [ihLoop cap b₁ (by omega) body env k hl d]
+                    simp
+
+/-- Budget monotonicity for the magnitude-capped evaluator:
+granting `d` extra total-step budget at the same cap preserves
+the value and adds exactly `d` to the remaining budget.  A gate
+that raises the budget never revokes or changes a bounded result
+it already produced. -/
+theorem evalBounded_mono_offset {cap b : Nat} {Γ : List Ty}
+    {τ : Ty} (e : Expr Γ τ) (env : VEnv Γ) {v : Value τ}
+    {r : Nat} {hr : r ≤ b}
+    (h : evalBounded cap b e env = some (v, ⟨r, hr⟩)) (d : Nat) :
+    evalBounded cap (d + b) e env = some (v, ⟨d + r, by omega⟩) :=
+  (evalBounded_loopBounded_mono_offset b).1 cap b (Nat.le_refl b)
+    e env h d
+
+/-- Budget monotonicity, loop half. -/
+theorem loopBounded_mono_offset {cap b : Nat} {Γ : List Ty}
+    {τ : Ty} (body : Expr (τ :: Γ) τ) (env : VEnv Γ) (k : Nat)
+    {v w : Value τ} {r : Nat} {hr : r ≤ b}
+    (h : loopBounded cap body env k b v = some (w, ⟨r, hr⟩))
+    (d : Nat) :
+    loopBounded cap body env k (d + b) v =
+      some (w, ⟨d + r, by omega⟩) :=
+  (evalBounded_loopBounded_mono_offset b).2 cap b (Nat.le_refl b)
+    body env k h d
+
+/-- Bounded execution is monotone in both gate parameters:
+raising the budget by `d` and the cap to any `cap' ≥ cap`
+never revokes or changes a produced value. -/
+theorem runClosedStepsBounded_mono {maxWeight budget cap cap' : Nat}
+    (hcap : cap ≤ cap') {τ : Ty} {r : Raw} {v : Value τ}
+    (h : runClosedStepsBounded maxWeight budget cap τ r = some v)
+    (d : Nat) :
+    runClosedStepsBounded maxWeight (d + budget) cap' τ r =
+      some v := by
+  obtain ⟨e, hc, ⟨rem, hr, hb⟩, -, -, -, -, -, -⟩ :=
+    runClosedStepsBounded_some h
+  have hb' := evalBounded_mono_offset e .nil
+    (evalBounded_cap_mono hcap e .nil hb) d
+  simp [runClosedStepsBounded, hc, hb']
+
+
 end AxiomLang
 
 #print axioms AxiomLang.checkedMul_eq_checkMagnitude
@@ -1209,3 +1571,6 @@ end AxiomLang
 #print axioms AxiomLang.runClosedStepsBounded_int_some
 #print axioms AxiomLang.runClosedStepsBounded_none_iff
 #print axioms AxiomLang.hasType_runClosedStepsBounded_exists
+#print axioms AxiomLang.evalBounded_mono_offset
+#print axioms AxiomLang.loopBounded_mono_offset
+#print axioms AxiomLang.runClosedStepsBounded_mono
