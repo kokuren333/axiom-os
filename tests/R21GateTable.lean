@@ -21,6 +21,15 @@ shape at a size that fits on one line.
 | `ones21 99` (100 ones) | 299 | `none` (refused) | 199 instrs (push/add interleaved) | `code21`: 199 instrs (100 pushes, then 99 adds) | `true` | fuel 200, `maxStack` 200 | `finished = [(1, [.int 100])]` |
 | `ones21 7` (8 ones) | 23 | `none` (refused) | 15 instrs | `codeSmall`: 15 instrs (8 pushes, then 7 adds) | `true` | fuel 16, `maxStack` 9 | `finished = [(1, [.int 8])]` |
 
+Small example, pinned end to end (astra seq346 #7 — inspection result
+and compile output together, in one machine-checked equation): the
+gate-1000 inspection of `ones21 7` produces a typed expression whose
+`compile` output is exactly the 15-instruction interleaved list
+`codeSmallCompiled` below, and `tick` running that compiled code
+itself (not only the hand-built reordering) finishes at 8.  The large
+example keeps length-only pinning (the 199-instruction list is not
+written out); the small example carries the exact list.
+
 Notes, all machine-checked below except where stated:
 
 - The compiled code and the hand-built code differ in instruction
@@ -68,6 +77,38 @@ example : (checkClosedWeighted 1000 .int (ones21 99)).map
     (fun e => (compile e).map List.length) = some (some 199) := by decide
 example : (checkClosedWeighted 1000 .int (ones21 7)).map
     (fun e => (compile e).map List.length) = some (some 15) := by decide
+
+/-- Exact compile output of the gate-1000 inspection of `ones21 7`:
+    interleaved push/add (the `#eval` output of the probe, pinned here).
+    Same length and same result as the hand-built `codeSmall` below,
+    different instruction order. -/
+def codeSmallCompiled : List AxiomVM.Instr :=
+  [AxiomVM.Instr.pushInt 1, AxiomVM.Instr.pushInt 1, AxiomVM.Instr.add,
+   AxiomVM.Instr.pushInt 1, AxiomVM.Instr.add,
+   AxiomVM.Instr.pushInt 1, AxiomVM.Instr.add,
+   AxiomVM.Instr.pushInt 1, AxiomVM.Instr.add,
+   AxiomVM.Instr.pushInt 1, AxiomVM.Instr.add,
+   AxiomVM.Instr.pushInt 1, AxiomVM.Instr.add,
+   AxiomVM.Instr.pushInt 1, AxiomVM.Instr.add]
+
+-- Inspection result + compile output together (astra seq346 #7): one
+-- equation from the gate-1000 inspection to the exact instruction list.
+set_option maxRecDepth 10000 in
+example : (checkClosedWeighted 1000 .int (ones21 7)).map
+    (fun e => compile e) = some (some codeSmallCompiled) := by decide
+
+-- The compiled code itself runs to 8 under `tick` (same budget as the
+-- hand-built code: fuel 16, `maxStack` 9).
+def pSmallCompiled : Process :=
+  { pid := 1, code := codeSmallCompiled, env := [], stack := [], caps := [], maxStack := 9 }
+
+def stSmallCompiled : KernelState :=
+  { ready := [pSmallCompiled], finished := [], trapped := [], boxes := [],
+    capacity := 1, maxChannels := 1,
+    maxProcesses := 1, maxCode := 0, maxEnv := 0, maxStackLimit := 9, maxCaps := 0 }
+
+example : checkBoot stSmallCompiled = true := by decide
+example : (tick 16 stSmallCompiled).finished = [(1, [.int 8])] := by decide
 
 -- Small hand-built code: 8 pushes, then 7 adds; runs to 8.
 def codeSmall : List AxiomVM.Instr :=
