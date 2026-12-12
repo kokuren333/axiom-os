@@ -1,0 +1,37 @@
+{
+  "milestone": "M1-first-slice",
+  "lean_toolchain": "leanprover/lean4:v4.36.0",
+  "verified": [
+    {"claim": "type-safety (denotational, by intrinsic typing)",
+     "theorem": "AxiomLang.eval_type_safe",
+     "axioms": []},
+    {"claim": "determinism of evaluation",
+     "theorem": "AxiomLang.eval_deterministic",
+     "axioms": []},
+    {"claim": "bounded loop zero/successor unfolding",
+     "theorem": "AxiomLang.iterate_zero / iterate_succ / repeat_zero",
+     "axioms": []},
+    {"claim": "termination of evaluation (total structural recursion, kernel/termination-checker accepted)",
+     "theorem": "definition AxiomLang.Expr.eval",
+     "axioms": []}
+  ],
+  "unverified": [
+    "untyped surface syntax and parser (not built)",
+    "Proof Gate / elaborator from untrusted source (not built)",
+    "resource bounds: step count and memory (not modelled)",
+    "capabilities and permission model (not modelled)",
+    "VM / bytecode and semantic preservation (not built)",
+    "microkernel, IPC, scheduler (not built)",
+    "QEMU RISC-V bare metal (not built)",
+    "noninterference (not modelled)"
+  ],
+  "assumptions": [
+    "Lean 4 kernel soundness",
+    "specification definitions match intent (review, not proof)"
+  ],
+  "verification": {
+    "command": "./scripts/verify.sh",
+    "last_run": "2026-12-12",
+    "result": "lake build AxiomLang AxiomProofs exit 0; lean tests/Examples.lean exit 0; no sorry/admit in code (grep, comments excluded by review)"
+  }
+}
