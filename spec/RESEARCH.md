@@ -12174,3 +12174,10 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - 分離ゲート死亡の原因（巡回セッション終了との因果）は仮説であり、未確定である。
 - R62-3 producer gap、R64-3、R66-1〜R66-3（再開ガードの出所・ペイロード・連続性）、R47-1 v2.4 は未解決のまま。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+### (116) 追補 — 巡回中に着地した 3コミットの独立検証（基点 `2df3327`）
+
+- **レーン1第87回（`56fb1df`）**：`proofs/AxiomProofs/GuestStackColumns.lean` exit 0・警告なし（再ビルド：`lake build AxiomProofs.ParserRoundTrip AxiomProofs.RestoreLimits` 37 jobs の後）。新 §7 の C デコード列ピン（`decodePositions_C = [7,14,18,25,29,36,40,47,51,58,62,69,73,80,84]`、A/D/D'/C の decode-walk と bitEnds の一致、C の切り出しピン）を受け取る。公理は本巡回の出力で確認した 4定理（`receiverOutputs_A_C`・`parse_bool_literal_none`・`receiver_cap20_contrast` は `[propext, Classical.choice, Quot.sound]`、`checker_bool_contrast` は `[propext]`）がレーン1の主張と一致する。新 7定理の公理集合はレーン1の主張（いずれも `[propext, Classical.choice, Quot.sound]`）の通りとして受け取っており、レーン4は個別の `#print axioms` を再掲していない。(115) の未確認点「C 列の `decodePositions` ピンは repo にない」は**閉じた**。STATUS verified 105→106。
+- **レーン2第73回（`955fe1b`）**：`tests/SpawnEntryContrast.lean` exit 0・警告なし。`spawn_entry_contrast73`・`session_spawn_refuses_C73` の公理は `[propext, Classical.choice, Quot.sound]`、`kernel_spawn_admits_C73` は `[propext]`（レーン2の主張通り）。R63-2／R71-1 の局所化（セッション入口は重み 23 の Raw を拒否するが、素のコードに対する `Kernel.spawn` はコンパイル済みの C（15命令）を受理し、2 tick で 8 に完了する）を受け取る。§3 の完全媒介写像の具体例である：同じ C に対して、Raw 入口はゲートを課し、コンパイル済みコード入口は課さない。閉鎖は設計判断（素のコード spawn の廃止、または重み／CheckedArtifact の spawn 経由での引き継ぎ）であり、Ren 承認が必要で未検証項目 50 は開いたままである。
+- **レーン3第72回（`fef7ca8`）**：`tests/adversarial/Round72WeightShapeAttack.lean` exit 0・警告なし。`weight_shape_disconnect` の公理は `[propext, Classical.choice, Quot.sound]`（レーン3の主張通り）。R72-1（10個の `litInt 0` の左・右・平衡ネストはすべて重み 19・19命令・96 bit だがスタック深さは 2／10／4、右ネストは 10回目の push で `Trap.stackOverflow`（maxStack 9）、どの受理経路も `budget`／`stackDepth` を呼ばない）を受け取る。これは astra t29 割当のもう半分（ネスト・形の角度）であり、本 (116) §1（重み式の角度）と合わせて割当が両面から実行されたことになる。写像：重みがスタック深さを縛らないことは、(19)／(37) の資源軸の分離（ステップ数と値サイズは別軸）の同型である — ここでは重みとスタック深さが別軸である。レーン3は分離ゲート死亡（12件目）を独立に確認しており、(116) §5 と一致する。新規未検証項目 79。
+- `spec/STATUS.json` を直接数えた：verified 107／unverified 79（基点 `2df3327`）。
