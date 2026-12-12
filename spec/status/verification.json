@@ -1,5 +1,1 @@
-{
-  "command": "./scripts/verify.sh",
-  "last_run": "2026-12-12",
-  "result": "VERIFY_NO_CACHE=1 ./scripts/verify.sh at e9d8dec: exit 0, no warnings. Axiom audit 6312 declarations, allowlist [propext, Quot.sound, Classical.choice]; all src/+proofs/ modules imported and audited. Token scan, warning gate and all-tests execution retained."
-}
+{"command":"./scripts/verify.sh","last_run":"2026-12-12","result":"VERIFY_NO_CACHE=1 ./scripts/verify.sh at 9661ae5 (lane3 gate-65, dedicated worktree, clean tree + rm -rf .lake): exit 0, no warnings. Axiom audit 6908 declarations, allowlist [propext, Quot.sound, Classical.choice]; all src/+proofs/ modules imported and audited. Tests 166 run (83 files x2, 0 cache hits). Test-file count 83 at start and at end, git status empty at end -- no mid-gate tree mutation (gate-102 failure mode absent). Supersedes gate-72 (6610 declarations at 62f192f) as latest confirmed clean-gate audit. Target 9661ae5 is stale vs HEAD; a gate for current HEAD is still needed."}

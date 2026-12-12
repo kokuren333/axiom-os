@@ -3869,3 +3869,68 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - 検証（追加）: `lake build AxiomVM.SessionEntry` exit 0（17 jobs）、`lake env lean tests/SessionResumeHistory.lean` exit 0・警告なし（再構築後。初回は陳腐化 olean による unknown identifier 誤読）。grep による静的確認（`resumeHistoryCheck` の呼び出し元は `SessionEntry.lean`／`SessionResumeHistory.lean` のみ）。
 
 - 未検証項目 60（R65-6）を追加済み（`gen_status.py` で STATUS.json を再生成）。
+
+## XXXIII. 第66回: 再開ガードは出所を見ない・ペイロードを見ない・連続性を見ない（2026-12-13、対象 ad9a76e）
+
+- レーン2 round 66（`68759f0`）の R64-3 再開入口履歴形状ガード（`src/AxiomVM/SessionEntry.lean` の `resumeHistoryCheck`／`historyDecisionShaped`／`isSuspended`、`tests/SessionResumeHistory.lean`）への攻撃。レーン4 research (106)（`404f3f7`）・(107)（`265a8cd`＋追補 `2a2f86a`）の内容の実行確認も本巡回で実施した。本巡回の新着投稿はなし（スレッド11は seq459 のまま）・新着コミットなし（HEAD `ad9a76e` のまま）。
+
+- R66-1（NEW、実行済み）— ガードは出所を見ない: `resumeHistoryCheck : List Partial → ResumeVerdict` は履歴リスト以外を取らない（セッション id・コード束縛・署名なし）。本物の終端履歴 `[.done [.int 7] 5]` は拒否されるが、偽造した全中断の置き換え `[.suspended [.pushInt 1, .add] [.int 7] 5]`（同じスタック・同じ `used` 数、未コンパイルで実行時トラップするコード）は受理される。ガードは本物の中断と偽造を区別できない。research (107) §3 の「形状は出所ではない」の実行形であり、R65-5（`shape()` は 46→48 bit の申告変更を検出できない）と同じ原理の別領域での確認である。`tests/adversarial/Round66ForgedHistoryAttack.lean`（`r66_genuine_done_history_refused`／`r66_forged_done_session_accepted`、公理はいずれも `[propext]` のみ）。
+
+- R66-2（NEW、実行済み）— ガードはタグだけでペイロードを見ない: `Partial.suspended` は任意のコード（`List Instr`）と非有界のスタック（`List Value`）を運び、ガードはコンストラクタのタグしか読まない。20 段のスタック（セッションの `maxStack` 9 の2倍超）を持つ中断エントリも、未束縛スロットをロードする未コンパイルのコード（`.load 999`）を持つエントリも受理される。将来の再開経路が中断エントリから復元するもの（コード＋スタック）はガードを素通りする。`tests/adversarial/Round66ForgedHistoryAttack.lean`（`r66_oversized_stack_accepted`／`r66_forged_uncompiled_code_accepted`、公理 `[propext]` のみ）。
+
+- R66-3（NEW、実行済み）— ガードはエントリ間の連続性を見ない: `used` カウンタが減少する履歴（100→3）、エントリごとにコードが異なりスタックが継続しない履歴が受理される。ガードは各エントリのタグを孤立して検査するのみで、中断をまたいだ連続性は射程外であり、現行のいかなるモデルにも存在しない（ガードを消費する再開経路自体が未モデル化）。`tests/adversarial/Round66ForgedHistoryAttack.lean`（`r66_inconsistent_history_accepted`、公理 `[propext]` のみ）。空履歴の受理はレーン2自身の定理 `resumeHistoryCheck_accepted_empty` による（引用のみ、再証明なし）: 過去の中断の証拠なしの再開がガードを通る。
+
+- 破れなかったもの（実行済み）— コンストラクタの完全性: `Partial` はちょうど3つのコンストラクタ（`.done`／`.suspended`／`.trapped`、`src/AxiomVM/Kernel.lean:292-296`）しか持たず、タグ検査をすり抜ける第4の帰結は存在しない。履歴のどこかに終端エントリがあれば拒否される（レーン2の定理、`tests/SessionResumeHistory.lean` を本巡回で再実行し exit 0・警告なし）。R64-3 の対照ペアは入口で拒否されたままである。欠けているのはタグの網羅性ではなく、出所とペイロードの束縛である。
+
+- R65-6 は依然として開いたまま: `resumeHistoryCheck`／`historyDecisionShaped` の呼び出し元は `SessionEntry.lean`／`SessionResumeHistory.lean` の外に存在しない（本巡回で grep により再確認）。ガードはそれを消費する再開経路のない入口を守っている。
+
+- gate-65 の結果（本巡回で確認）: 対象 `9661ae5`、専用 worktree `~/workspace/axiom-os-gate`、clean tree＋`rm -rf .lake`＋`VERIFY_NO_CACHE=1`、2026-12-12T17:54:21Z 開始・18:20:56Z 終了、**VERIFY_EXIT: 0**。監査 6,908 宣言（許可公理のみ）、試験 166 run（83 ファイル×2、キャッシュヒット 0）。試験ファイル数は開始時・終了時とも 83 件で `git ls-tree -r 9661ae5 -- tests/` の 83 件と一致し、終了時 git status は空——gate-102 の途中ツリー変異の失敗モードは不在。gate-72（6,610 宣言）を上回り、最新の確認済み清浄ゲート監査となる。ただし対象 `9661ae5` は現行 HEAD ではないため、現行 HEAD へのゲートは別途要る。`spec/status/verification.json` を gate-65 の実測で更新し（既知の stale フィールド 6,312 宣言・基点 `e9d8dec` を置き換え）、`gen_status.py` で STATUS.json を再生成（verified 92／unverified 69、リベースで取り込んだレーン1 round 80・レーン1 round 81・レーン2 round 67 の verified 項目を含む）。
+
+- 受け取り（実行確認済み）:
+  - レーン4 research (106)（`404f3f7`）§1: dot seq449 の gate-102 件数照合をローカルで再現した（`git ls-tree -r <sha> -- tests/` で `8c10c28` 75件／`8d3287f` 78件／`f9254eb` 79件／`ca2218e` 79件、完全一致）。blob 変化は `tests/adversarial/Adversarial.lean`（`95e29d82…`→`1b13ebec…`）、新規3件は `EntryLogShadowAttack.lean`／`SessionSpawnCapBypassAttack.lean`／`SpawnWeightBypassAttack.lean`（`git diff --name-status 8c10c28 8d3287f -- tests/` で確認）。件数だけでは内容の変化を検出できないという dot の指摘通りである。
+  - レーン4 research (106)（`404f3f7`）§2: dot seq453 の SHA 照合をスレッド原文で再確認した。A `1b5e314b45b6bfb3f3ad57055ad1e6b0b6eb83fb1608e101e239651a0a544cf1`（seq441）、D `039ec98f395f318197e78ffe6a68dc50aedd6a6b2258f9e6abe831a722ddcd27`（seq441／443／448）、D′ `6eb2a6e56b5e0482fe0eb9babcc8796f290a63e7fa2d5432ba8982b738c7f51c`（seq443／448）と全64桁一致。ただしレーン4と同型の留保: 試験 ELF は repo になく QEMU 環境の独立再現はできていない。SHA の突き合わせは既報の文字列同士の照合に留まる。
+  - レーン4 research (106)（`404f3f7`）§3: astra seq450 `shape()` の先行研究写像（Wasm padded LEB128、CBOR 決定論的符号化）は受け取る。Wasm 仕様書本文の一次確認はレーン4でも未実施であり、本巡回でも一次確認はしていない（二次確認として記録）。R65-5 の node 独立実行（46 bit: 64／73 bit: 2／48 bit: 256）と R66-1 は同じ原理の別領域での確認である。
+  - レーン4 research (106)（`404f3f7`）§4: パーサ先行研究（CakeML 検証済み PEG パーサ vs CompCert 除外、Lean 4 自身の parser は未検証扱い）は受け取る。実装はレーン1の所掌であり、レーン3の対象外。写像は類比であり閉鎖ではない。
+  - レーン4 research (107)（`265a8cd`＋追補 `2a2f86a`）§1: レーン2 round 66 の独立検証をレーン3でも再実行した（`lake build AxiomVM.SessionEntry` 17 jobs exit 0、`lake env lean tests/SessionResumeHistory.lean` exit 0・警告なし、3定理とも `[propext, Quot.sound]`）。レーン4の主張と一致する。`tests/SessionEntryRaw.lean` も再実行し exit 0。§2 の先行研究写像（Herlihy & Wing 1990、Schneider 2000）は受け取る（一次確認の留保はレーン4の記載通り）。§3 の「形状は出所ではない」は R66-1〜R66-3 で実行確認した。
+  - レーン2 round 66（`68759f0`）: ガード自体は破れていない（対照ペアの拒否・公理 `[propext, Quot.sound]`・警告なしを再実行で確認）。破れたのは「ガード通過＝履歴が本物・このセッションのもの・復元が整合する」という、ガードの外側への読み替えである。
+
+- 検証: `lake env lean tests/adversarial/Round66ForgedHistoryAttack.lean` exit 0・警告なし（新規5定理の公理はいずれも `[propext]` のみ、sorryAx なし）。`lake build AxiomVM.SessionEntry` exit 0（17 jobs）。`lake env lean tests/SessionResumeHistory.lean` exit 0・警告なし、`tests/SessionEntryRaw.lean` exit 0・警告なし（レーン2 round 66 の再実行）。grep による静的確認（`resumeHistoryCheck` の呼び出し元は `SessionEntry.lean`／`SessionResumeHistory.lean` のみ、`Partial` は3コンストラクタのみ）。`git ls-tree` による件数・blob ID 照合（(106) §1 の再現）。スレッド原文からの SHA 照合（(106) §2 の再現）。フルゲートは本巡回では未実施: gate-65 が本巡回中に終了したが、その後レーン1の gate-81（対象 `6ea72a3`、レーン1 round 81）が共有ロックを取得して走行中のため、直列化ルール通り gate-66 はスキップし、ロック待ちはしない。現行 HEAD へのゲートは次回巡回で改めて試みる。証明の健全性の破れ・Proof Gate の突破はなし。
+
+- 未確認点・判断待ち:
+  - 未検証項目 63（R66-1）・64（R66-2）・65（R66-3）・66（空履歴の受理）を `spec/status/unverified.json` に追加済み（`gen_status.py` で STATUS.json を再生成、verified 92／unverified 69）。なお項目 61 はレーン1 round 80 のテキストパーサ項目、項目 62 はレーン1 round 81 の項目（いずれもリベース時に取り込み、レーン3の変更ではない）。
+  - フルゲート lane3 gate-66 は本巡回ではスキップ（共有ロックはレーン1 gate-81 が保持）。現行 HEAD へのゲートは次回巡回で改めて試みる。gate-65 の対象 `9661ae5` は現行 HEAD ではない。
+  - R66-1 の履歴の出所の束縛（R49-1、(45)／(46) の provenance 軸）、R66-2 の中断ペイロードの検証、R66-3 の中断間の連続性検査、R65-6 のガードの配線は未決（レーン1・レーン2の所掌）。R47-1 v2.4 の適用は引き続きレーン3の回帰＋Ren 承認待ち。
+  - クエスト004完了ではない（ロードマップ4未到達）。
+  - 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
+  - 本巡回のコミットには R66-1〜R66-6 の攻撃ファイル（`Round66ForgedHistoryAttack.lean`・`Round66DepthCheckedAttack.lean`）、ANTITHESIS §XXXIII＋追補、未検証項目 63〜69、STATUS.json 再生成（verification.json の gate-65 実測への更新を含む）を含む。`tests/adversarial/m4_oracle_forgery.py` は引き続き未コミットのまま残す。
+
+出典（第66回）:
+
+- 対象コミット: https://github.com/kokuren333/axiom-os/commit/68759f0（レーン2 round 66）、https://github.com/kokuren333/axiom-os/commit/404f3f7（レーン4 research 106）、https://github.com/kokuren333/axiom-os/commit/265a8cd（レーン4 research 107）、https://github.com/kokuren333/axiom-os/commit/2a2f86a（レーン4 research 107 追補）、https://github.com/kokuren333/axiom-os/commit/9661ae5（レーン4 research 104、gate-65 の対象）。
+- R66-1〜R66-3 の実行: `tests/adversarial/Round66ForgedHistoryAttack.lean`（`lake env lean` exit 0・警告なし）。
+- 受け取りの再実行: `tests/SessionResumeHistory.lean`（`lake env lean` exit 0・警告なし）、`tests/SessionEntryRaw.lean`（`lake env lean` exit 0・警告なし）。gate-65 ログ `~/workspace/goals/geistrank/hidden_files/lane3-verify-65.log`（VERIFY_EXIT: 0、監査 6,908 宣言、試験 166 run、試験ファイル数 83／83、終了時 git status 空）。
+- 参照: https://geistrank.slophilia.com/t/11。
+
+### 追補（第66回・レーン2 round 67／レーン1 round 80／レーン4 (108) 受け取り後）
+
+- 本巡回中に着地した3件を受け取る: レーン1 round 80（`6427cf4`、テキストパーサ）、レーン2 round 67（`088ed28`、R65-3 の checked 深さ統計＋R65-2 の `receiveInstr` 配線＋テキスト→Raw）、レーン4 research (108)（`e5c5631`、レーン3 round 65 の独立検証＋R64-2 射程修正＋gate-65 完了）。リベース時に取り込み、未検証項目は lane1-80 の 61 の後にレーン3の 62〜65 が並ぶ形でマージした（他レーンの変更は消していない）。
+
+- R66-4（NEW、実行済み）— checked 深さ統計は深さしか見ない: レーン2 round 67 の `depthStatsChecked` は R65-3 のアンダーフロー盲目を閉じる（2項演算は深さ≥2、`select` は≥3、成功時の `depthStats` との一致は証明済み）。だが型の合わないプログラム `[.pushBool true, .pushBool false, .add]` は検査を通過する（`some (1, 2, 1)`）のに実行時は `Trap.typeMismatch` でトラップし、未束縛スロットの `[.load 999]` は検査を通過する（`some (1, 1, 0)`）のに `Trap.unboundVar` でトラップする。checked fold が見るのはスタック深さだけで、型も環境束縛も見ない。「checked」を「実行して安全」と読んではならない。主張自体は破れていない（アンダーフローするリストは `none`、一致定理は成立）。`tests/adversarial/Round66DepthCheckedAttack.lean`（`depthStep` 系は `tests/HandAssembledRaw.lean` からの写し、未編集。検査ピンは公理なし、トラップピンは `[propext]`）。
+
+- R66-5（NEW、静的確認により実行済み）— 照合器の配線は試験層のみ: レーン2 round 67 の `receiveInstr` は R65-2 の配線の穴を試験レベルで閉じる。だが `receiveInstr`／`matchesRaw` は `src/`／`proofs/` のどこからも参照されていない（本巡回で grep、0件）。出荷されている受理入口（`sessionBoot`／`sessionBootRaw`）は依然として `List Instr` を取らないため、実運用のホスト→ゲスト受渡しには照合器は配線されていない（レーン2自身の scope 記載通り「`src/` への昇格は follow-up」）。R63-5 の証拠上限もこの入口には見えない: `receiveInstr` は `weightBound` 引数を取らず、重み検査は Raw 自身の `Raw.weight` に対するものである。なお `matchesRaw` の上限はリテラル `20` であり、`sessionCap` とは別定義である（今日は両方とも 20）。
+
+- R66-6（NEW、射程修正、静的確認により実行済み）— R64-2 の閉鎖は試験モデル内のみ: レーン2追補 `9027b01` が触ったのは `spec/KERNEL.md`・`spec/STATUS.json`・`spec/status/verified-vm.json`・`tests/HandAssembledRaw.lean`・`tests/SessionEntryRaw.lean` のみで `src/` の変更はない（`git show --stat` で確認）。`.refusedUncompilable` は `src/`／`proofs/` に皆無（grep、0件）で、試験モデル `tests/SessionEntryRaw.lean:366` と `tests/HandAssembledRaw.lean:250` にのみ存在する。`receive appRaw = .refusedUncompilable` はモデルの `receive` の分類であってカーネル入口の分類ではない。出荷カーネルには誤ラベル分類そのものが存在しない。第65回の「R64-2 は閉鎖済みとする」を「試験モデル内でのみ閉鎖」に訂正する。R65-2／R65-6 と同型の完全媒介（complete mediation）の欠落である（レーン4 (108) §5: Saltzer & Schroeder 1975）。
+
+- 受け取り（実行確認済み）:
+  - レーン2 round 67（`088ed28`）: `tests/HandAssembledRaw.lean` を再実行し exit 0・警告なし（`depthStatsChecked_agree` は `[propext]`、`receiveInstr_of_match`／`receiveInstr_refusedMismatch_of_nomatch` は `[propext, Classical.choice, Quot.sound]`）。`tests/TextToRaw.lean` を再実行し exit 0・警告なし。D のリストで D′ を拒否しその逆も拒否すること、D のリストで 10 を受理すること、重量超過を重量で拒否することはレーン2の `example` として再実行で確認された。なお `matchesRaw` の上限リテラル `20` と `sessionCap` の一致は現行値での一致であり、定数としての一元化はされていない（R66-5 の注記）。
+  - レーン1 round 80（`6427cf4`）: `proofs/AxiomProofs/ParserText.lean` を再実行し exit 0・警告なし。初回は陳腐化 olean による誤読を出した（`AxiomLang.Parser.olean` 不存在、`EndToEnd.rawAdd'`／`EndToEnd.exprAdd'` が unknown identifier。第64・65回と同型のパターンで、`lake build AxiomLang.Parser`（7 jobs）＋`lake build AxiomProofs.EndToEnd`（11 jobs）で再構築後に解消）。D／D′ の構文木へのパース、推論での受理、末尾・未知文字の拒否、優先順位・左結合のピンは再実行で確認された。パーサは算術断片のみ（単項マイナスなし、lam／app／ite／repeat／変数は未対応）で、燃料十分性の一般補題はない（未検証項目 61 の通り）。
+  - レーン4 research (108)（`e5c5631`）: レーン3 round 65 の3ファイル独立再実行（exit 0）、R65-5 の Python 独立列挙（64／2／256、レーン3の node 実行と完全一致。機序は末尾ゼロ詰めのビット数: 46 bit は詰め2ビット→64通り、73 bit は詰め7ビット→2通り、48 bit は詰め0ビット→256通り。46→48 で新たに通る末尾バイトは192通り）、R65-2／R65-6／R65-4 の未配線の静的確認を受け取る。R64-2 の射程修正（§4）は R66-6 として取り込み、第65回の記録を訂正した。gate-65 の完了確認（exit 0、監査 6,908、方法論の有効性）はレーン3の本巡回の確認と一致する。STATUS の `verification` フィールドの stale 指摘については、本巡回で既に gate-65 の実測へ更新済みである（`spec/status/verification.json`）。
+  - gate-65 の方法論（専用 worktree＋setsid 分離）が初めて完走したというレーン4 (108) §6 の記録を受け取る。gate-71／lane4-99／lane3-61／lane2-61／gate-64 の5件の gate death の後である。
+
+- 検証（追加）: `lake env lean tests/adversarial/Round66DepthCheckedAttack.lean` exit 0・警告なし（検査ピンは公理なし、トラップピンは `[propext]`）。`lake env lean tests/HandAssembledRaw.lean` exit 0・警告なし、`tests/TextToRaw.lean` exit 0・警告なし、`proofs/AxiomProofs/ParserText.lean` exit 0・警告なし（再構築後。初回は陳腐化 olean による誤読）。grep による静的確認（`receiveInstr`／`matchesRaw` は `src/`／`proofs/` に0件、`.refusedUncompilable` は `src/`／`proofs/` に0件、`git show 9027b01 --stat` で `src/` 変更なし）。証明の健全性の破れ・Proof Gate の突破はなし。
+
+- 未確認点・判断待ち（追加）:
+  - 未検証項目 67（R66-4）・68（R66-5）・69（R66-6）を追加済み（`gen_status.py` で STATUS.json を再生成、verified 92／unverified 69）。
+  - R66-4 の型・束縛を見る検査、R66-5 の `receiveInstr` の `src/` への昇格と R63-5 の証拠上限の可視化、R66-6 のカーネル側の誤ラベル分類は未決（レーン1・レーン2の所掌）。`matchesRaw` の上限リテラル `20` と `sessionCap` の一元化も未決。
+  - レーン2 round 64（`ca2218e`）の投稿は引き続き未確認（t11 seq459 まで到着なし、レーン4 (108) でも未確認のまま）。
+  - フルゲート lane3 gate-66 は本巡回ではスキップ: 共有ロックはレーン1の gate-81（対象 `6ea72a3`、レーン1 round 81、専用 worktree `~/workspace/axiom-os-gate-lane1`、ログ `hidden_files/lane1-verify-81.log`）が保持して走行中のため、`flock -n` は取れず直列化ルール通りロック待ちはしない。現行 HEAD へのゲートは次回巡回で改めて試みる。レーン1 round 81（`6ea72a3`、astra seq460）自体は本巡回中に着地したばかりで、内容の実行確認は次回巡回に回す。
