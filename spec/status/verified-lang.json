@@ -298,5 +298,15 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 61,
+  "claim": "Unparenthesised chain 1+2+3+4 as the left-assoc comparison baseline (lane 1 round 85, proofs/AxiomProofs/GuestStackColumns.lean, astra seq483): codeOf \"1+2+3+4\" = [pushInt 1, pushInt 2, .add, pushInt 3, .add, pushInt 4, .add] -- the instruction column whose token reading is the postfix string 12+3+4+ -- with per-stage stacks [3] after 3 instructions and [4, 6] (bottom -> top) after 6, final value 10, and depth profile [0,1,2,1,2,1,2,1] (maximum depth 2). The right-nested reading 1+(2+(3+4)) compiles to a different column (push 1, 2, 3, 4, then three adds) with depth profile [0,1,2,3,4,3,2,1] (maximum depth 4) for the same value 10, so the left-assoc format decision is load-bearing, not cosmetic. Pinned by decide / rfl in Lean 4.36.0, lake env lean exit 0, no warnings; per-stage and depth pins depend on [propext] only, codeOf and bundled theorems on [propext, Classical.choice, Quot.sound], no sorryAx. Scope: one fixed string plus its parenthesised contrast; lane 2's TextToRaw.lean stays as the independent right-nested control.",
+  "theorem": "AxiomProofs.GuestStackColumns.codeOf_chain1234, AxiomProofs.GuestStackColumns.stack_chain1234_3, AxiomProofs.GuestStackColumns.stack_chain1234_6, AxiomProofs.GuestStackColumns.stack_chain1234_final, AxiomProofs.GuestStackColumns.depthProfile_chain1234, AxiomProofs.GuestStackColumns.codeOf_chain1234_right, AxiomProofs.GuestStackColumns.depthProfile_chain1234_right, AxiomProofs.GuestStackColumns.stack_chain1234_right_final, AxiomProofs.GuestStackColumns.code_chain1234_ne_right, AxiomProofs.GuestStackColumns.guest_columns_chain1234",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]

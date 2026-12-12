@@ -44,7 +44,7 @@ instrs -> [2], 6 instrs -> [3,1], final 7, max depth 2), so the
 whole dot table is covered in Lean.
 
 Scope, stated plainly:
-- Instance checks on four fixed strings only.  No general
+- Instance checks on five fixed strings only.  No general
   parse-then-execute theorem (parser completeness / fuel
   sufficiency remain open, as recorded in `ParserText.lean`).
 - Host-side Lean execution only.  The guest runs a small test
@@ -245,6 +245,85 @@ theorem guest_columns_A : ∃ code : List Instr,
     .pushInt 1, .add, .pushInt 1, .add, .pushInt 1, .add],
    codeOf_A, stack_A_3, stack_A_6, depthProfile_A, stack_A_final⟩
 
+/-! ## 5. The unparenthesised chain `1+2+3+4` (astra seq483)
+
+Astra seq483 (thread 11) unifies the comparison baseline on the
+product parser: unparenthesised addition associates to the LEFT
+(the round-84 text-format decision, `spec/TEXT-FORMAT.md`), and
+asks for more than the result 10: the expected instruction column
+`12+3+4+` and the maximum depth 2. Lane 2's recursive-descent
+parser stays as the independent control (`tests/TextToRaw.lean`:
+right-nested, bracketing 1); the comparison itself is this file
+plus that control, not a unilateral change to either parser.
+
+The instruction column of `1+2+3+4` reads as the postfix token
+string `12+3+4+` (push 1, push 2, add, push 3, add, push 4, add):
+seven instructions, final value 10, maximum stack depth 2. The
+right-nested reading `1+(2+(3+4))` gives the same value 10 but a
+different column (push 1, 2, 3, 4, then three adds) with maximum
+depth 4 -- so the format decision is load-bearing, not cosmetic:
+left association keeps the chain at depth 2, right nesting needs
+depth 4. -/
+
+/-- `1+2+3+4` compiles to the left-associated column, whose token
+    reading is the postfix string `12+3+4+`. -/
+theorem codeOf_chain1234 : codeOf "1+2+3+4" =
+    some [.pushInt 1, .pushInt 2, .add, .pushInt 3, .add, .pushInt 4, .add] := by
+  decide
+
+/-- The chain after 3 instructions: `[3]`. -/
+theorem stack_chain1234_3 :
+    stackAt [.pushInt 1, .pushInt 2, .add, .pushInt 3, .add, .pushInt 4, .add] 3 =
+      some [.int 3] := by decide
+
+/-- The chain after 6 instructions: `[4, 6]` bottom -> top
+    (Lean list is head = top, so `[.int 4, .int 6]`). -/
+theorem stack_chain1234_6 :
+    stackAt [.pushInt 1, .pushInt 2, .add, .pushInt 3, .add, .pushInt 4, .add] 6 =
+      some [.int 4, .int 6] := by decide
+
+/-- The chain runs to `.int 10`. -/
+theorem stack_chain1234_final :
+    run 9 7 [] [.pushInt 1, .pushInt 2, .add, .pushInt 3, .add, .pushInt 4, .add] =
+      .inl (.ok (.int 10)) := rfl
+
+/-- The chain's depth profile: max 2 (never deeper). -/
+theorem depthProfile_chain1234 :
+    depthProfile [.pushInt 1, .pushInt 2, .add, .pushInt 3, .add, .pushInt 4, .add] =
+      [some 0, some 1, some 2, some 1, some 2, some 1, some 2, some 1] := by decide
+
+/-- The right-nested reading compiles to a different column
+    (push 1, 2, 3, 4, then three adds). -/
+theorem codeOf_chain1234_right : codeOf "1+(2+(3+4))" =
+    some [.pushInt 1, .pushInt 2, .pushInt 3, .pushInt 4, .add, .add, .add] := by
+  decide
+
+/-- The right-nested column needs max depth 4 for the same value 10. -/
+theorem depthProfile_chain1234_right :
+    depthProfile [.pushInt 1, .pushInt 2, .pushInt 3, .pushInt 4, .add, .add, .add] =
+      [some 0, some 1, some 2, some 3, some 4, some 3, some 2, some 1] := by decide
+
+/-- The right-nested reading also runs to `.int 10` (same value, different column). -/
+theorem stack_chain1234_right_final :
+    run 9 7 [] [.pushInt 1, .pushInt 2, .pushInt 3, .pushInt 4, .add, .add, .add] =
+      .inl (.ok (.int 10)) := rfl
+
+/-- The two readings produce different code (the format decision matters). -/
+theorem code_chain1234_ne_right :
+    codeOf "1+2+3+4" ≠ codeOf "1+(2+(3+4))" := by decide
+
+/-- The chain, bundled: text -> left-associated column `12+3+4+`
+    -> per-stage stacks -> final 10, max depth 2. -/
+theorem guest_columns_chain1234 : ∃ code : List Instr,
+    codeOf "1+2+3+4" = some code ∧
+    stackAt code 3 = some [.int 3] ∧
+    stackAt code 6 = some [.int 4, .int 6] ∧
+    depthProfile code = [some 0, some 1, some 2, some 1, some 2, some 1, some 2, some 1] ∧
+    run 9 7 [] code = .inl (.ok (.int 10)) :=
+  ⟨[.pushInt 1, .pushInt 2, .add, .pushInt 3, .add, .pushInt 4, .add],
+   codeOf_chain1234, stack_chain1234_3, stack_chain1234_6, depthProfile_chain1234,
+   stack_chain1234_final⟩
+
 #print axioms codeOf_D
 #print axioms codeOf_D'
 #print axioms codeOf_33
@@ -262,5 +341,13 @@ theorem guest_columns_A : ∃ code : List Instr,
 #print axioms guest_columns_D'
 #print axioms guest_columns_33
 #print axioms guest_columns_A
+#print axioms codeOf_chain1234
+#print axioms stack_chain1234_3
+#print axioms stack_chain1234_6
+#print axioms depthProfile_chain1234
+#print axioms codeOf_chain1234_right
+#print axioms depthProfile_chain1234_right
+#print axioms code_chain1234_ne_right
+#print axioms guest_columns_chain1234
 
 end AxiomProofs.GuestStackColumns
