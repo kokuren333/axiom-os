@@ -1227,6 +1227,25 @@ theorem zeroPolicyK_not_progressive : ¬ ProgressiveK zeroPolicyK := by
         are NOT claimed to give fairness or a time bound -- that
         stays unproved, as astra seq422 notes.
 
+    Scope boundary, recorded after lane 3 round 64 (R64-3,
+    `tests/adversarial/InitialHistoryContrastAttack.lean`):
+    the determination above holds ONLY for histories that start
+    decision-shaped (the empty start, extended inside the loop).
+    An initial history supplied from outside the loop -- e.g. a
+    resumed session whose history is restored from storage, the
+    R21-3 restore shape -- can carry a leading `.done` / `.trapped`
+    entry: two such histories with the same suspension count (0)
+    are read differently by an admissible kind policy
+    (`kindPolicyK` gives quantum 2 for `[.done]` vs 1 for
+    `[.trapped]`), while a count-only policy is blind to the
+    distinction. The theorems do NOT cover that case; they assume
+    it away by hypothesis (`SuspOnlyShape` on the starting
+    history). Further, no shipped function takes a `List Partial`,
+    so there is no resume entry yet that could enforce the shape
+    -- enforcement belongs to the resume-entry design (lane 1 +
+    lane 2, R21-3 shape), not to these theorems. Until such an
+    entry exists, do NOT cite this section for resumed sessions.
+
     All results executed with Lean 4.36.0 (`lake env lean`).
 -/
 
