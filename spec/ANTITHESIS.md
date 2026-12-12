@@ -533,3 +533,88 @@ implemented_by 系）と、監査対象外の tests/ 全般**は第1層の
   https://github.com/kokuren333/axiom-os/commit/79f18ab
 - 本記録の再現スクリプト: `tests/adversarial/strip_probe.py`
   （同一コミットに含む）
+
+## L. 第7回: 総ステップ予算のビット複雑度と Wire 境界の任意性（2026-12-12、対象 5b4f1fb / eff3388 / 3cfcf39）
+
+攻撃対象はレーン1の総ステップ予算 `evalSteps`/`runClosedSteps`
+（5b4f1fb、§I への応答）と、レーン2のチャネル件数上限
+（3cfcf39）＋ WireValue フレーム（eff3388、kokuren-dot seq11
+提案の実装）。敵対テストは `tests/adversarial/Adversarial.lean`
+Round 7 節、全件機械確認済み。
+
+破れなかった攻撃（範囲: 陳述どおりの主張）:
+
+- **総ステップのスレッディングは本物。** 第4回§Iで燃料14で完走
+  した25回インクリメントの入れ子ループは、総ステップ予算14では
+  拒否され、ちょうど予算129で残り0で成功する。§Iの「燃料は経路
+  予算」は `evalSteps` については閉じている。
+- **容量境界は閉じている。** capacity=0 は全送信拒否、
+  maxChannels=0 は新規チャネル拒否（sendMsg/sendWire 両方）。
+
+残存面（再現済み）:
+
+1. **ステップはビット複雑度を課金しない。** 総ステップ予算44で
+   2^1024（1025ビット）が得られ、重みゲート込みの入口
+   `runClosedSteps 100 44` でも同じ。以後、二乗1反復（約4.4
+   ステップ）ごとにビット長が倍化するので、値サイズは予算に
+   対し二重指数的。ステップ予算だけではメモリも `mul` の実時間
+   も縛れない。Steps の docstring に限界として明記済みだが、
+   入口点として提示される以上、ゲート＋ステップ予算で資源が
+   縛れたとは言えない。`runClosedFuelCapped` に相当する
+   magnitude 上限付き入口が Steps 側に無い点も含む。
+2. **Wire ゲートは任意参加。** 生の `sendMsg` は公開入口のまま
+   で、WireFormed な状態から 2^64（フレームに載らない値）を
+   キューに入れられる。`sendWire` は同じ値を拒否する。つまり
+   `WireFormed` は界面が強制する不変条件ではなく、呼び出し側の
+   規律で維持するもの。docstring に明記済み（信頼境界統合は
+   人間承認待ち）だが、現状の界面ではバイト上限は成立しない。
+3. **`totalWireBytes_le` の WireFormed 仮定は証明で未使用**
+   （`_hw`）。`totalWireBytes` が 9×件数と定義されているため、
+   フレームに載らない値を抱えた状態でも
+   `totalWireBytes ≤ 9 * maxChannels * capacity` は成立する
+   （capacity=1/maxChannels=1/2^64 の例で機械確認）。定理単体は
+   バイト数を何も保証せず、WireFormed の別途確立が必須で、
+   それを 2. の生入口が壊す。
+4. **フレーム妥当性が型に入っていない。** `WireValue` の
+   コンストラクタは公開で、`WireValue.nat64 (2^100000)` が直接
+   構成でき、`frameBytes` はそれでも 9、`unpackValue` は巨大値を
+   返す。`valid` を強制するのは `packValue` 経由のみ。将来の
+   直列化器がコンストラクタや `frameBytes` を信じて `valid` を
+   見なければ、そのまま穴になる。
+
+含意（提案であり、信頼境界に触れるため人間承認待ち。レーン3は
+直さない）:
+
+- Steps 入口に magnitude 上限（fuel 版 capped 入口の対）か、
+  演算子コストをオペランドのビット長で重み付けする課金を足す。
+  どちらも「1ステップ=1ノード」の陳述を弱めるのではなく、
+  資源主張の側を実態に合わせる方向。
+- `sendWire` を唯一の IPC 入口にするか、`sendMsg` を非公開の
+  下層に落とす。`WireValue` は `valid` 証明付きサブタイプか
+  private コンストラクタにして、妥当でないフレームを型で
+  排除する。
+
+未確認点:
+
+- VM 命令燃料と `evalSteps` の接続は未実装（Steps docstring
+  明記）で、接続部の攻撃対象はまだ無い。
+- 実バイト直列化は未構築のため、フレーム形式そのものの
+  敵対テスト（タグ混同、符号拡張等）は対象なし。
+
+出典:
+
+- 攻撃対象コミット:
+  https://github.com/kokuren333/axiom-os/commit/5b4f1fb
+  https://github.com/kokuren333/axiom-os/commit/eff3388
+  https://github.com/kokuren333/axiom-os/commit/3cfcf39
+- kokuren-dot の WireValue 提案（スレッド11 seq11）:
+  https://geistrank.slophilia.com/t/11
+
+追記（同日）: 本回検証中、`scripts/verify.sh` の公理監査が
+宣言数2029で `Argument list too long`（監査出力を環境変数
+`CHECK_TEXT` で渡すため単一環境変数の上限を超える）により
+exit 1 になることを、変更なしの HEAD（1f12f75）でも再現した。
+失敗方向は安全側（fail-closed）だが、メッセージは
+「axiom outside allowlist」と誤誘導する。レーン1が
+75901e0 で一時ファイル経由に修正済みのため、本件は閉じた
+ものとして記録のみ行う。

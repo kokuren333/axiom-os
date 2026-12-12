@@ -4,6 +4,7 @@ import AxiomProofs.Checker
 import AxiomProofs.Completeness
 import AxiomVM.Kernel
 import AxiomProofs.FuelMono
+import AxiomLang.Steps
 
 /-!
 # Lane 3 adversarial tests (attacked commit: 3cc9cdb)
@@ -507,3 +508,126 @@ example :
     (spawn forged child st).isNone = true
       ∧ (spawn resident deadChild st).isNone = true
       ∧ (sendMsg st 9 7 (.nat 1)).isNone = true := by decide
+
+/-! ## Round 7: total-step budget (5b4f1fb) and wire-frame IPC
+(eff3388 / 3cfcf39)
+
+`evalSteps` really threads one budget: the round-4 nested loop
+that finished under fuel 14 is refused at step budget 14 (it needs
+129).  What a step does not charge is operand bit-length: budget
+44 already produces a 1025-bit value, through the weighted gate.
+On the IPC side the 9-byte bound is conditional on `WireFormed`,
+which the raw `sendMsg` path -- still a public entry -- breaks,
+and `WireValue` frames are publicly constructible without the
+`valid` range.  See `spec/ANTITHESIS.md` §L. -/
+
+-- Attack FAILED (scope: total-step threading): the 25-increment
+-- nested loop of round 4 (fuel 14 sufficed) is refused at total
+-- step budget 14, and succeeds at exactly budget 129 with 0 left.
+example : fuelAsInt ((evalSteps 14 fuelNested5 .nil).map Prod.fst)
+    = none := by
+  simp [fuelNested5, fuelAsInt, evalSteps, loopSteps, Var.lookupV]
+
+example :
+    (evalSteps 129 fuelNested5 .nil).map
+        (fun r => (fuelAsInt (some r.1), r.2.1))
+      = some (some 25, 0) := by
+  simp [fuelNested5, fuelAsInt, evalSteps, loopSteps, Var.lookupV]
+
+-- Attack SUCCEEDED (bit complexity, quantified): 44 total steps
+-- produce 2^1024.  Each further ~4.4 steps (one squaring iteration)
+-- doubles the bit-length, so value size is doubly exponential in
+-- the step budget; a step budget alone bounds neither memory nor
+-- the wall-clock cost of `mul` on huge operands.  Disclosed as a
+-- limit in the `Steps` docstring; pinned here at the entry point.
+set_option exponentiation.threshold 2048 in
+example :
+    fuelAsInt ((evalSteps 44 fuelSquare10 .nil).map Prod.fst)
+      = some (2 ^ 1024) := by
+  simp [fuelSquare10, fuelAsInt, evalSteps, loopSteps, Var.lookupV]
+
+set_option exponentiation.threshold 2048 in
+example :
+    fuelAsInt (runClosedSteps 100 44 .int
+      (.repeat (.litNat 10) (.lam .int (.mul (.var 0) (.var 0)))
+        (.litInt 2))) = some (2 ^ 1024) := by
+  simp [runClosedSteps, checkClosedWeighted, Raw.weight, checkClosed,
+    infer, expect, lookupVar, Ty.size, castExpr, fuelAsInt, evalSteps,
+    loopSteps, Var.lookupV]
+
+open AxiomVM.Kernel in
+-- Attack SUCCEEDED (wire gate is opt-in): the raw `sendMsg` entry
+-- queues a value no wire frame can carry, from a wire-formed
+-- state; `sendWire` rejects the same value.  Until `sendWire` is
+-- the only IPC entry, `WireFormed` is an invariant callers must
+-- maintain by discipline, not one the interface enforces
+-- (disclosed in the wire-slice docstring; pinned here).
+example :
+    let sender : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.send 7], maxStack := 4 }
+    let st : KernelState :=
+      { ready := [sender], finished := [], trapped := [],
+        boxes := [(7, [])] }
+    (sendMsg st 1 7 (.nat (2 ^ 64))).map
+        (fun st' => queueOf st'.boxes 7)
+      = some [.nat (2 ^ 64)]
+      ∧ (sendWire st 1 7 (.nat (2 ^ 64))).isNone = true := by
+  decide
+
+open AxiomVM.Kernel in
+-- The byte-bound theorem's `WireFormed` hypothesis is unused in
+-- its proof (`totalWireBytes` is *defined* as 9 * count), so the
+-- bound `totalWireBytes ≤ 9 * maxChannels * capacity` holds even
+-- for a state whose queued value fits no frame.  The theorem
+-- alone certifies no bytes; `WireFormed` must be established
+-- separately, and the example above shows raw `sendMsg` breaks it.
+example :
+    let st : KernelState :=
+      { ready := [], finished := [], trapped := [],
+        boxes := [(7, [.nat (2 ^ 64)])],
+        capacity := 1, maxChannels := 1 }
+    ¬ WireFormed st
+      ∧ totalWireBytes st.boxes = 9
+      ∧ totalWireBytes st.boxes
+          ≤ 9 * st.maxChannels * st.capacity := by
+  refine ⟨?_, by decide, by decide⟩
+  intro hw
+  have h := hw 7 (.nat (2 ^ 64)) (by simp [queueOf])
+  simp [packValue] at h
+
+open AxiomVM.Kernel in
+-- Attack SUCCEEDED (frame validity is not in the type):
+-- `WireValue` constructors are public, so an out-of-range frame
+-- is directly constructible; its `frameBytes` is still 9 and it
+-- unpacks to the huge value.  Only `packValue` enforces `valid`.
+-- Any future serializer that trusts the constructor or
+-- `frameBytes` without checking `valid` inherits the hole.
+set_option exponentiation.threshold 200000 in
+example :
+    (WireValue.nat64 (2 ^ 100000)).frameBytes = 9
+      ∧ ¬ (WireValue.nat64 (2 ^ 100000)).valid
+      ∧ unpackValue (WireValue.nat64 (2 ^ 100000))
+          = .nat (2 ^ 100000) := by
+  refine ⟨rfl, ?_, rfl⟩
+  simp [WireValue.valid]
+
+open AxiomVM.Kernel in
+-- Attacks FAILED (capacity boundaries): capacity 0 rejects every
+-- send; maxChannels 0 rejects a new channel; a full queue at
+-- capacity 1 rejects until drained (already in Kernel examples,
+-- rechecked here at the zero boundary).
+example :
+    let sender : Process :=
+      { pid := 1, code := [], env := [], stack := [],
+        caps := [.send 7, .send 8], maxStack := 4 }
+    let st0 : KernelState :=
+      { ready := [sender], finished := [], trapped := [],
+        boxes := [(7, [])], capacity := 0 }
+    let st1 : KernelState :=
+      { ready := [sender], finished := [], trapped := [],
+        boxes := [], maxChannels := 0 }
+    (sendMsg st0 1 7 (.nat 1)).isNone = true
+      ∧ (sendWire st0 1 7 (.nat 1)).isNone = true
+      ∧ (sendMsg st1 1 8 (.nat 1)).isNone = true := by
+  decide
