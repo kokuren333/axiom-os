@@ -7,3 +7,4 @@ import AxiomVM.Resume
 import AxiomVM.StopReason
 import AxiomVM.Turn
 import AxiomVM.Diagnose
+import AxiomVM.TickCounted

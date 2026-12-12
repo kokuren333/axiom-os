@@ -429,6 +429,14 @@
         "Quot.sound",
         "Classical.choice (runClosedStepsBoundedDeep_mono and the deep invariant theorems)"
       ]
+    },
+    {
+      "claim": "one execPartial per budgeted tick (src/AxiomVM/TickCounted.lean, lane 5; thread 11 seq 66; no Kernel definition changed): tickCounted takes the next state and the executed-instruction count from a single execPartial result, and equals (tick q st, tickUsed q st) (tickCounted_eq). runBudgetCounted, the budget loop built on it, equals runBudget in final state and spent count for every quantum, tick count, budget and state (runBudgetCounted_eq), so every proved runBudget result transfers by rewriting (runBudgetCounted_spent_le_budget as an example). runBudget stays the specified entry point. Not covered: running time (one interpreter measurement only, in spec/VM.md; compiled executables unmeasured)",
+      "theorem": "AxiomVM.Kernel.tickCounted / tickCounted_eq / runBudgetCounted / runBudgetCounted_eq / runBudgetCounted_spent_le_budget",
+      "axioms": [
+        "propext",
+        "Quot.sound (runBudgetCounted_spent_le_budget only, through runBudget_spent_le_budget)"
+      ]
     }
   ],
   "unverified": [

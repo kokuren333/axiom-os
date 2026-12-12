@@ -297,6 +297,13 @@ Kernel（レーン2）の `execPartial` は選択式VMの1量子実行で、中�
 
 対象外（変わらず）: 操作の合間の send / recv / spawn / grant / revoke の後は、その時点の状態から結論が改めて成り立つだけで、受け取ったメッセージが受信側の計算を変えることは扱わない。`finished` の並び順と実時間も対象外。
 
+**予算付き実行の1回評価版（`src/AxiomVM/TickCounted.lean`、スレッド11の66番）。** `runBudget` は1 tick ごとに `tickUsed q st`（消費数）と `tick q st`（次状態）を別々に計算し、どちらも先頭プロセスに `execPartial` を呼ぶ。`tickCounted` は1回の `execPartial` の結果から次状態と消費数を両方取り、`runBudgetCounted` はそれで組んだ予算ループ。
+- `tickCounted_eq`: `tickCounted q st = (tick q st, tickUsed q st)`。
+- `runBudgetCounted_eq`: すべての量子・tick 数・予算・状態で `runBudgetCounted = runBudget`（最終状態と消費数の両方）。よって `runBudget` について証明済みの結論（予算上限、`runTicks` との一致、整形性・権能上限の保存、本節の量子列への帰着）はそのまま成り立つ。`runBudgetCounted_spent_le_budget` は書き換えの例。
+- 定義・検査器・信頼境界は変えていない。仕様上の入口は `runBudget` のまま。どちらを実行系で使うかは未決。
+
+時間の差は証明の対象外。参考の実測（`lake env lean --run` のインタプリタ実行、1プロセス・400,001命令・1 tick、3回）では `runBudget` 499〜839 ms、`runBudgetCounted` 239〜266 ms。コンパイル済み実行ファイルでは未測定。
+
 ### スケジューラの有界待ち（位置の単調性、`proofs/AxiomProofs/SchedulerWait.lean`）
 
 調査(26)（スレッド11の46番）が示した陳述形を、Kernel の定義を変えずに証明した。
