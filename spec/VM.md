@@ -285,6 +285,18 @@ Kernel（レーン2）の `execPartial` は選択式VMの1量子実行で、中�
 
 コード0は「trapなし」に予約。`BTrap.ofCode_code`（往復）から単射性、`ofCode_eq_none`（1〜6以外は拒否）、`name_injective` を証明。`LResult.toJson` は `done`（残り燃料と最終スタック）・`trap`（コードと名前）・`yield`（種別のみ。途中状態はホストの非公開ハンドル）を1つのJSONオブジェクトで返し、種別とJSONが燃料の分け方に依存しないこと（`runSlices_kind` / `runSlices_toJson`）を証明。JSONの構文解析器と文字列の往復は未実装。
 
+### 1ターンの公開状態と予算（`src/AxiomVM/Turn.lean`、スレッド13の9番 kokuren-dot のモデルを一般化）
+
+`Turn` は公開盤面（ターン番号と整数値）・残り予算・非公開の継続・状態を持つ。`advance` は `min request fuelLeft` だけ継続に与え、予算を補充しない。完了してスタックがちょうど1つの `int` のときだけ公開盤面を更新する（ターン番号 +1）。任意の最大スタック・環境・コード・予算・要求列について次を証明した。
+
+- 残り予算は単調非増加で、総予算を超えない（`advanceAll_fuelLeft_le` / `advanceAll_fuelLeft_le_cap`）。
+- 確定済み（commit・予算切れ・trap・不正な結果・キャンセル）のターンは以後の要求で変わらない。よって commit は高々1回（`advanceAll_of_work_none`）。
+- キャンセルは公開盤面を変えない（`cancel_publicSnapshot`）。
+- 実行中は公開盤面が開始時のままで、継続は「ここまで与えた燃料での `lresume`」と一致する（`advanceAll_inv`）。
+- 確定した分割実行の公開盤面と状態は、全予算を一度に与えた場合と同じ（`advanceAll_settled_eq_oneShot`）。公開盤面は常に開始時か一括実行時のどちらか（`advanceAll_publicSnapshot`）。
+
+会計は保守的で、完了したフレームは与えた燃料を全額消費したとみなす。ネイティブABI・複数セッション・並行呼び出し・ハンドルの同一性・実時間は対象外。
+
 ## 未検証・未実装（正直な列挙）
 
 - `lam` / `app` のコンパイル（クロージャ）: 未実装。`repeat` はレーン5の `AxiomVM.Loop` でのみ対応（字面の `lam`、一階の累積値）

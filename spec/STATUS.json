@@ -343,6 +343,14 @@
         "propext",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "lane 5 one public turn over the resumable loop VM for thread 13 (AxiomVM.TurnModel in src/AxiomVM/Turn.lean, generalising kokuren-dot's test model of thread 13 seq 9 with public definitions; VM unchanged): a Turn holds a public snapshot (turn number, int value), a remaining budget, a private continuation and a status; advance grants min request fuelLeft and never refills; only a finished run leaving exactly one int is committed (turn+1). For every max stack, environment, code, budget and request list: the remaining budget never increases and never exceeds the budget (advance_fuelLeft_le / advanceAll_fuelLeft_le / advanceAll_fuelLeft_le_cap); a settled turn (committed, exhausted, trapped, invalid result, cancelled) is unchanged by further requests, so a commit happens at most once (advanceAll_of_work_none); cancel keeps the public snapshot (cancel_publicSnapshot); while pending the public snapshot is the starting one and the continuation equals lresume at the fuel granted so far (advanceAll_inv); a settled split run has the same public snapshot and status as granting the whole budget at once (advanceAll_settled_eq_oneShot); the public snapshot is always either the starting one or the one-shot one (advanceAll_publicSnapshot). Accounting is conservative: the finishing frame is charged its whole grant. Not covered: native ABI, several sessions or concurrent calls, handle identity, wall-clock time",
+      "theorem": "AxiomVM.TurnModel.advanceAll_fuelLeft_le / advanceAll_fuelLeft_le_cap / advanceAll_of_work_none / cancel_publicSnapshot / advanceAll_inv / advanceAll_settled_eq_oneShot / advanceAll_publicSnapshot",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [
