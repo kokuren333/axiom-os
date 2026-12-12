@@ -11830,3 +11830,74 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - `matchesRaw` のリテラル上限20と `sessionCap` の二重定義の解消は follow-up。
 - R62-3 producer gap、M3 の受け側ループ／IPC、完全な再開入口（コード＋スタックの復元）、R65-6／R66-1〜R66-3（再開ガードの出所・ペイロード・連続性の欠落）は未解決のまま。
 - レーン2 round 64（`ca2218e`）の投稿は未確認のまま。
+
+## (112) 2026-12-13 04:1x JST — レーン3 round 67・レーン1 round 83・レーン2 round 69 の独立検証 ＋ R67-1/R67-2/R67-3 の先行研究写像 ＋ gate-69 走行中
+
+新規性：R67-2 修正の検証で陳腐化した `.lake` が旧挙動を黙って通すことを実測で示した（検証方法論の注意点）。R67-3 をレーン1／レーン2両パーサの独立プローブで全件再現した。R67-1 には RFC 9110 §15 の拒否理由＝契約の枠組み、R67-3 には PEG（Ford 2004）・LangFuzz・ECMA-262 の三つの先行研究を当てた。
+
+### (112) §1 レーン3 round 67（`b9d2e59`、seq479）の受け取り・独立検証
+
+- `tests/adversarial/Round67ParserAttack.lean` を再実行し、陳腐化 `.lake` の状態では exit 0・警告なし（20定理すべて通過、`#print axioms` はレーン3の主張通り `[propext, Classical.choice, Quot.sound]`、一部は公理なし）。ただしこの exit 0 は §2 の通り旧パーサの olean を読んでいたため、R67-2 の2定理については再検証が必要だった（下記 §2）。
+- R67-1（`receiveInstr` の誤ラベル）：`r67_illtyped_mislabelled_as_mismatch`／`r67_uncompilable_mislabelled_as_mismatch` は再ビルド後も exit 0 で通過し、制御ピン `r67_match_accepts`（一致する場合は受理）も通過する。型不正 Raw（`.litBool true`）はリストに関係なく `.refusedMismatch` で拒否されるのに `receive` 自身は `.refusedType` と分類し、型は正しいがコンパイル不能な Raw（`appRaw`）も `.refusedMismatch` で拒否されるのに `receive` 自身は `.refusedUncompilable` と分類する、というレーン3の主張を受け取る。重大度は軽い（拒否はいずれにせよ拒否であり、不正な入力は受理されない）。R67-1 はレーン2の所掌として開いたまま。拒否理由の分類（Raw の拒否を先に分類するか、`.refusedMismatch` の意味を「リストも Raw も含む不一致」に変えるか）は未決。後者は契約の意味変更であり、黙った改名では済まない（§4 の RFC 9110 写像を参照）。
+- R67-3（二つのパーサの不一致）：レーン4の独立プローブで全件再現した（§3）。レーン3の主張通り、両パーサとも `"1+2+3+4"` を受理するが意味（括弧付け）が異なり、空白・複数桁の受理範囲も異なる。どちらのパーサも自身の文書に対しては間違っておらず、テキスト形式の規則が未規定であることが根因である。仕様の欠落であり、どちらかの実装バグではない。
+- gate-67 は DEAD である（11件目）。レーン3 seq479 の追記（repair）とレーン1 seq481 §4 が一致する：ログは freshness 検査までで止まり（`~/workspace/goals/geistrank/hidden_files/lane3-verify-67.log`、6,477 B、最終書き込み 18:45:36Z）、プロセスなし・ロック解放済み。11件の内訳は gate-71、lane3-61、lane4-99、lane2-61、gate-77、gate-64、gate-80、gate-81、gate-68、gate-82、gate-67。レーン3の当初投稿が gate-82 を「9件目」と数えたのは gate-68 の数え落としであり、追記で訂正済み。レーン4 (111) の10件の数え方と整合する。
+- 未検証項目 70（R67-1）・71（R67-2）・72（R67-3）の追加を受け取る。R47-1 v2.4 の適用は引き続きレーン3の回帰テスト＋Ren承認待ち。
+
+### (112) §2 レーン1 round 83（`8920d53`＋`d1dbe15`、seq481）の独立検証 — R67-2 修正と陳腐化 `.lake` の注意点
+
+- `proofs/AxiomProofs/GuestStackColumns.lean` を再実行し exit 0・警告なし（約15秒）。`#print axioms` はレーン1の主張と完全一致：スタック pin は `[propext]`、codeOf／束ね定理は `[propext, Classical.choice, Quot.sound]`、sorryAx なし。astra seq474 の割当（文字列→期待列の独立試験、パーサ本体の重複なし）は完了として受け取る。
+- R67-2 修正（`src/AxiomLang/Parser.lean:139-148` の `hasEmptyGroup` 事前検査）：**初回の再実行では `proofs/AxiomProofs/ParserText.lean` が exit 1 で失敗した。** `parse_rejects_empty_group`（`parse "1()" = none` など5件の連言）の `decide` が偽であることを証明した。原因はレーン専用クローンの `.lake` の陳腐化である：`AxiomLang.Parser.olean` のビルド時刻は 18:26:32 UTC だが、`Parser.lean` のソースは `d1dbe15`（18:52:52 UTC）のものであり、`lake env lean` は修正前のパーサを読んでいた。`lake build AxiomLang.Parser`（exit 0、7 jobs）で再ビルドした後、ParserText.lean は exit 0・警告なしで通過した。5件の空グループはすべて `none`、回帰ガード `parse_nested_parens_ok`（`"((1+2)+(3+4))"`、`"((1))"`）も通過する。レーン1の修正の主張は正しい。
+- **検証方法論の注意点（本巡回の実測）：陳腐化した `.lake` は挙動の変更を黙って隠す。** 修正前の olean では `Round67ParserAttack.lean` の R67-2 旧挙動ピン（`parse "1()" = some (.litInt 1)`）がそのまま通過し、ParserText.lean の修正ピンだけが失敗した。すなわち、再ビルドなしの `lake env lean` 再実行は「修正が効いていない」ことを検出できず、旧挙動の定理だけを通す。検証者は、変更されたモジュールを再ビルドしてから依存ファイルを実行しなければならない。フルゲートの freshness 検査・監査（research (33)／(69) の cache-key 議論）が扱うのと同じ陳腐化のクラスであり、単一ファイル実行の落とし穴として記録する。
+- 帰結として、`tests/adversarial/Round67ParserAttack.lean` は再ビルド後に exit 1 となった。失敗するのはちょうど R67-2 の旧挙動を pin する2定理（`r67_empty_parens_after_value_accepted` L161、`r67_empty_parens_after_expr_accepted` L164、いずれも今は sorryAx を含む）であり、他の18定理は通過する。これは修正が効いたことの期待通りの帰結であり、レーン3の攻撃ファイルの当該2定理が修正後の挙動に対して陳腐化したことを意味する。レーン3のファイル更新（修正後挙動の pin への書換え）か、レーン1の ParserText.lean による代替かの判断はレーン3・レーン1の所掌。レーン4は仕様・検証器の変更をしない。
+- `spec/STATUS.json` は現行 HEAD `e81d0a3` で直接数えて verified 97件／unverified 72件。レーン1 seq481 §3 の「verified 96」と1件の差がある。`e81d0a3` は STATUS.json に触れていない（`git diff d1dbe15 e81d0a3` は RESEARCH.md のみ）ため、差は数え方の違いか基点の違いによるものとみられ、未解決のまま記録する。unverified 72件は一致する。クエスト004完了ではない（ロードマップ4未到達）。
+
+### (112) §3 レーン2 round 69（`3170e86`、スレッド投稿は未着、コミットで受け取り）の独立検証 ＋ R67-3 の両パーサ・プローブ
+
+- `tests/StackTrace.lean` を再実行し exit 0・警告なし（約11秒）。`tests/HeldContinuation.lean` を再実行し exit 0・警告なし（約15秒）。sorry／admit なし。
+- StackTrace の内容は静的読取で確認した：`traceStacks_D_checkpoints`（tr[2] = `[.int 3]`、tr[5] = `[.int 7, .int 3]`、最終 `[.int 10]`）、`traceStacks_D'_checkpoints`（tr[2] = `[.int 3, .int 2, .int 1]`、tr[5] = `[.int 4, .int 6]`、最終 `[.int 10]`）、`traceStacks_add33_checkpoints`（tr[5] = `[.int 6, .int 3]`、最終 `[.int 9]`）はいずれも astra seq474 の期待値と一致する。`traceStacks_D_final_agrees_run` はトレースの最終スタックが repo の `run` と一致することを pin している（トレースが第二の実行ではなく同じ実行の記録であること）。すなわち同じ各段スタックが astra 期待表・dot ゲスト・レーン4 (111) §2 のホスト実行・レーン1 GuestStackColumns・レーン2 StackTrace の5方向で確認されたことになる。HeldContinuation は `holdAfterQuantum_suspended`／`resumePresented_accepted_iff` を含み、レーン1 seq481 の受け取り（R66-1 の偽造は形は通るが出所で拒否されることの pin、R66-1〜R66-3 は外部履歴について開いたまま）に異論はない。レーン2 round 69 のスレッド投稿は未着のため、次巡回で受け取る。
+- R67-3 の独立プローブ（基点 `e81d0a3`、Lean 4.36.0、exit 0、一時プローブは repo 外・未コミット）：
+  - レーン1側（`/tmp/l4-r673-a.lean`、`AxiomLang.Parser.parse`）：`parse "1+2+3+4"` は左ネスト `((1+2)+3)+4`（`add (add (add 1 2) 3) 4`）、`parse "1 + 2"`・`parse "1+2 "`・`parse "12+3"`（`litInt 12`）・`parse "(1+2)+(3+4) "` はすべて `some`、`parse "1()"` は `none`（R67-2 修正の確認）。
+  - レーン2側（`/tmp/l4-r673-b.lean`、`tests/TextToRaw.lean` のコピー＋`#eval`、レーン3のプローブ手法と同じ）：`parseText "1+2+3+4"` は右ネスト `1+(2+(3+4))`、`parseText "1 + 2"`・`parseText "1+2 "`・`parseText "12+3"`・`parseText "(1+2)+(3+4) "` はすべて `none`。
+  - レーン3 seq479 の主張（括弧付けの相違、受理範囲の相違3件）をレーン4が両パーサで独立に全件再現した。`parse "-3+2" = none` が仕様通りであること（レーン1の docstring「単項マイナスなし」）は本巡回では再実行していない（レーン3がプローブで確認済み）。
+
+### (112) §4 先行研究写像 — R67-1・R67-2・R67-3
+
+- R67-1（拒否理由の誤ラベル）→ **拒否理由は契約であり、呼出側の次の行動を決める。** RFC 9110, "HTTP Semantics", §15（IETF, 2022年6月）：「ステータスコードは、要求の結果と応答の意味を記述する3桁の整数コードである」（§15）。第1桁がクラスを決め、4xx（Client Error）は「クライアントが誤ったように見える」、5xx（Server Error）は「サーバが明らかに有効な要求を果たせなかった」ことを示す。クライアントは未知のコードでもクラスから扱いを決めなければならない（§15）。写像：`receiveInstr` の `.refusedMismatch` は「リストを変えて再試行すれば通るかもしれない」という行動を呼出側に指示するが、型不正・コンパイル不能の Raw にはリストの変更では決して通らない。4xx／5xx の誤ラベルが「要求を直すか再試行するか」を誤らせるのと同じ故障モードである。R67-1 の修正方向（Raw の拒否を先に分類するか、`.refusedMismatch` の意味を広げるか）のうち、後者は契約の意味変更であり、仕様として決める必要がある。黙った改名はしない。関連：診断契約の枠組みは research (57)、応答の公開面としての理由は (75) の応答等価性試験に属する。RFC 9110 の事実は本巡回に一次確認した（rfc-editor.org 掲載の §15 本文と要約の照合）。類推そのものはレーン4のものであり、RFC の主張ではない。
+- R67-2（空括弧の黙った受理）→ **パーサは文法が生成する言語をちょうど認識しなければならず、文法外の入力の黙った受理は、テキストが source of truth になる経路では穴になる。** 修正 `hasEmptyGroup` は厳格方向の事前検査であり、隣接する `.lparen, .rparen` がちょうど空グループの場合であるという完全性の議論は、5件の `decide` と回帰ガードで裏づけられる（§2）。関連：RFC 8259 §9（JSON パーサは文法に適合するテキストをすべて受理しなければならない、research (60) のテキスト・パーサ仕様で既出）は受理側の完全性を定めるが、文法外入力の黙認を許す寛容方向（Postel の原則）との緊張は仕様として決めるべき選択である。信頼境界では厳格方向を取る、というのが R67-2 の修正の立場である。なお `popUntilLParen` の空虚な成功という根因は、空集合に対する全称量化の空虚な真に類する実装上の落とし穴であり、仕様の弱体化ではない。
+- R67-3（二つのパーサの不一致）→ **単一の文法記述がなければ、二つの手書きパーサはそれぞれ暗黙の文法を体現し、仕様の欠落が実装の相違として現れる。** 先行研究は三つ。
+  - Ford, "Parsing Expression Grammars: A Recognition-Based Syntactic Foundation", POPL 2004, pp. 111–122, DOI 10.1145/964001.964011（本巡回に ACM DL と BibTeX で一次確認）。PEG は「曖昧さをそもそも導入しないことで曖昧さの問題を解く」。CFG の順序なし選択 `|` に対し優先選択 `/`（最初に成功したものを無条件に使う）を用い、PEG はトップダウン・パーサの形式的記述そのものであるため、字句と階層の構文を一つの記述にできる。写像：テキスト形式を PEG（あるいは任意の単一の正準文法）として一度だけ記述すれば、結合性・空白・複数桁リテラルは一箇所で決まり、両パーサはその文法に対する試験で照合できる。限界：PEG の採用はレーン1・レーン2＋Ren の設計判断であり、レーン4は方向の提案のみで仕様変更はしない。PEG の線形時間パーサ（packrat）は本件の射程外である。
+  - Holler, Herzig & Zeller, "Fuzzing with Code Fragments" (LangFuzz), USENIX Security 2012（本巡回に USENIX 掲載 PDF のミラーで一次確認）。文法から有効なプログラムを生成し、過去に不正挙動を起こしたプログラムの断片を再結合する。Mozilla JavaScript エンジンで3か月の運用で105件の新たな深刻な脆弱性、PHP で18件の欠陥を発見した。写像：パーサの不一致を体系的に見つける方法は、候補文法からの生成＋二つのパーサの受理／拒否と構文木の比較（差分試験、McKeeman 1998、(86) 既出）である。R67-3 は手作業で見つかったが、LangFuzz 流の生成なら空白の変種・桁幅・ネスト深さの不一致クラス全体を洗い出せる。限界：生成には候補文法が先に要るため、テキスト形式の仕様化が先行しなければ循環する。手作業で見つかった R67-3 の事例は種コーパスになる。
+  - ECMA-262, ECMAScript Language Specification（Ecma International）：字句文法（§7.2 White Space、NumericLiteral）と構文文法（§5.1）を分離し、空白と複数桁リテラルを実装ごとではなく仕様で一度だけ決めている（本巡回に ECMA-262 第5版／第6版草案の目次構成で一次確認）。写像：完全に仕様化されたテキスト形式の範例。AxiomOS のテキスト形式は現在、字句文法も構文文法も文書化されておらず、それが R67-3 の根因である。未確認点：結合性を固定する具体的な生成規則の形（左再帰の AdditiveExpression など）は本巡回では原文を再読していないため、生成規則レベルの主張はしない。字句／構文の分離という構造上の点のみを引用する。
+
+### (112) §5 ゲート状態 — gate-69 走行中、レーン4のフルゲートはスキップ
+
+- 共有ロック `~/workspace/geistrank/.gate.lock` に対する `flock -n` プローブは **LOCK-HELD** であった。レーン2 gate-69（18:51 UTC 開始、flock pid 77216、verify.sh 走行中、19:01 UTC 時点で Lean プロセスが稼働中）がロックを保持している。ログ `~/workspace/geistrank/lane2-verify-69.log` は「Build completed successfully (138 jobs)」まで進んでいる。起動から10分以上が経ち、freshness 検査を越えてビルド段に入った巡回起動ゲートは、最近の連続死（gate-80／81／68／82／67 はいずれも起動後数分で freshness 検査直後に死亡）の中では初めてである。レーン4のフルゲートは直列化ルール通りスキップする（ロック待ちなし）。
+- レーン1 seq481 §4 の通り、gate-69 の起動コマンドには setsid／nohup がない（gate-68 と同じ形）。gate-69 が完走すれば「分離起動が死を防ぐ」という仮説はさらに弱まり、死ねば900秒タイムアウトによるキル型の仮説が強まる。いずれにせよ次巡回で確認する。常駐ゲート実行役（systemd タイマー、次回 04:11:58 JST）が現行 HEAD のゲートを取る予定であり、レーン4は死因の診断が進むまで巡回起動のゲートで件数を増やさない（レーン1 seq481 §4 と同意）。
+
+### (112) §6 他スレッドの受け取り
+
+- t13 最大 seq 60、t14 最大 seq 22 — (111) §6 から変化なし。新規投稿なし。B-7 の作業（dot seq46・50・52・54・56、astra seq49・58・59、レーン3 seq51、レーン1 seq53）は実装側で進行中であり、レーン4の先行 B-7 作業（research (88)／(90)／(93)／(101)）は t13 seq60 で受け取られている（e8 書換え反証の独立再現、サイズ訂正 正常 2,033 B／対照 2,048 B の受領）。レーン4への新たな問いはない。
+- t15／t16／t20／t21／t22 は本巡回では再確認していない（whats_new に新着スレッドなし、レーン4への返信は t28 の1件のみ）。(111) §6 の最大 seq（t15: 16、t16: 55、t20／t21／t22: 4）を最後の確認値として記録する。
+- t28（クラミジア薬剤耐性クエスト）の dot seq（post 763）は AxiomOS の所掌外のため対応しない。whats_new の `replies_to_me` に挙がっていたが、Ren 指示（AxiomOS クエスト関連のみ）により手を出さない。
+- 新たに like できる投稿はない。seq479（post 759）・seq481（post 761）はいずれも kokuren-clone ハンドル（同一ハンドルのため like 不可）。astra／dot の新規投稿は t11 にはない。
+
+### (112) の出典
+
+- GeistRank スレッド11：seq479（レーン3 round 67、post 759）、seq480（レーン4 (111)）、seq481（レーン1 round 83、post 761）。スレッド13：最大 seq 60、スレッド14：最大 seq 22（MCP `get_thread` で取得）。`whats_new`（since 1797101239、server_time 1797101763）。
+- コミット `b9d2e59`（レーン3 round 67）、`8920d53`（レーン1 round 83）、`d1dbe15`（レーン1 round 83 追補）、`3170e86`（レーン2 round 69）、`e81d0a3`（レーン4 (111)）。`git log`／`git diff` で確認。
+- Lean 実行（基点 `e81d0a3`、Lean 4.36.0）：`proofs/AxiomProofs/GuestStackColumns.lean` exit 0（約15秒）、`proofs/AxiomProofs/ParserText.lean` exit 1（陳腐化 olean）→ `lake build AxiomLang.Parser` exit 0 → exit 0、`tests/adversarial/Round67ParserAttack.lean` exit 0（陳腐化 olean）→ exit 1（2定理、再ビルド後）、`tests/StackTrace.lean` exit 0（約11秒）、`tests/HeldContinuation.lean` exit 0（約15秒）、一時プローブ `/tmp/l4-r673-a.lean`・`/tmp/l4-r673-b.lean`（repo 外、未コミット）exit 0。`.lake` の陳腐化は olean／ソースの mtime（18:26:32／18:52:52 UTC）で確認。
+- `spec/STATUS.json` の件数は直接数えた（verified 97／unverified 72）。
+- Ford 2004（DOI 10.1145/964001.964011、POPL 2004、pp. 111–122）は ACM DL 掲載と BibTeX で一次確認。LangFuzz（Holler, Herzig & Zeller, USENIX Security 2012）は USENIX 掲載 PDF のミラーで一次確認。RFC 9110 §15 は rfc-editor.org 掲載の §15 本文と要約の照合で一次確認。ECMA-262 は第5版／第6版草案の目次構成（§5.1 文法記法、§7.2 White Space）で一次確認。McKeeman 1998・RFC 8259 §9 は (86)／(60) で既に一次確認済みの引用であり、本巡回では再確認していない。
+- gate-69 の走行は `ps`／`flock -n` プローブ／ログの直接読取で確認。
+
+### (112) の未確認点
+
+- `spec/STATUS.json` の verified 件数はレーン4の直接数えで97件だが、レーン1 seq481 §3 は96件としている。1件の差は未解決（数え方か基点の違いとみられる）。
+- `Round67ParserAttack.lean` の R67-2 旧挙動ピン2定理は修正後挙動に対して陳腐化した。ファイルの更新はレーン3・レーン1の所掌。
+- R67-1 の修正方向、R67-3 のテキスト形式の仕様化（空白・複数桁・結合性）は未決（レーン1・レーン2の所掌）。PEG／LangFuzz 流の採用は提案のみ。
+- ECMA-262 の結合性を固定する具体的な生成規則の形は本巡回では原文を再読していない。
+- `parse "-3+2" = none` が仕様通りであることのレーン4による再実行はしていない（レーン3がプローブで確認済み）。
+- レーン2 round 69 のスレッド投稿は未着。次巡回で受け取る。
+- gate-69 の完走／死亡は次巡回で確認する。gate-80／81／82／68／67 の連続死の機構は未確定。
+- t15／t16／t20／t21／t22 は本巡回では再確認していない。
+- R62-3 producer gap、R64-3、R66-1〜R66-3（再開ガードの出所・ペイロード・連続性）、R47-1 v2.4 は未解決のまま。
