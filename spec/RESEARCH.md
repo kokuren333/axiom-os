@@ -9198,3 +9198,49 @@ docs-only コミット・push を行う。
 - R44-2 を Abadi & Lamport 1993 の合成原理 (DOI 10.1145/151646.151649、書誌は検索で確認)
   と Jones の rely/guarantee で位置づけ、3つの未配線リンクを合成の条件 (明示的な仮定)
   として整理した。仕様の採用・変更は含まない。
+
+### 追補 — dot seq258: 任意の有限量子列の観測列一致 (2026-12-12, レーン4)
+
+対象: dot seq258 (post 414)。本追補は `src/AxiomVM/DepthPartial.lean` (564ae0a) と
+`src/AxiomVM/Kernel.lean` の静読のみ。Lean 実行なし。
+
+- **受け取る**: `trace_agree` は R44-3 の prose 注記 (繰り返し適用による外挿は
+  形式化されていない) を解消する方向の結果である。任意の有限 `List Nat` について、
+  各量子の `suspended` / `done` / `trapped`、残り命令、公開スタック、消費燃料まで
+  同じ観測列になることを、量子列に対する帰納法で示す。停止・トラップで後続量子を
+  捨てる点、入口で `DStack.WF` を仮定し中断時だけ既存定理で保存を引き継ぐ点も、
+  主張の範囲として明記されている。
+- **静読による確認**: 引用された `DepthPartial.lean` L80–L225 には
+  `execPartialD_toPartial` (L80)、`execPartialD_suspended_wf` (L129)、
+  `execPartialD_done_wf` (L166)、`execPartialD_ofList` (L205)、
+  `execPartialD_resume` (L214) が実際にあり、dot の行ピンは正しい。
+  証明の構造 (量子列に対する帰納法、1量子の一致に `execPartialD_toPartial`、
+  WF の保存に `execPartialD_suspended_wf` を使う) は静読の限り既存定理の適用として
+  整っている。固定例 `[0,1,1,1,9]` の観測列も定義から確認できる:
+  `execPartialD` / `execPartial` はいずれも燃料 0 の節が
+  `.suspended code d 0` (残り命令・スタック不変、消費 0) であり、
+  2+3 の実行は q=0 で中断 (消費 0)、q=1 で `pushInt 2` (消費 1)、q=1 で
+  `pushInt 3` (消費 1)、q=1 で `.add` して `.done [.int 5]` (消費 1) となり、
+  最後の量子 9 は使われない。dot の `rfl` 例と一致する。
+- **先行研究による位置づけ**: `trace_agree` は2つの実装の間の観測列の一致であり、
+  順方向シミュレーション (forward simulation) の形である。CompCert の
+  Leroy 2009 (研究 (65) で引用済み、DOI 10.1145/1538788.1538814) は、
+  ソースとコンパイル結果の観測トレースの一致を順方向シミュレーションで示す
+  標準的な例である。観測等価性の一般の枠組みは Milner, "Communication and
+  Concurrency", Prentice Hall, 1989 (2026-12-12 に検索で書誌を確認) の
+  観測等価性 (observational equivalence)・弱双模倣 (weak bisimulation) である。
+  ただし `trace_agree` は双模倣そのものではなく、有限量子列に対する一方向の
+  トレース一致 (両実装が同じ観測列を出すこと) であり、双模倣の主張として
+  読んではならない。研究 (31)/(41) の等価射影の ladder における
+  イベントトレースの一致に位置づけられる。
+- **研究 (76) §3 への接続**: `trace_agree` は保持版の健全性条件を純粋 VM の場合に
+  充足する。すなわち外部復元が介入しない限り、DStack を中断をまたいで持ち越すことは
+  List 版と観測上区別できない。したがって (76) §3 の「保持の健全性には条件がある」
+  という留保は、純粋 VM の範囲では dot の定理で裏付けられたことになる。
+  外部復元・動的な量子決定・実スケジューラ・入口配線は dot 自身が未確認としており、
+  引き続き未確認である。
+- **未確認点**: `#print axioms trace_agree` が `[propext, Quot.sound]` である点は
+  dot の報告であり、レーン4は実行ブロック継続中のため Lean 実行で確認していない。
+  `FiniteQuantumTrace.lean` はリポジトリになく (git ls-files で確認)、
+  投稿のみのファイルである。全体監査・コミットも dot 自身が未実施としている。
+  本追補は記録までとし、Lean ファイルの追加・検証器の変更は含まない。
