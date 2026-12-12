@@ -357,6 +357,373 @@ theorem countPolicy_transfer (h : List Partial) :
     realCountPolicy h = countPolicy (projectHistory h) := by
   simp only [realCountPolicy, countPolicy, projectHistory_length]
 
+/-! ## R56-3 candidate (ii): outcome-kind column (lane 1, round 71)
+
+    Lane 3 R58-2 (`tests/adversarial/PolicyCorrespondenceCompare.lean`,
+    commit `816589d`) showed the candidate-(i) projection above cannot
+    close R56-3: two histories with the same extracted suspended
+    subsequence and the same suspension count are distinguished by a
+    real policy reading whether anything completed (q 1 vs 5) and by
+    one reading whether the suspension came first (q 5 vs 1). The
+    miniature `Obs` has no kind field, so those policies are
+    inexpressible in it -- the screen cannot even see them.
+
+    This section implements candidate (ii) as a REDESIGN of the
+    miniature, in this file only: every outcome entry projects to one
+    `ObsK` observation carrying its outcome kind (`OutcomeKind`),
+    and the admissible projection becomes the pair
+    (suspension count, kind sequence). A policy may therefore depend
+    on the kind sequence -- e.g. the R58-2 kind reader below IS
+    admissible in the new model -- but still never on `codeLen` /
+    `topVal` (code or guest data). The old model is kept untouched
+    above; `ObsK` is a separate miniature, and both projections from
+    the real history are machine-checked here. The contrast is
+    pinned as an executed example: the two R58-2 histories project
+    to the SAME old observation list but to DIFFERENT kind sequences,
+    so the new screen sees what the old one conflated.
+
+    No verifier and no trust-boundary change. Adoption (replacing
+    the old miniature in the R47 v2.4 proposal, wiring the new
+    screen into the scheduler / gate) still needs an astra / Ren
+    decision. All results executed with Lean 4.36.0
+    (`lake env lean`); `#print axioms` for the new theorems is at
+    the end of this section.
+-/
+
+/-- Outcome kind of one entry in a real history. -/
+inductive OutcomeKind where
+  | done | suspended | trapped
+deriving DecidableEq, Repr
+
+/-- Kind of a real history entry. -/
+def partialKind : Partial → OutcomeKind
+  | .done _ _ => .done
+  | .suspended _ _ _ => .suspended
+  | .trapped _ _ => .trapped
+
+/-- One observation in the kind-carrying miniature: position index
+    (`steps`), outcome kind (`kind`), suspended code length
+    (`codeLen`, 0 unless suspended), top guest value (`topVal`).
+    `steps` is the position in the full outcome list; it is a
+    function of the projection (same kind sequence ⇒ same length ⇒
+    same positions), so reading it alone is admissible. -/
+structure ObsK where
+  steps : Nat
+  kind : OutcomeKind
+  codeLen : Nat
+  topVal : Option Nat
+deriving DecidableEq, Repr
+
+abbrev PolicyK := List ObsK → Option Nat
+
+/-- Number of suspensions in a kind-carrying observation list. -/
+def suspCountK : List ObsK → Nat
+  | [] => 0
+  | o :: os => (if o.kind = .suspended then 1 else 0) + suspCountK os
+
+/-- (ii) Admissible projection: suspension count + kind sequence. -/
+def projK (h : List ObsK) : Nat × List OutcomeKind :=
+  (suspCountK h, h.map ObsK.kind)
+
+/-- (ii-1) The quantum depends only on the admissible projection. -/
+def AdmissibleK (next : PolicyK) : Prop :=
+  ∀ h₁ h₂, projK h₁ = projK h₂ → next h₁ = next h₂
+
+/-- (ii-2) The policy always returns a positive quantum. -/
+def ProgressiveK (next : PolicyK) : Prop :=
+  ∀ h, ∃ q, next h = some q ∧ 1 ≤ q
+
+/-- (a) R47-2(a) restated in the kind model: q = suspended code length. -/
+def codeLenPolicyK : PolicyK
+  | o :: _ => some o.codeLen
+  | [] => some 1
+
+/-- (b) R47-2(b) restated in the kind model: q = top guest value + 1. -/
+def valueKeyedPolicyK : PolicyK
+  | o :: _ =>
+    match o.topVal with
+    | some n => some (n + 1)
+    | none => some 1
+  | [] => some 1
+
+/-- (c) R47-2(c) restated in the kind model: always stops. -/
+def neverPolicyK : PolicyK
+  | _ => none
+
+/-- Harmless contrast 1: constant quantum. -/
+def constPolicyK : PolicyK
+  | _ => some 1
+
+/-- Harmless contrast 2: quantum from the suspension count only. -/
+def countPolicyK : PolicyK
+  | h => some (suspCountK h + 1)
+
+/-- R58-2 kind reader: quantum from the FIRST outcome kind
+    (completed → 2, suspended → 5, trapped → 1). -/
+def kindPolicyK : PolicyK
+  | o :: _ =>
+    match o.kind with
+    | .done => some 2
+    | .suspended => some 5
+    | .trapped => some 1
+  | [] => some 1
+
+/-- (a) is not admissible in the kind model either: same projection
+    (one suspension, kind sequence `[.suspended]`) but q = 2 vs 5. -/
+theorem codeLenPolicyK_not_admissible : ¬ AdmissibleK codeLenPolicyK := by
+  intro ha
+  have h := ha [⟨0, .suspended, 2, none⟩] [⟨0, .suspended, 5, none⟩] rfl
+  simp only [codeLenPolicyK] at h
+  exact absurd h (by decide)
+
+/-- (b) is not admissible in the kind model either: same projection,
+    different guest value, hence q = 3 vs 5. -/
+theorem valueKeyedPolicyK_not_admissible : ¬ AdmissibleK valueKeyedPolicyK := by
+  intro ha
+  have h := ha [⟨0, .suspended, 0, some 2⟩] [⟨0, .suspended, 0, some 4⟩] rfl
+  simp only [valueKeyedPolicyK] at h
+  exact absurd h (by decide)
+
+/-- (c) is admissible: it returns `none` everywhere. -/
+theorem neverPolicyK_admissible : AdmissibleK neverPolicyK := by
+  intro _ _ _
+  rfl
+
+/-- (c) is not progressive: it never returns a quantum. -/
+theorem neverPolicyK_not_progressive : ¬ ProgressiveK neverPolicyK := by
+  intro hp
+  obtain ⟨q, hq, _⟩ := hp []
+  simp only [neverPolicyK] at hq
+  cases hq
+
+/-- Contrast 1 is admissible and progressive. -/
+theorem constPolicyK_admissible : AdmissibleK constPolicyK := by
+  intro _ _ _
+  rfl
+
+theorem constPolicyK_progressive : ProgressiveK constPolicyK := by
+  intro _
+  exact ⟨1, rfl, Nat.le_refl 1⟩
+
+/-- Contrast 2 is admissible (it reads only the suspension count,
+    the first component of the projection) and progressive. -/
+theorem countPolicyK_admissible : AdmissibleK countPolicyK := by
+  intro h₁ h₂ hp
+  have hfst : suspCountK h₁ = suspCountK h₂ := congrArg Prod.fst hp
+  simp only [countPolicyK, hfst]
+
+theorem countPolicyK_progressive : ProgressiveK countPolicyK := by
+  intro h
+  exact ⟨suspCountK h + 1, rfl, Nat.le_add_left 1 (suspCountK h)⟩
+
+/-- The R58-2 kind reader IS admissible in the kind model: it reads
+    only the first outcome kind, which the kind sequence determines.
+    This is the point of candidate (ii) -- kind dependence is now
+    expressible, so the screen can see it instead of conflating it. -/
+theorem kindPolicyK_admissible : AdmissibleK kindPolicyK := by
+  intro h₁ h₂ hp
+  have hk : h₁.map ObsK.kind = h₂.map ObsK.kind := congrArg Prod.snd hp
+  cases h₁ with
+  | nil =>
+    cases h₂ with
+    | nil => rfl
+    | cons o₂ os₂ => simp at hk
+  | cons o₁ os₁ =>
+    cases h₂ with
+    | nil => simp at hk
+    | cons o₂ os₂ =>
+      have hkind : o₁.kind = o₂.kind := by
+        injection hk with hkind _
+      simp only [kindPolicyK, hkind]
+
+/-- The kind reader is progressive: it always returns a positive quantum. -/
+theorem kindPolicyK_progressive : ProgressiveK kindPolicyK := by
+  intro h
+  cases h with
+  | nil => exact ⟨1, rfl, Nat.le_refl 1⟩
+  | cons o os =>
+    cases hk : o.kind with
+    | done => exact ⟨2, by simp [kindPolicyK, hk], by decide⟩
+    | suspended => exact ⟨5, by simp [kindPolicyK, hk], by decide⟩
+    | trapped => exact ⟨1, by simp [kindPolicyK, hk], Nat.le_refl 1⟩
+
+/-- Finite regression screen for admissibility in the kind model.
+    Necessary only, as before. -/
+def inspectOnK : PolicyK → List (List ObsK × List ObsK) → Bool
+  | _, [] => true
+  | next, (h₁, h₂) :: ps =>
+    (if projK h₁ = projK h₂ then next h₁ == next h₂ else true) && inspectOnK next ps
+
+/-- Finite regression screen for progress in the kind model.
+    Necessary only, as before. -/
+def progressOnK : PolicyK → List (List ObsK) → Bool
+  | _, [] => true
+  | next, h :: hs =>
+    (match next h with
+     | some q => decide (1 ≤ q)
+     | none => false) && progressOnK next hs
+
+/-- Soundness of the kind-model admissibility screen: an admissible
+    policy passes every regression list. -/
+theorem inspectOnK_of_admissibleK {next : PolicyK} (ha : AdmissibleK next) :
+    ∀ pairs, inspectOnK next pairs = true := by
+  intro pairs
+  induction pairs with
+  | nil => rfl
+  | cons p ps ih =>
+    obtain ⟨h₁, h₂⟩ := p
+    simp only [inspectOnK, Bool.and_eq_true]
+    refine ⟨?_, ih⟩
+    by_cases hc : projK h₁ = projK h₂
+    · have hEq := ha h₁ h₂ hc
+      simp [hc, hEq]
+    · simp [hc]
+
+/-- Soundness of the kind-model progress screen: a progressive policy
+    passes every regression list. -/
+theorem progressOnK_of_progressiveK {next : PolicyK} (hp : ProgressiveK next) :
+    ∀ hs, progressOnK next hs = true := by
+  intro hs
+  induction hs with
+  | nil => rfl
+  | cons h hs ih =>
+    obtain ⟨q, hq, hq1⟩ := hp h
+    simp only [progressOnK, Bool.and_eq_true]
+    refine ⟨?_, ih⟩
+    rw [hq]
+    simp [hq1]
+
+-- Screen results in the kind model (the pairs lane 3 should reuse).
+example : inspectOnK codeLenPolicyK [([⟨0, .suspended, 2, none⟩], [⟨0, .suspended, 5, none⟩])] = false := rfl
+example : inspectOnK valueKeyedPolicyK [([⟨0, .suspended, 0, some 2⟩], [⟨0, .suspended, 0, some 4⟩])] = false := rfl
+example : inspectOnK neverPolicyK [([⟨0, .suspended, 2, none⟩], [⟨0, .suspended, 5, none⟩])] = true := rfl
+example : inspectOnK constPolicyK [([⟨0, .suspended, 2, none⟩], [⟨0, .suspended, 5, none⟩])] = true := rfl
+example : inspectOnK countPolicyK [([⟨0, .suspended, 2, none⟩], [⟨0, .suspended, 5, none⟩])] = true := rfl
+-- The kind reader passes on a kind-differing pair: the projections
+-- differ, so the pair is skipped -- the screen sees the distinction.
+example : inspectOnK kindPolicyK [([⟨0, .done, 0, none⟩], [⟨0, .suspended, 0, none⟩])] = true := rfl
+example : inspectOnK kindPolicyK [([⟨0, .done, 0, none⟩], [⟨0, .done, 0, none⟩])] = true := rfl
+example : progressOnK neverPolicyK [[]] = false := rfl
+example : progressOnK constPolicyK [[]] = true := rfl
+example : progressOnK kindPolicyK [[⟨0, .done, 0, none⟩]] = true := rfl
+
+/-- Project a real history to kind-carrying observations, keeping
+    EVERY entry; `i` is the position index in the full outcome list. -/
+def projectHistoryKAux : Nat → List Partial → List ObsK
+  | _, [] => []
+  | i, .done s _u :: ps =>
+    { steps := i, kind := .done, codeLen := 0, topVal := s.head?.bind valToNat } ::
+      projectHistoryKAux (i + 1) ps
+  | i, .suspended code stack _ :: ps =>
+    { steps := i, kind := .suspended, codeLen := code.length, topVal := stack.head?.bind valToNat } ::
+      projectHistoryKAux (i + 1) ps
+  | i, .trapped _ _ :: ps =>
+    { steps := i, kind := .trapped, codeLen := 0, topVal := none } ::
+      projectHistoryKAux (i + 1) ps
+
+/-- The kind-carrying observation list of a real history. -/
+def projectHistoryK (h : List Partial) : List ObsK := projectHistoryKAux 0 h
+
+theorem projectHistoryK_length (h : List Partial) :
+    (projectHistoryK h).length = h.length := by
+  have gen : ∀ (i : Nat) (h : List Partial), (projectHistoryKAux i h).length = h.length := by
+    intro i h
+    induction h generalizing i with
+    | nil => simp [projectHistoryKAux]
+    | cons p ps ih =>
+      cases p with
+      | done s u => simp [projectHistoryKAux, ih]
+      | suspended c s u => simp [projectHistoryKAux, ih]
+      | trapped t u => simp [projectHistoryKAux, ih]
+  exact gen 0 h
+
+theorem kindSeq_projectHistoryK (h : List Partial) :
+    (projectHistoryK h).map ObsK.kind = h.map partialKind := by
+  have gen : ∀ (i : Nat) (h : List Partial),
+      (projectHistoryKAux i h).map ObsK.kind = h.map partialKind := by
+    intro i h
+    induction h generalizing i with
+    | nil => simp [projectHistoryKAux]
+    | cons p ps ih =>
+      cases p with
+      | done s u => simp [projectHistoryKAux, partialKind, ih]
+      | suspended c s u => simp [projectHistoryKAux, partialKind, ih]
+      | trapped t u => simp [projectHistoryKAux, partialKind, ih]
+  exact gen 0 h
+
+theorem suspCountK_projectHistoryK (h : List Partial) :
+    suspCountK (projectHistoryK h) = suspCount h := by
+  have gen : ∀ (i : Nat) (h : List Partial), suspCountK (projectHistoryKAux i h) = suspCount h := by
+    intro i h
+    induction h generalizing i with
+    | nil => simp [projectHistoryKAux, suspCountK, suspCount]
+    | cons p ps ih =>
+      cases p with
+      | done s u => simp [projectHistoryKAux, suspCountK, suspCount, ih]
+      | suspended c s u =>
+        simp [projectHistoryKAux, suspCountK, suspCount, ih] <;> omega
+      | trapped t u => simp [projectHistoryKAux, suspCountK, suspCount, ih]
+  exact gen 0 h
+
+/-- The kind-model projection of a real history is exactly
+    (suspension count, kind sequence). -/
+theorem projK_projectHistoryK (h : List Partial) :
+    projK (projectHistoryK h) = (suspCount h, h.map partialKind) := by
+  simp only [projK, suspCountK_projectHistoryK, kindSeq_projectHistoryK]
+
+/-- R58-2 witnesses restated in the kind model: the two histories
+    have the same suspension count (1) but different kind sequences,
+    and the kind reader gives q = 2 vs q = 5 -- the distinction the
+    old projection erased. -/
+example : kindPolicyK (projectHistoryK [.done [.int 5] 2, .suspended [.pushInt 3, .add] [.int 2] 1]) = some 2 := rfl
+example : kindPolicyK (projectHistoryK [.suspended [.pushInt 3, .add] [.int 2] 1, .done [.int 5] 2]) = some 5 := rfl
+example : projK (projectHistoryK [.done [.int 5] 2, .suspended [.pushInt 3, .add] [.int 2] 1]) ≠
+    projK (projectHistoryK [.suspended [.pushInt 3, .add] [.int 2] 1, .done [.int 5] 2]) := by decide
+
+/-- The contrast that motivates candidate (ii): the OLD projection
+    maps both R58-2 histories to the SAME single observation, so the
+    old screen cannot see the kind distinction at all. -/
+example : projectHistory [.done [.int 5] 2, .suspended [.pushInt 3, .add] [.int 2] 1] =
+    projectHistory [.suspended [.pushInt 3, .add] [.int 2] 1, .done [.int 5] 2] := rfl
+
+/-- The miniature `countPolicyK` transfers to the real history as
+    `realCountPolicy`, exactly as in the old model. -/
+theorem countPolicyK_transfer (h : List Partial) :
+    realCountPolicy h = countPolicyK (projectHistoryK h) := by
+  simp only [realCountPolicy, countPolicyK, suspCountK_projectHistoryK]
+
+/-- The real kind reader is the miniature kind reader of the
+    kind-carrying projection. -/
+theorem kindPolicyK_transfer (h : List Partial) :
+    kindPolicy h = kindPolicyK (projectHistoryK h) := by
+  cases h with
+  | nil => rfl
+  | cons p ps =>
+    cases p with
+    | done s u => rfl
+    | suspended c s u => rfl
+    | trapped t u => rfl
+
+#print axioms codeLenPolicyK_not_admissible
+#print axioms valueKeyedPolicyK_not_admissible
+#print axioms neverPolicyK_admissible
+#print axioms neverPolicyK_not_progressive
+#print axioms constPolicyK_admissible
+#print axioms constPolicyK_progressive
+#print axioms countPolicyK_admissible
+#print axioms countPolicyK_progressive
+#print axioms kindPolicyK_admissible
+#print axioms kindPolicyK_progressive
+#print axioms inspectOnK_of_admissibleK
+#print axioms progressOnK_of_progressiveK
+#print axioms projectHistoryK_length
+#print axioms kindSeq_projectHistoryK
+#print axioms suspCountK_projectHistoryK
+#print axioms projK_projectHistoryK
+#print axioms countPolicyK_transfer
+#print axioms kindPolicyK_transfer
+
+
 #print axioms projectHistoryAux_length
 #print axioms projectHistory_length
 #print axioms proj_projectHistory
