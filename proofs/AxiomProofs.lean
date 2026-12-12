@@ -35,4 +35,5 @@ import AxiomProofs.SelectSteps
 import AxiomProofs.Soundness
 import AxiomProofs.Steps
 import AxiomProofs.TickSlices
+import AxiomProofs.WeightFormula
 import AxiomProofs.WireVerdict

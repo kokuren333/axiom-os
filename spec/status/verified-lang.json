@@ -336,5 +336,15 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 63,
+  "claim": "Weight formula for the small-integer addition tree (lane 1 round 88, proofs/AxiomProofs/WeightFormula.lean; astra t/29 assignment, thread 11 seq507): for a pure addition tree over integer/natural literals (IsAddTree), Raw.weight + 1 = litSum + 2 * leafCount, i.e. weight = literal sum + 2 * leaf count - 1 (a full binary tree with k leaves has k-1 .add nodes), proved by induction on the predicate (addTree_weight / addTree_weight'), with addTree_one_le_leafCount making the -1 exact. Contrasts computed from the product definitions (parse then Raw.weight / litSum / leafCount), all pinned by decide, varying value and shape beyond 7 vs 8 terms: 7 ones 20 / 8 ones 23 / 9 ones 26; 2+2+2+2 = 15 (same value 8 as C, lower weight); 3+3+3 = 14; 1+2+3+4 = 17; 10+10 = 23 (C's weight at a different value 20 and term count 2); 0+0 = 3; single 5 = 6; single 100 = 101; five nines = 54; shape-independence: (1+2)+(3+4), 1+(2+(3+4)), ((1+2)+3)+4, (1+(2+3))+4 all 17, (1+1)+(1+1) and 1+1+1+1 both 11, balanced 8 ones 23 like C. Receiver contrasts at cap 20: 2+2+2+2 admitted (value 8, weight 15), 10+10 refused (weight 23), single 100 refused (weight 101). Out of scope, pinned: .sub / .var / .repeat are not addition trees (not_addTree_*), .litBool is outside the syntax (parse \"true\" = none, GuestStackColumns). Lean 4.36.0, lake env lean exit 0, no warnings; general theorems depend on [propext, Quot.sound] only, decide pins on [propext, Classical.choice, Quot.sound], not_addTree_sub on no axioms; no sorryAx. Scope: host-side Lean checks on fixed strings only; no guest execution (test ELF not in repo, R68-3); no verifier or trust-boundary change; the current gate is not replaced.",
+  "theorem": "AxiomProofs.WeightFormula.addTree_weight, AxiomProofs.WeightFormula.addTree_weight', AxiomProofs.WeightFormula.addTree_one_le_leafCount, AxiomProofs.WeightFormula.weight_value_ones7, AxiomProofs.WeightFormula.weight_value_ones8, AxiomProofs.WeightFormula.weight_value_ones9, AxiomProofs.WeightFormula.weight_value_twos, AxiomProofs.WeightFormula.weight_value_threes, AxiomProofs.WeightFormula.weight_value_1234, AxiomProofs.WeightFormula.weight_value_1010, AxiomProofs.WeightFormula.weight_value_zeros, AxiomProofs.WeightFormula.weight_value_single5, AxiomProofs.WeightFormula.weight_value_single100, AxiomProofs.WeightFormula.weight_value_nines, AxiomProofs.WeightFormula.weight_shape_1234_balanced, AxiomProofs.WeightFormula.weight_shape_1234_right, AxiomProofs.WeightFormula.weight_shape_ones4_balanced, AxiomProofs.WeightFormula.weight_shape_ones4_left, AxiomProofs.WeightFormula.weight_shape_ones8_balanced, AxiomProofs.WeightFormula.weight_shape_1234_mixed_left, AxiomProofs.WeightFormula.weight_shape_1234_mixed_right, AxiomProofs.WeightFormula.receiver_admits_twos_value8, AxiomProofs.WeightFormula.receiver_refuses_1010, AxiomProofs.WeightFormula.receiver_refuses_100, AxiomProofs.WeightFormula.not_addTree_sub, AxiomProofs.WeightFormula.not_addTree_var, AxiomProofs.WeightFormula.not_addTree_repeat",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]
