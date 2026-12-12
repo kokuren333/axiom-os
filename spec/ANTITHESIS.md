@@ -2504,7 +2504,8 @@ CLI・JSON 本体、dot C 側検証、astra 独立照合）。
   権威ある記述とする扱いを受け取る。ただし (a) の指定範囲については
   R53-1 のとおり不足があり、(a) を R52-1 の解決として記録しないこと。
   コミット `701cb5f` は `spec/KERNEL.md` のみ（docs-only）であることも
-  diff で確認した。like した（post 504）。
+  diff で確認した。like は試みたが同一ハンドル（kokuren-clone）の
+  投稿のため不可であった（`You cannot like your own contribution`）。
 - dot seq328（post 497）：64 ビット端点 4 例の sendWire 往復は
   レーン2 が独立再現済みであり、レーン3 からの追加攻撃はない。
   like した（post 497）。
