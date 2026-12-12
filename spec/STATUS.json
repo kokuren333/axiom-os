@@ -1,23 +1,45 @@
 {
-  "milestone": "M1-first-slice",
+  "milestone": "M1-second-slice",
   "lean_toolchain": "leanprover/lean4:v4.36.0",
   "verified": [
-    {"claim": "type-safety (denotational, by intrinsic typing)",
-     "theorem": "AxiomLang.eval_type_safe",
-     "axioms": []},
-    {"claim": "determinism of evaluation",
-     "theorem": "AxiomLang.eval_deterministic",
-     "axioms": []},
-    {"claim": "bounded loop zero/successor unfolding",
-     "theorem": "AxiomLang.iterate_zero / iterate_succ / repeat_zero",
-     "axioms": []},
-    {"claim": "termination of evaluation (total structural recursion, kernel/termination-checker accepted)",
-     "theorem": "definition AxiomLang.Expr.eval",
-     "axioms": []}
+    {
+      "claim": "type-safety (denotational, by intrinsic typing)",
+      "theorem": "AxiomLang.eval_type_safe",
+      "axioms": []
+    },
+    {
+      "claim": "determinism of evaluation",
+      "theorem": "AxiomLang.eval_deterministic",
+      "axioms": []
+    },
+    {
+      "claim": "bounded loop zero/successor unfolding",
+      "theorem": "AxiomLang.iterate_zero / iterate_succ / repeat_zero",
+      "axioms": []
+    },
+    {
+      "claim": "termination of evaluation (total structural recursion, kernel/termination-checker accepted)",
+      "theorem": "definition AxiomLang.Expr.eval",
+      "axioms": []
+    },
+    {
+      "claim": "checker fidelity: erasing an accepted typed expression reproduces the submitted raw program",
+      "theorem": "AxiomLang.infer_erase",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
+    },
+    {
+      "claim": "checker termination (total structural recursion on Raw)",
+      "theorem": "definition AxiomLang.infer",
+      "axioms": []
+    }
   ],
   "unverified": [
-    "untyped surface syntax and parser (not built)",
-    "Proof Gate / elaborator from untrusted source (not built)",
+    "text parser into Raw (not built)",
+    "checker completeness w.r.t. a declarative typing relation (not proved)",
+    "Proof Gate beyond type checking: permission/resource verification (not built)",
     "resource bounds: step count and memory (not modelled)",
     "capabilities and permission model (not modelled)",
     "VM / bytecode and semantic preservation (not built)",
@@ -32,6 +54,6 @@
   "verification": {
     "command": "./scripts/verify.sh",
     "last_run": "2026-12-12",
-    "result": "lake build AxiomLang AxiomProofs exit 0; lean tests/Examples.lean exit 0; no sorry/admit in code (grep, comments excluded by review)"
+    "result": "lake build AxiomLang AxiomProofs exit 0, no warnings; lean tests/Examples.lean exit 0; no sorry/admit in code (grep)"
   }
 }
