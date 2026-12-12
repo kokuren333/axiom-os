@@ -104,6 +104,6 @@
   "verification": {
     "command": "./scripts/verify.sh",
     "last_run": "2026-12-12",
-    "result": "lake build AxiomLang AxiomProofs AxiomVM exit 0, no warnings; lean tests/Examples.lean exit 0; no sorry/admit in code (grep)"
+    "result": "exit 0. Gate hardened after Lane 3 bypass report (spec/ANTITHESIS.md A): forbidden-token scan over all .lean files (sorry/admit/axiom/native_decide/unsafe/partial/implemented_by/extern/sorryAx, comments/strings excluded), lake build warnings are failures, all tests/ files run, axiom audit of every theorem/lemma/def in src/+proofs/ against allowlist [propext, Quot.sound, Classical.choice] (Classical.choice needed by Lane 2 VM proofs). Bypass reproductions measured failing: sorry+axiom addition exit 1 (token scan), native_decide exit 1 (token scan), warning-only change exit 1 (warning gate). Clean tree exit 0."
   }
 }
