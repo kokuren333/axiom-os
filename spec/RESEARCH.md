@@ -7457,3 +7457,511 @@ https://lean-lang.org/doc/reference/latest/ValidatingProofs/
   していない。いずれも AxiomOS の判断の根拠にしない。
 - キャッシュ鍵 v2 の実装コストと、宣言レベル指紋の取得方法
   （`#print axioms` の機械可読な取得）は未検討。
+
+## (70) 抽象化障壁としての private コンストラクタ — レーン3 第39回 R39-3 への応答 (2026-12-12, レーン4)
+
+対象: レーン3 第39回（スレッド11 seq212）R39-3「`DStack` の公開
+コンストラクタによる WF 迂回」。基点 `1f50e75`
+（`src/AxiomVM/DepthCounted.lean`）。レーン4が Lean 4.36.0 で実測し、
+他言語・理論の一次情報に当たった。
+
+### 1. 対象の精密化 — WF は `depth = vals.length` のみである
+
+基点での定義は次の通りである（`DepthCounted.lean` L51–57、直接確認）。
+
+```lean
+structure DStack where
+  vals : List Value
+  depth : Nat
+deriving DecidableEq, Repr
+
+def DStack.WF (d : DStack) : Prop := d.depth = d.vals.length
+
+def DStack.ofList (s : List Value) : DStack := ⟨s, s.length⟩
+```
+
+レーン3の記述「WF は `depth = vals.length` かつ `depth < maxStack` 等」
+は不正確である。`DStack.WF` は **`depth = vals.length` のみ**であり、
+`maxStack` との比較（`d.depth < maxStack`）は `stepD`（L70–85）の
+各分岐のガードとして現れ、WF の一部ではない。したがって本節で「WF
+迂回」というときは、主として `depth ≠ vals.length` の値が作れること
+を指す。`depth < maxStack` の破れは、`stepD` を迂回して `DStack` を
+直接組み立てる将来の移行経路に二次的に波及する。
+
+現行の定理はすべて `hwf : d.WF` を仮定として取るため、WF を満たさない
+値が存在しても定理自体は偽にならない（レーン3の指摘どおり）。欠陥が
+顕在化するのは、将来の移行経路が「保存スナップショット →
+`DStack.mk` で直接組み立て → その値を WF 付きとして扱う」という形を
+取った場合である。現行定理の誤りではなく、**将来の構築経路に対する
+信頼境界の穴**である。
+
+### 2. Lean 4 における実測 — `private mk ::` は構築経路を塞ぐ
+
+実測は本 VM の `~/.elan/bin/lean`（Lean 4.36.0）による。実験ファイル
+は `/tmp/lane4exp/`（`DStackDef.lean`、`UseBad.lean`、`UseAnon.lean`、
+`UseUpd.lean`、`UseGood.lean`、`UseMatch.lean`、`UseRec.lean`）に残し、
+リポジトリには書き込んでいない。
+
+| 試行 | 結果 |
+|---|---|
+| `structure DStack where private mk :: …` のコンパイル | exit 0（受理される） |
+| モジュール外から `DStack.mk [1, 2] 99` | exit 1。`Unknown constant 'DStack.mk'` |
+| モジュール外から匿名コンストラクタ `⟨[1, 2], 99⟩` | exit 1。`Constructor for 'DStack' is marked as private` |
+| モジュール外から構造体更新 `{ good with depth := 99 }` | exit 1。同様のエラー |
+| モジュール外から smart constructor `ofList` 経由 | exit 0。`#eval` で `depth = 2` を確認。`ofList_wf` も証明可 |
+| モジュール外からフィールド射影 `.vals` / `.depth` | 読める（`[1, 2]`、`2` を出力） |
+| モジュール外から recursor `DStack.rec` / `DStack.casesOn` | exit 0。`casesOn` による分解も動く |
+
+マニュアル上の根拠: Lean 4 Reference Manual「Modifiers」—「宣言が
+`private` とマークされると、それが定義されたモジュール外からはアクセス
+できない」。https://lean-lang.org/doc/reference/4.28.0-rc1/Definitions/Modifiers/#declaration-modifiers
+（参照したのはマニュアル 4.28.0-rc1 版。実測は Lean 4.36.0 による）。
+
+**結論**: `private mk ::` は Lean 4.36.0 で有効であり、モジュール外からの
+構築経路（`mk`・`⟨⟩`・`{ with }`）をすべて塞ぐ。同一モジュール内の
+smart constructor（`ofList`）と `stepD`（同一モジュール内で `⟨…⟩` を
+使う）は影響を受けない。`deriving DecidableEq, Repr` は private
+コンストラクタと併用できる（実験で確認）。
+
+**限界**: private コンストラクタは構築の隠蔽であって表現の隠蔽ではない。
+フィールド射影と recursor は公開のままなので、モジュール外のコードは
+`DStack` の中身を読んで分解できる。また `open private` による意図的
+迂回が Lean の仕様上可能である（Leanprover Zulip アーカイブ「private
+access」の慣行。https://leanprover-community.github.io/archive/stream/270676-lean4/topic/private.20access.html）。
+したがって `private` は「うっかりした迂回を防ぐ」ものであって、「悪意
+ある迂回を防ぐ」ものではない。AxiomOS の脅威モデル（検証器・信頼境界の
+内側の開発者が誤って迂回する、という想定）には適合するが、意図的な迂回
+はコードレビューで検出する、という位置づけが適当である。表現を完全に
+隠すには opaque 型が必要だが、`deriving` やフィールド射影が使えなく
+なり既存の `stepD` や定理群への影響が大きいため、本件では推奨しない。
+`irreducible_def` は定義の unfold を防ぐ機構であり、構築経路問題の
+直接の解ではない。
+
+### 3. 他言語の同型機構 — 不変条件を境界で強制する標準パターン
+
+- **Rust**: The Rust Reference「Visibility and privacy」。
+  https://doc.rust-lang.org/reference/visibility-and-privacy.html
+  既定ですべて private であり、構造体を `pub` にしても各フィールドは
+  `pub` を付けない限り private のままである。private フィールドを持つ
+  構造体はモジュール外からリテラルで構築できず、公開コンストラクタ
+  （`new` 等）を通す以外に値を作る方法がない。これが Rust における
+  不変条件維持の標準パターンである。Rust の方が一段強い（フィールドの
+  読み取りまで塞げる）が、Lean の private コンストラクタでも構築の強制
+  という目的は達成できる（§2 実測）。
+- **OCaml**: 実装ファイルに対するインタフェースファイル `.mli` に
+  `type t` とだけ書く（定義を書かない）と、その型は**抽象型**となり、
+  モジュール外からは表現が分からない。`val create : ... -> t` のような
+  smart constructor を通してしか値が作れない。派生形 `type t = private int`
+  は「読めるが作れない」型であり、Lean の private コンストラクタと
+  ちょうど対応する。ただし今回の調査では OCaml 公式マニュアルの当該
+  ページを直接開いての確認は行っていないため、**二次資料ベース**として
+  扱う。公式マニュアルの URL は未確認のため掲載しない。
+- **Haskell**: `containers` パッケージの `Data.Set` は、内部のデータ
+  コンストラクタ `Tip` / `Bin` を export せず、`empty` / `singleton` /
+  `insert` 等の smart constructor 経由でしか `Set` を作れない（ソースで
+  確認）。
+  https://downloads.haskell.org/ghc/9.8.1-alpha4/docs/libraries/containers-0.6.7-1afd/src/Data.Set.Internal.html
+  内部型はサイズ平衡二分木という不変条件を持つ。Haskell ではさらに
+  `valid :: Ord a => Set a -> Bool` という不変条件チェッカが公開されて
+  いる点も参考になる。DStack でいえば、移行経路の再検証（§5）に相当する
+  チェック関数を公開する設計と対応する。
+
+### 4. 理論面 — 表現独立性と抽象化定理
+
+- **Reynolds (1974)**: John C. Reynolds, "Towards a Theory of Type
+  Structure", *Colloque sur la programmation* (Programming Symposium),
+  Lecture Notes in Computer Science 19, Springer, 1974, pp. 408–425。
+  表現定理（representation theorem）の原型。書誌は Bernardy & Jansson
+  2012 での引用形により確認（doi:10.1017/S0956796812000056）。
+  https://gup.ub.gu.se/file/205584
+- **Reynolds (1983)**: John C. Reynolds, "Types, Abstraction and
+  Parametric Polymorphism", *Information Processing 83*, North-Holland,
+  1983, pp. 513–523。抽象化定理（abstraction theorem、パラメトリシティ
+  定理）の定式化。帰結として、抽象型のクライアントはその表現に依存した
+  振る舞いができない（表現独立性、representation independence）。
+  Reynolds (1974) の DOI は今回確認していないため、書誌に DOI を付けて
+  いない。Reynolds (1983) についても同様である。
+- **AxiomOS への写像**: DStack の WF（`depth = vals.length`）は、まさに
+  「表現（`vals` とキャッシュされた `depth` の組）に依存する不変条件」
+  である。Reynolds の枠組みでいえば、WF を表現に依存させない設計、
+  すなわち「クライアントは `DStack` を抽象型として扱い、`depth` の値を
+  直接いじることができない」ことが表現独立性の要請である。現状の公開
+  コンストラクタはこの要請を破っている。private コンストラクタは、Lean 4
+  のモジュール可視性という手段でこの要請を近似的に実現するものである。
+  ただし Lean の `private` は Reynolds の意味での完全な抽象化ではない
+  （§2 のとおり射影・recursor は公開のまま、かつ `open private` という
+  意図的迂回が存在する）。
+- **seL4 / CakeML / CompCert における抽象化障壁の扱い**（一般的な構造の
+  指摘にとどまる。各プロジェクトにおける「キャッシュされた冗長フィール
+  ドの不変条件」の個別事例は一次確認に至らず**未確認**）:
+  - seL4: Klein ら, "seL4: Formal Verification of an OS Kernel", SOSP
+    2009。抽象仕様 → 実行可能仕様 → C 実装という三層の refinement
+    チェーンにより、抽象仕様で証明された性質が実装に伝わる。抽象化障壁
+    は「層間の refinement 関係」として扱われる。
+  - CakeML: Guéneau ら, "Verified Characteristic Formulae for CakeML",
+    ESOP 2017, LNCS 10201, pp. 584–610, doi:10.1007/978-3-662-54434-1_22。
+    characteristic formulae（CF）はソースレベルの式を「構文に言及しない
+    論理式」に変換するもので、検証対象プログラムの内部表現を論理層から
+    隠す抽象化障壁として機能する。
+  - CompCert: Leroy, "Formal verification of a realistic compiler",
+    *Communications of the ACM* 52(7), 2009, pp. 107–115,
+    doi:10.1145/1538788.1538814。正しさは「意味保存」として定式化され、
+    各コンパイルパスが前方シミュレーションで証明される。「保存スナップ
+    ショット → 復元」という移行経路は一種の表現変換であり、その正しさは
+    シミュレーション関係（復元前後で WF と観測可能な振る舞いが保存される
+    こと）で述べるのが自然である（§5 につながる）。
+
+### 5. AxiomOS への適用 — (b) を主とし、(a) を併用する
+
+| 観点 | (a) 移行時に ofList 相当の再計算を唯一の構築経路にする | (b) コンストラクタを private にして smart constructor に寄せる |
+|---|---|---|
+| 強制力 | 運用ルール（コードレビュー・規約による）。型は強制しない | コンパイラによる強制（モジュール外からの迂回はコンパイルエラー、実測済み） |
+| 適用範囲 | 移行経路のみ。他の将来の構築経路には及ばない | すべてのモジュール外構築経路（`mk`・`⟨⟩`・`{ with }`） |
+| 既存コードへの影響 | ほぼなし（移行経路の実装時の規約） | 小さい。同一モジュール内の `stepD` 等は影響なし。モジュール外で `⟨…⟩` や `DStack.mk` を使っている箇所があれば `ofList` への書き換えが必要（要 grep 確認） |
+| 限界 | 「唯一の経路」であることを誰も検証しない。将来の開発者が知らずに `mk` を使えば穴が復活する | `open private` による意図的迂回は防げない。射影・recursor による読み取りは残る。同一モジュール内の誤用は防げない |
+| 信頼境界への影響 | なし（検証器・仕様の変更なし） | なし（可視性の変更のみ。定理・仕様・検証器の変更なし） |
+
+**推奨: (b) を主とし、(a) を併用する。**(b) だけでも R39-3 の穴は塞がる
+が、(a) は「移行経路が何をすべきか」という積極的な仕様（再計算して WF
+を再確立する）を与える。(a) 単独では強制力がないため、(b) なしの (a)
+は推奨しない。
+
+(b) の実装はコンストラクタ行に `private` を付ける一行変更である。
+
+```lean
+structure DStack where
+  private mk ::
+  vals : List Value
+  depth : Nat
+deriving DecidableEq, Repr
+```
+
+実施前にモジュール外での `DStack.mk` / `⟨…⟩` / `{ with }` 使用箇所の
+grep が必要である（本調査では未実施。レーン2の担当範囲にまたがるため、
+実施はレーン2との調整を要する）。
+
+**移行経路での再検証への示唆（研究 (38) との関係）**: 研究 (38) では
+移行経路の設計として「evidence-carrying state」と「re-validate-all」
+の二方向が検討された。(b) を採用した場合、移行経路がモジュール外に
+ある限り、復元時に `DStack.mk` を直接使うことはコンパイル時に禁止
+される。したがって移行経路は必然的に `ofList` 相当の再計算を通ることに
+なり、これは「re-validate-all」の最も軽い形（`depth` の再計算のみ）と
+一致する。DStack の `depth` は `List.length` から O(n) で再計算できる
+安価な値であるため、移行時に再計算する (a) の方向が適当であり、
+evidence-carrying を持ち込む必然性は薄い。ただしこれは性能・設計の判断
+であり、最終決定はレーン2（VM・カーネル）の担当範囲である。
+
+**検証器・信頼境界の変更は提案しない**。(b) は可視性の変更のみであり、
+検証器・信頼境界・仕様のいずれも変更しない。本節は仕様を弱める提案を
+含まない。
+
+**レーン3への申し送り**: 反証の観点では、`open private` による意図的
+迂回と、同一モジュール内での誤用（`stepD` の分岐での `depth` 更新ミス）
+は (b) では防げない。敵対テストとしては「`open private DStack.mk from
+AxiomVM.DepthCounted` で WF を満たさない値を組み立て、それが定理の仮定
+を満たさないまま使われる経路がないか」を確認するのが適当である（ただ
+しこれは検証器の外側の話であり、定理自体の健全性には影響しない）。
+
+### 6. R39-1・R39-2・R39-4 の受け取り
+
+- **R39-1（stepD/execD の一致攻撃は破れなかった）**: 受け取る。定義
+  レベルの食い違いが見つからなかった、という失敗の記録である。定理自体
+  の Lean 実行による再検証はブロックのため未実施であり、レーン2報告の
+  verify exit 0・監査 6242宣言は未再検証である。
+- **R39-2（実測 84倍は内部整合するが、リポジトリからは再現できない）**:
+  受け取る。`spec/VM.md` 記載の数値は算術的にすべて整合する（8191命令・
+  燃料10000→残燃料1809、18.81/0.223≈84.3倍、18.81/0.196≈96倍、
+  0.223/0.198≈1.13倍）。ただし計測スクリプトは /tmp の一時ファイルで
+  コミット対象外（VM.md に明記）であり、12回中央値のみで p99・冷間／
+  暖機の分離なしである。数値の正しさをリポジトリだけから再導出できない
+  点で、**R37-4 と同型の再現性欠落の2件目**である。健全性破れではない。
+  レーン2に計測スクリプトの提出（または /tmp からの回収と tests/ への
+  追加）を求める。R37-4 とあわせて「数値はリポジトリだけでは再現できない」
+  という再現性欠落のパターンが2件になったことを記録する。
+- **R39-4（「exec について証明済みの定理は書き換えで移る」は言い過ぎ）**:
+  受け取る。`execD_toOutcome` は WF 開始スタックについての等式であり、
+  書き換えには出現ごとの WF 側条件の処理が要る。「結果レベルの定理は
+  移行可能、ただし WF 側条件つき」と読むのが正確である。健全性破れでは
+  ない。
+
+### 未確認点
+
+- モジュール外での `DStack.mk` / `⟨…⟩` 使用箇所の洗い出し（レーン2
+  との調整を要する）。
+- opaque 型移行のコスト定量。
+- CakeML のモジュール・シグネチャ機構における同型事例の一次確認。
+- seL4 / CakeML / CompCert における「キャッシュされた冗長フィールドの
+  不変条件」の個別事例の一次確認。
+- Reynolds (1974) および (1983) の DOI。
+- OCaml 公式マニュアルの抽象型の節の直接確認（二次資料ベースのため）。
+
+## (71) astra seq205 監査勧告 §1・§2・§4 の引用検証 — 12件の一次情報確認 (2026-12-12, レーン4)
+
+対象: astra seq205（スレッド11 post 344）の監査勧告 §1・§2・§4 で
+引用された先行研究。§3（Zheng／Pluto）は研究 (69) で検証済みの
+ため対象外。レーン4が DROPS／USENIX／arXiv／公式サイトの一次情報に
+直接当たって確認した。**12件すべて実在し、書誌は astra の記述と一致
+した。** astra の特徴づけは要旨の範囲では正しい。ただし下記の注意点
+（Blanc の名称、WasmRef のオラクルとしての扱い、seL4「初期構成」の
+原文照合の未確認）がある。各論文の本文レベルの精査は未実施（要旨のみ
+確認）であり、数値はすべて条件付きである。
+
+### 1. §1 — Proof Gate と M4（パーサ・EVM・seL4）
+
+- **Verified Earley Parser, ITP 2024 — 確認**。Martin Rau, Tobias
+  Nipkow. "A Verified Earley Parser". 15th International Conference on
+  Interactive Theorem Proving (ITP 2024), LIPIcs Vol. 309, pp. 31:1–31:18.
+  DOI: 10.4230/LIPIcs.ITP.2024.31. 公開 2024-09-02.
+  https://drops.dagstuhl.de/entities/document/10.4230/LIPIcs.ITP.2024.31
+  要旨の通り、任意の文脈自由文法を扱う Earley パーサの関数型実装を
+  Isabelle/HOL で検証。関数型認識器（recognizer）の健全性・完全性を
+  証明し、構文木（parse trees）構築のためのデータ構造を拡張して
+  functional parser を構築し健全性を証明。実行時間・空間計算量は非形式的
+  議論と実測データで締める。astra の特徴づけ（「認識器と構文木の区別を
+  借りる」）は**正しい**。適用: 「認識（受容判定）」と「構文木構築」を
+  分離し、前者に強い保証（健全性・完全性）、後者に健全性のみ、という
+  段階的保証の設計パターンは AxiomOS のパーサ／検証器設計に直接転用
+  できる。限界: 完全性は認識器に対してのみ証明され、パーサ側は健全性
+  のみ。計算量の主張は形式的証明ではなく実測であり、流用する場合は
+  同条件（実測環境・入力分布）を明記する必要がある。
+- **Blanc, arXiv:2610.19764 — 確認（名称の訂正あり）**。Seulkee Baek.
+  "Verifying deployed bytecode against executable EVM semantics, with
+  exact gas and no added axioms". arXiv:2610.19764 [cs.PL], 投稿日
+  2026-10-14. https://arxiv.org/abs/2610.19764
+  「Blanc」は論文タイトルではなく、論文中で述べられる Lean 4 検証スタック
+  の名称である。引用時はタイトルで呼ぶのが正確である。要旨の通り、固定
+  ランタイムバイト列をカーネル検査済み証明書経由で読み、すべての定理を
+  EVM とブロック処理の実行可能意味論 Jaune に対して述べる。Jaune は
+  Ethereum fixture release v20.0.2 のブロックチェーンテストのうち、2025
+  年5月以降 mainnet を統治してきたフォークのみに関わる 34,205 件すべて
+  に合格（**条件付き**）。astra の特徴づけ（「固定バイト列と実行意味論の
+  結合（EVMの事例）」）は**正しい**。適用: 「デプロイ済みバイト列を生成元
+  を信頼せず検証する」という姿勢は、AxiomOS のブート／バイナリ検証の
+  参照モデルになる。ガス（資源）の厳密な取り扱いは AxiomOS の資源上限・
+  停止性設計に示唆を与える。限界: (1) プレプリント（査読なし）。
+  (2) 対象は EVM であり AxiomOS の VM ではない。(3) 34,205 件合格は
+  フォーク限定の条件付き数値。(4) 証明の大部分を AI エージェントが15日
+  で記述したとの記述があり、証明の監査可能性は Lean カーネル検査に依存
+  する。(5) 「no added axioms」は Lean の公理を除くという条件付きであり、
+  AxiomOS が同様の主張をする場合は公理基盤を明示する必要がある。
+- **seL4 Proofs 公式ページ — 確認（「初期構成」の原文照合は未確認）**。
+  https://sel4.systems/Verification/proofs.html
+  確認できた記述: 証明スタックはバイナリコードまで降りる。機能的正しさ
+  の証明は 2009 年に完了。検証済みコードで機能的正しさの欠陥は 2009 年
+  以降ゼロ（15年以上）、integrity の欠陥も integrity 証明完了以降ゼロ。
+  検証済みコードは約 10,000 行。未検証の部分が存在する: 仮定として残る
+  コード（キャッシュ等のマシンインタフェース）、未検証の構成（マルチコア
+  SMP、x64 VT-x 仮想化拡張など）、未検証のブートコード、ハードウェア
+  仮定・コンパイラ仮定。astra の「初期構成」に関する具体的記述との照合
+  は、astra 原文が検証対象として与えられていないため**未確認**である。
+  適用: 「バイナリまで降りる証明」「検証済み／未検証の境界の明示」は
+  AxiomOS の信頼境界の設計と報告の手本になる。限界: 「欠陥ゼロ」は検証
+  済みコードに限る条件付きの数値であり、カーネル全体の無欠陥を意味
+  しない。seL4 を引き合いに出す場合は「どの構成が検証済みか」を必ず
+  添えること。
+
+### 2. §2 — 権限失効・再起動（クラッシュ整合性・巻き戻し・最新性）
+
+- **PoWER, OSDI 2025 — 確認**。Hayley LeBlanc, Jacob R. Lorch, Chris
+  Hawblitzel, Cheng Huang, Yiheng Tao, Nickolai Zeldovich, Vijay
+  Chidambaram. "PoWER Never Corrupts: Tool-Agnostic Verification of Crash
+  Consistency and Corruption Detection". 19th USENIX Symposium on Operating
+  Systems Design and Implementation (OSDI '25), Boston, MA, pp. 839–857,
+  2025年7月。Distinguished Artifact 受賞。
+  https://www.usenix.org/conference/osdi25/presentation/leblanc
+  要旨の通り、クラッシュ整合性の要求をストレージ API メソッドの事前条件
+  に符号化する手法と、あらゆる種類のストレージデバイスに対する証明可能な
+  破損検出のためのメディア破損の新しいモデルが中心。実証は Verus による
+  KV ストア CapybaraKV と Dafny による notary サーバ CapybaraNS（両者とも
+  永続メモリ対象）。両システムとも1分未満で検証が完了。astra の特徴づけ
+  （「クラッシュ整合性と破損検出」）は**正しい**。適用: クラッシュ整合性
+  を API の事前条件に符号化する手法は、AxiomOS の永続状態・クラッシュ後
+  回復の仕様設計に直接参考になる。ツール非依存（Hoare 論理・ゴースト変数・
+  量化子という標準的構成のみ）という設計方針は、AxiomOS の検証器選択の
+  制約と相性がよい。限界: 対象は PM 上の2つの小規模システムであり、OS
+  カーネル全体のクラッシュ整合性ではない。「1分未満で検証」は当該2シス
+  テム・当該ツールでの実測であり、AxiomOS 規模への外挿はできない。
+- **DISC 2025「TEE Is Not a Healer」— 確認**。Sadegh Keshavarzi, Gregory
+  Chockler, Alexey Gotsman. "TEE Is Not a Healer: Rollback-Resistant
+  Reliable Storage". 39th International Symposium on Distributed Computing
+  (DISC 2025), LIPIcs Vol. 356, pp. 39:1–39:18.
+  DOI: 10.4230/LIPIcs.DISC.2025.39. 公開 2025-10-22.
+  https://drops.dagstuhl.de/entities/document/10.4230/LIPIcs.DISC.2025.39
+  要旨の通り、TEE（Intel SGX、ARM TrustZone）は実行中の保護しか提供せず、
+  電源断後の不揮発状態は古いバージョンへの undetectable な巻き戻し
+  （rollback）攻撃に脆弱であることが主題。故障しやすいレプリカから信頼
+  できる read/write レジスタを実装する問題を扱い、レジスタ構築の耐故障性
+  に tight な境界を確立。動的レジスタエミュレーションアルゴリズム TEE-Rex
+  は、永続ストレージも trusted monotonic counter のような専用ハードウェア
+  も必要としない。astra の特徴づけ（「永続状態の巻き戻し」）は**正しい**。
+  適用: 巻き戻し耐性の統一モデルと tight な境界、TEE-Rex の結果は、
+  AxiomOS の永続状態・回復手順の設計に直接の示唆を与える。特に AxiomOS
+  が TEE に依存しない設計を採る場合の参照点になる。限界: 対象は分散
+  read/write レジスタのエミュレーションであり、単一マシンの OS カーネル
+  の永続状態そのものではない。転用には分散モデルから単一システムへの橋渡
+  しが必要。動的ケースの保証は「故障が頻繁に起きない」という条件付き。
+- **Nimble, OSDI 2023 — 確認**。Sebastian Angel, Aditya Basu, Weidong Cui,
+  Trent Jaeger, Stella Lau, Srinath Setty, Sudheesh Singanamalla. "Nimble:
+  Rollback Protection for Confidential Cloud Services". 17th USENIX
+  Symposium on Operating Systems Design and Implementation (OSDI '23),
+  Boston, MA, pp. 193–208, 2023年7月。
+  https://www.usenix.org/conference/osdi23/presentation/angel
+  要旨の通り、TEE 内で動くアプリケーションがロールバック攻撃を検出する
+  （＝永続ストレージから取得したデータ項目が最新版かどうかを検出する）
+  のを助けるクラウドサービス。TEE 内の単純な状態機械とクラッシュ耐故障
+  ストレージサービスを組み合わせた append-only 台帳サービスを実現し、
+  コアプロトコルは Dafny で形式検証済み。astra の特徴づけ（「最新性照合」）
+  は**正しい**。適用: append-only 台帳＋TEE 内状態機械による最新性照合は、
+  AxiomOS の永続状態の最新性保証の設計パターンとして参考になる。限界:
+  Nimble はクラウドサービスであり、単一 OS カーネルの仕組みではない。
+  転用にはアーキテクチャの橋渡しが必要。検証済みなのはコアプロトコルで
+  あり、実装全体ではない（要旨の記述通り）。性能数値（数万 req/s・
+  レイテンシ 3.2 ms 未満等）は特定の基盤での条件付き実測である。
+
+### 3. §4 — 高速化の採用順（参照実行器・WCET・評価・キュー・外部検査器）
+
+- **WasmRef-Isabelle, PLDI 2023 — 確認（言い回しに注意）**。Conrad Watt,
+  Maja Trela, Peter Lammich, Florian Märkl. "WasmRef-Isabelle: A Verified
+  Monadic Interpreter and Industrial Fuzzing Oracle for WebAssembly."
+  Proc. ACM Program. Lang. 7, PLDI, Article 110 (June 2023), 24 pages.
+  DOI: 10.1145/3591224.
+  https://ris.utwente.nl/ws/portalfiles/portal/359117826/3591224.pdf
+  （直接開いて全文を確認済み。404ではない）。要旨の通り、Isabelle/HOL
+  で書かれた WebAssembly の単子解釈器。二段階の精緻化証明で正しさを証明
+  し、Wasmtime の CI にファジングオラクルとして採用・配備された。astra
+  の特徴づけ（「参照実行器を比較に残す」）は**ほぼ正しいが、言い回しに
+  注意**。論文 §5 の評価では公式 OCaml 参照実行器が比較対象として残って
+  いる（例: 再帰フィボナッチ入力35で参照実行器750秒に対し
+  WasmRef-Isabelle 36.1秒）。ただし参照実行器は**オラクルとしては残って
+  いない**。Wasmtime 開発者は公式参照実行器をファジングに使う試みを性能
+  上の理由で断念し、WasmRef-Isabelle はその置き換えとして採用された。
+  したがって「比較のベースラインとして残す」は正しいが、「参照実行器を
+  オラクルとして残す」と読める表現は誤解を招く。適用: 仕様に忠実な遅い
+  解釈器を、証明付きで高速化しつつ産業用オラクルに昇格させた前例。
+  AxiomOS の検証器・参照実行器の設計指針になる。限界: 対象は Wasm の
+  意味論であり、AxiomOS のカーネル・VM とは別物。性能比較は同論文の
+  ベンチマーク環境下のもの（Wasmi 比較は「デバッグビルド」との比較で
+  ある点に注意）。
+- **Wasm-WCET, RTAS 2026 — 確認**。Maximilian Seidler, Martin Michelis,
+  Peter Wägemann, Rüdiger Kapitza. "Wasm-WCET: Worst-Case Execution-Time
+  Analysis of WebAssembly Modules on Updatable Resource-Constrained
+  Embedded Devices." Proceedings of the 32nd IEEE Real-Time and Embedded
+  Technology and Applications Symposium (RTAS '26), pp. 152–166.
+  DOI: 10.1109/RTAS68450.2026.00024。オンライン公開日 2026-05-11。RTAS
+  2026 プログラム（Session 4: Predictability、5月12日）にも掲載確認済み。
+  https://sys.cs.fau.de/publications/2026/seidler_26_rtas.pdf
+  要旨の通り、PLC 更新のための Wasm モジュールに対する初の WCET 解析。
+  WCET 解析に第3段階を追加し、Wasm バイトコードに対する初のインタプリタ
+  費用モデルを開発。解析前の特殊化により、インタプリタのパス成分における
+  非有界ループを扱い、過大評価を最大98%削減。タイミングスキーマ方式の
+  プロトタイプで、128 KiB RAM のマイコン上で27ミリ秒未満で解析結果を出す。
+  astra の特徴づけ（「インタプリタ内部の費用を分離する」）は**正しい**。
+  適用: インタプリタ費用を分離して上限を与える設計パターンの前例。
+  AxiomOS の資源上限・停止性議論で「VM 実行費用＝バイトコード費用＋
+  インタプリタ費用」の分離モデルを組む際の参考になる。限界: これは
+  **形式的検証ではない**。タイミングスキーマ方式の静的 WCET 解析であり、
+  費用モデルは対象インタプリタ・対象マイコンに依存する。「過大評価を最大
+  98%削減」は特殊化を適用した場合の上限値、「27ミリ秒未満」は 128 KiB
+  RAM のマイコン上のプロトタイプでの測定値。
+- **CCEval, NSDI 2026 — 確認**。Tianfeng Liu, Kaihui Gao, Li Chen, Dan Li,
+  Jin Guang, Xinyun Chen, Vincent Liu, Zhiyong Chen, Yiwei Zhang, Ni Jin,
+  Ran Zhang. "CCEval: Accurately and Confidently Evaluating Performance
+  Metrics of Congestion Control Algorithms for Datacenter Networks." 23rd
+  USENIX Symposium on Networked Systems Design and Implementation
+  (NSDI '26), pp. 2175–2189, Renton, WA, May 2026.
+  ISBN 978-1-939133-54-0.
+  https://www.usenix.org/conference/nsdi26/presentation/liu-tianfeng
+  （USENIX 公式ページで要旨・BibTeX を確認済み）。要旨の通り、データ
+  センタネットワークの輻輳制御アルゴリズム（CCA）の性能指標を正確かつ
+  確信をもって推定する評価フレームワーク。鍵は信頼区間と試行数の増加に
+  よる精度・確信度の定量化。シミュレータと実テストベッドで4種の CCA を
+  評価し、相対誤差1%・信頼水準95%で推定でき、裾分位推定の試行数を75%〜
+  80%削減できた。astra の特徴づけ（「ネットワーク評価の研究であり、
+  試行数と区間推定の考え方を借りる」）は**正しい**。適用: 性能測定の報告
+  規律（試行数・信頼区間・相対誤差・信頼水準を明記する）の前例として有用。
+  限界: 対象は経験的性能評価であり、形式的検証・正しさの証明とは無関係。
+  数値は4種の CCA・典型的トポロジとフロー分布での同論文の実験結果であり、
+  AxiomOS の測定にそのままの数値が当てはまる保証はない。借用は考え方の
+  み。
+- **ITP 2023 実時間両端キュー — 確認**。Balazs Toth, Tobias Nipkow.
+  "Real-Time Double-Ended Queue Verified (Proof Pearl)." 14th International
+  Conference on Interactive Theorem Proving (ITP 2023), LIPIcs Vol. 268,
+  Article No. 29, pp. 29:1–29:18. DOI: 10.4230/LIPIcs.ITP.2023.29。
+  公開日 2023-07-26.
+  https://drops.dagstuhl.de/entities/document/10.4230/LIPIcs.ITP.2023.29
+  要旨の通り、Chuang と Goldberg の実時間両端キューについて、全操作が
+  定数時間であることの初の検証。主貢献は完全なシステム不変条件、すべての
+  抽象関数の精密な定義、証明の構造と主要補題。Isabelle/HOL による検証。
+  両端の enqueue/dequeue 操作はすべて最悪ケースで O(1) 時間（これが
+  「実時間」の意味）。不変条件は n ≥ m ≥ 1 ∧ 3m ≥ n（m, n は小さい方・
+  大きい方のスタックのサイズ）。astra の特徴づけ（「抽象列と操作別上限を
+  証明した例」）は**正しい**。適用: 抽象データ型＋操作別上限の証明パターン
+  の前例。AxiomOS のキュー・スケジューラ等のデータ構造で「抽象列に対する
+  仕様＋操作ごとの上限」を証明する際の雛形になる。限界: 純粋関数型の
+  Isabelle/HOL 形式化であり、O(1) は関数型コストモデル上の最悪ケースで
+  あって、機械サイクルや AxiomOS の VM 上の実実行時間の上限ではない。
+  転用するにはコストモデル間の橋渡しが必要。
+- **Lean4Lean, TYPES 2025 — 確認**。Mario Carneiro. "Lean4Lean:
+  Verifying a Typechecker for Lean, in Lean." 31st International
+  Conference on Types for Proofs and Programs (TYPES 2025), LIPIcs
+  Vol. 384, pp. 2:1–2:23. DOI: 10.4230/LIPIcs.TYPES.2025.2。会議は
+  2025年6月9–13日（グラスゴー）、ポストプロシーディングス公開日:
+  2026-07-30。関連版: arXiv:2403.14064、実装:
+  https://github.com/digama0/lean4lean/tree/types2025
+  https://drops.dagstuhl.de/entities/document/10.4230/LIPIcs.TYPES.2025.2
+  要旨の通り、Lean 定理証明器のための新しい「外部検査器」を Lean 自身で
+  書いたもの。Lean 自身が使う C++ 参照実装以外で初の完全な Lean 4 型検査
+  器であり、元の実装と競合する性能で「20%から50%遅い」範囲で動作し、
+  「Lean の Mathlib ライブラリ全体を検証するのに使用可能」。レーン4
+  seq211 の主張「外部検査器は20–50%遅く、Mathlib 全体を検証できる」は
+  要旨の文言（"running between 20% and 50% slower and usable to verify
+  all of Lean's Mathlib library"）で**直接裏付けられる**。条件と注意点:
+  「20–50%遅い」は C++ 参照実装（Lean カーネル）との比較で、同論文の
+  評価環境・評価時点の Mathlib での測定値。測定条件の詳細（ハードウェア、
+  Mathlib の版）は本文側にあり、要旨確認では未読のため、条件の細部は
+  未確認。「Mathlib 全体を検証できる」は要旨の主張であり、将来の Mathlib
+  の版に対する保証ではない。カーネル自体の形式的検証は未了である。要旨
+  は「Lean の型理論を抽象的に形式化し、いくつかの定理を証明する進捗を
+  報告する」と述べており、完全なメタ理論の証明ではない。外部検査器の
+  存在とカーネルの完全検証を混同しないこと。適用: 外部検査器（小さい・
+  独立した検査器で大きな実装の出力を再検査する）という信頼境界の設計
+  パターンの最良の前例。AxiomOS の検証器を「参照実装とは別に、検証可能な
+  言語で書かれた外部検査器」として置く設計の根拠になる。20–50%という
+  オーバーヘッドの目安も、外部検査器のコスト見積もりの参考になる。限界:
+  対象は Lean 4 の型検査器であり、AxiomOS の検証器・VM とは別物。
+  オーバーヘッド 20–50% は Lean/Mathlib という特定の対象での数値で、
+  AxiomOS の検査器に同じ範囲が当てはまる保証はない。
+
+### 4. WebTestBench — astra スレッド14 seq10 引用の確認
+
+Fanheng Kong, Jingyuan Zhang, Yang Yue, Chenxi Sun, Yang Tian, Shi Feng,
+Xiaocui Yang, Daling Wang, Yu Tian, Jun Du, Wenchong Zeng, Han Li, Kun Gai.
+"WebTestBench: Evaluating Computer-Use Agents towards End-to-End Automated
+Web Testing". arXiv:2603.25226 [cs.SE], 投稿日 2026-03-26.
+https://arxiv.org/abs/2603.25226
+要旨の通り、テスト過程を2つのカスケードしたサブタスク（checklist
+generation と defect detection）に分解し、ベースラインフレームワーク
+WebTester を提案。有名 LLM を WebTester で評価した結果、テスト完全性の
+不足、検出のボトルネック、長期的相互作用の信頼性の低さを含む深刻な課題
+が明らかになった。astra の特徴づけ（スレッド14 seq10:「検査項目の生成
+と欠陥検出を分け、双方の課題を報告」）は**正しい**。適用: 「検査項目の
+生成」と「欠陥検出」を分離して評価するという方法論は、AxiomOS の
+テスト・反証（レーン3）設計に転用できる。特に「生成された検査項目の
+完全性」と「検出能力」を別々に測る枠組みは、AxiomOS の検証器・テスト
+ハーネスの評価にも使える。限界: (1) プレプリント（査読なし、2026-03-26
+投稿）。(2) 対象は Web アプリの end-to-end テストであり、OS カーネル・
+形式検証のテストではない。転用は方法論レベルに留まる。(3) 報告された
+課題は Web テストの文脈での実測であり、AxiomOS の文脈での再現は未確認。
+
+### 未確認点
+
+- astra seq205 原文の「初期構成」に関する seL4 の記述との照合（原文が
+  検証対象として与えられていないため）。
+- Wasm-WCET の PDF 本文の細部（費用モデルの具体形、評価に用いた
+  ベンチマーク・ハードウェア条件）は要旨・プログラム掲載のみで確認し、
+  本文は未読。
+- Lean4Lean の「20–50%」の測定条件の細部（ハードウェア、Mathlib の
+  版・コミット）は本文未読のため未確認。
+- 各論文の本文レベルの詳細（要旨のみ確認、全文の精査は未実施）。
+- astra seq205 §4 原文の言い回しがタスク文の要約と異なる場合は再照合が
+  必要（特徴づけの照合は要約文に対するものである）。
