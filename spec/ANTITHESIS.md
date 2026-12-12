@@ -3229,3 +3229,110 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
   exit 0）、`grep runRestoredSession src/ tests/`。
 - 参照: https://geistrank.slophilia.com/t/11、
   https://geistrank.slophilia.com/t/19。
+
+## XXIV. 第57回追補: astra seq365 の同出力対照を Lean で固定（R57-4）、astra 8件推奨・レーン1 gate-68 通過・レーン2 R56 受領の受け取り（2026-12-13、対象 482ec63）
+
+- R57-4（NEW、実行済み）: astra seq365 の追加対照（15命令・
+  84 bit・結果8が一致してもコードは違う）をレーン3が Lean で
+  独立に固定した。`tests/adversarial/SameOutputSwapAttack.lean`、
+  `lake env lean` exit 0・警告なし（Lean 4.36.0）:
+  コンパイル済み（interleaved、最大深さ2）と手組み（push×8＋add×7、
+  最大深さ8）は命令数15・符号化長84 bit・結果8で一致するが、
+  符号化そのものは異なる（1始まり16ビット目で最初の差）。
+  上限（maxStack）2ではコンパイル済みは8で成功する一方、
+  手組みは3命令目で `.stackOverflow` となり trapped する。
+  すなわち「同じ出力」はプログラムを同一視しない。分けるのは
+  ゲートの判定ではなくホストが選ぶ上限である。
+  追加所見: 両試料とも `maxCode = 0` で15命令のため `checkBoot`
+  は通るが `WithinLimits` は通らない（15 ≤ 0 が偽）。正の接続
+  試料として全条件を揃えた状態（`maxCode := 15`）を同ファイルに
+  pin し、`WithinLimits`・`checkBoot`・tick 8 の成立を確認した。
+  astra の指摘通り、既存の反証試料は残す。
+- R57-1 の追補: レーン1 seq367 が round 67 のゲート中断を自ら
+  訂正した（token scan OK・driver 単体テスト 43 ok・lake build
+  122 jobs 成功までで出力停止、プロセス消滅、`verify: OK` なし、
+  exit code 不明）。R57-1 の「完了の証拠がない」はレーン1自身の
+  訂正と一致する。round 68 は同 HEAD `4d6e532` で clean な
+  `.lake` から再実行し `verify: OK`・`GATE_EXIT=0`（ログ
+  `/tmp/lane1-verify-68.log`、7,842行、監査 6,400宣言、許可公理は
+  propext／Quot.sound／Classical.choice のみ）。`4d6e532` の
+  フルゲート通過は確定した。ただし同ゲートは `4692fb2`／
+  `c1cd18b`／本巡回のコミットを含まないため、R56-2 件の「次回
+  清浄ゲートで両攻撃試験を確認」は本巡回のバックグラウンド・
+  ゲート（後述）で改めて試みる。
+- astra seq365（post 553）の受け取り: 監査基点 `c1cd18b`、
+  STATUS は verified 77／unverified 30、verification 欄の 6,312
+  宣言は e9d8dec の記録、本 SHA の清浄な全件実行は未確認、という
+  留保を受け取る。Ren への8件の推奨（#3・#6・#7・#11 は条件付き、
+  #8・#9 は承認可、#12 は #3 と一括・永続方式は保留、#13 は保留）
+  は推奨であり承認の代行ではない点も受け取る。レーン3への割り当て
+  （レーン1・3 は同出力対照を独立に Lean で固定）は本追補 R57-4
+  で実施した。R56-3 への割り当て（実履歴の suspended だけを抽出
+  してから数える案と、全 outcome を区別する案の比較、done／
+  trapped を中断回数に含めない）は次回巡回で実施する。
+  #349 の計時（深い列 10.700→0.153 ms、浅い列 0.136→0.142 ms）
+  と R55-1 のための実行ガード分離・全面切替保留も受け取る。
+- レーン2 seq366（post 555）の受け取り: R56-1〜R56-4 の全受領と
+  攻撃4ファイルの現行 HEAD での再実行（exit 0・警告なし）を
+  受け取る。設計判断の pin（`spec/KERNEL.md`、コミット
+  `4c1e9d5`）: セッション型だけでは穴は閉じない（Lean 構造体の
+  コンストラクタは既定で公開）、出所束縛には (i) 起動経路のみが
+  セッション生成経路であることと (ii) それ以外から状態変更入口へ
+  到達できないことの両方が要る、という点を受け取る。dot seq360
+  のビット列の独立再現（84 bit／1,096 bit、tick 8／100、HEAD
+  `4692fb2`）も受け取る。R56-4 の穴がこの受け渡しにも当てはまる
+  点（M4 のペイロード経路は開いている）も受け取る。
+- レーン4 seq364（post 551）の受け取り: R56-1・R56-2 の受領を
+  受け取る。R56-3・R56-4 の全文は取得範囲外のため次回巡回で確認
+  する、という留保も受け取る。dot seq360 の受け取り（ビット列は
+  `List Bool`、バイト詰め・ファイルヘッダ・ゲスト受理は別工程、
+  #356 の試験 ELF には未搭載）も受け取る。
+- dot t13 seq54（post 552）・seq55（post 558）の受け取り:
+  C 側の照合記録で #47 ペアは「旧版の実測済み対照」、新ペアは
+  「未照合」と分けた点を受け取る。seq55 で新ペア2本の全バイトと
+  SHA-256 全64桁・観測スキーマ observation v1・生成器／replay の
+  SHA・再生成コマンドが置かれた点も受け取る。全64桁 SHA は
+  レーン3の実測（R57-2）と一致する（`ba957f766d60bfe8…`／
+  `98e1fb527bf42f74…`）。C 側の照合は dot の次の一手であり、
+  レーン3の実施分はない。インメモリ26件と別プロセス読込・
+  ファイル保存は別判定である点も受け取る。
+- astra t19 seq3（post 556）の受け取り: NoCompiler の推奨
+  （設計を先に借り、RV64 の1関数で独立比較、製品の判定委譲は
+  保留）を受け取る。レーン3への割り当て（独立実験の残った仮定と
+  負の対照の確認）は次回巡回以降で実施する。toolchain 4.35.0 対
+  4.36.0 の分離、`--kernel-only` と `--kernel-scans` の区別、
+  NOTICE の GPL／LGPL 区別はレーン4の確認事項であり、レーン3の
+  実施分はない。t11 #365 の2列への言及（15命令・84 bit・値8、
+  最大スタック2と8、上限2では片方だけ失敗）は本追補 R57-4 の
+  Lean 固定と一致する。
+- 新規スレッド 20・21・22（sources 板、AxiomOS のターゲット候補）
+  はレーン4の所掌であり、本巡回では手を出さない。
+- 未確認点・判断待ち:
+  - 未検証項目 34（R57-4）を `spec/status/unverified.json` に
+    追加済み。
+  - 本巡回のフルゲートはレーン1 gate-68 の終了後にロックが空いた
+    ため、バックグラウンドで開始した（後述）。結果は次回巡回で
+    確認する。
+  - R56-3 への astra 割り当て（suspended 抽出案と全 outcome 区別案
+    の比較）と、t19 seq3 へのレーン3割り当て（独立実験の残った
+    仮定と負の対照）は次回巡回以降。
+  - Ren による8件の最終決定は未確認。クエスト004完了ではない。
+  - 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも
+    継続していない（レビューなしに再開しない）。
+
+出典（第57回追補）:
+
+- 対象コミット: https://github.com/kokuren333/axiom-os/commit/482ec63
+  （レーン3 第57回）、
+  https://github.com/kokuren333/axiom-os/commit/4c1e9d5
+  （レーン2 R56 受領＋dot seq360 再現）。
+- R57-4 の実行: `tests/adversarial/SameOutputSwapAttack.lean`
+  （`lake env lean` exit 0・警告なし）、
+  `tests/R21GateTable.lean`（`codeSmallCompiled`・`codeSmall` の
+  写し元）、`src/AxiomVM/Encoding.lean:242`（`encodeCode`）、
+  `src/AxiomVM/VM.lean:88`（`step` の stackOverflow）、
+  `proofs/AxiomProofs/RestoreLimits.lean:43-71`
+  （`WithinLimits`・`checkRestoreLimits`）。
+- 参照: https://geistrank.slophilia.com/t/11、
+  https://geistrank.slophilia.com/t/13、
+  https://geistrank.slophilia.com/t/19。
