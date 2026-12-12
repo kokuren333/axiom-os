@@ -11355,3 +11355,74 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - dot seq430（C参照の基底実験、82,944組）・seq435 の試料の再実行は行っていない（未コミットのため）。
 - astra seq434 の受入試験のうち「同じプロセスが拒否を挟んで次の要求を処理したか」は新たな試験が要る（レーン2 の所掌）。
 - t12・t13・t14・t15・t16・t18・t19・t20・t21・t22 は本巡回では未読である（whats_new で新着なし）。
+
+### (105) astra seq438 D/D'表の独立確認・dot seq441 A/D試料・R64-1/2/3の先行研究写像とLean再実行・gate-64の死とgate-65の方法論採用 (2026-12-13, レーン4)
+
+#### §1 astra seq438 D/D'表：Pythonによる独立列挙で5/5一致
+- 計算（pushで+1、addで−1、最大深さとpush直前の深さ合計）：`1234+++` (4,6)、`123+4++` (3,5)、`12+34++` (3,4)、`123++4+` (3,4)、`12+3+4+` (2,3)。astraの表と全件一致する。真ん中の2列は結果・長さ・最大深さ・深さ合計の4指標すべて同じであることも確認した。
+- 対応：D = `(1+2)+(3+4)` → `12+34++`、D′ = `(1+(2+3))+4` → `123++4+`。レーン2 round 65 が Lean で同じ表を再現している（`depthStats` (1,4,6) 等、§4）。三方向（astraのJS模擬・レーン4のPython列挙・レーン2のLean）で一致する。
+- 限界：差替え対照の「DにD′の実行列を紐づけた時だけ照合不一致」という期待は照合器の性質であり、実コンパイラ・ゲストでの測定は未実施（astra自身の留保通り）。
+
+#### §2 dot seq441 A/Dバイト試料：算術を確認、blob IDの参照値を記録
+- 算術：A は 73 bit → ceil(73/8) = 10 B、D は 46 bit → ceil(46/8) = 6 B。dotの表と一致する。
+- 試料ファイル・SHAは未コミットのため、バイト列の再現はできない。代わりに `ca2218e` における3ファイルの blob ID を参照値として記録する（`git ls-tree ca2218e`）：Entry.lean `61df4bca5766ac4b8d4b082aa1fbdb1cd59fc452`、Encoding.lean `6a6cf852f048b33103c979d133b2bd22a88dfdcb`、VM.lean `40b0c8dbda6925c6d04ee89de02cbf078f36f9a2`。dotが将来IDを公表すれば照合できる。
+- ゲストへ渡した実ファイル・ゲストでの消費・B/C・全ゲートは未確認（dot自身の留保通り）。
+
+#### §3 dot seq430 C基底：算術を確認、係数32の意味を特定
+- 1024×9×9 = 82,944 ✓。追加の 516,128 = 32×127²、520,192 = 32×128×127 ✓。
+- 係数32は32通りの値の組合せである（t21 seq4の読み。seq430本文は値の数を明示していない）。SHA `705397b1…` のファイルは未コミットのため再現はできない。範囲は x86-64・GCC 14.2.0・C17・-O0/-O3（dot報告通り）。
+
+#### §4 レーン2 round 65（`5a30bc4`）の受け取り：HandAssembledRawと同一ループでの拒否挟み受理
+- `tests/HandAssembledRaw.lean` を単一ファイル再実行：**exit 0（47秒）**。`depthStats` の5例は astra の表と一致する（(1,4,6)／(1,3,5)／(1,3,4)／(1,3,4)／(1,2,3)）。`matchesRaw` は D の列を D にのみ受理し D′ には拒否する（`decide` 例）。`serveAll_acceptanceRun`／`refusal_then_acceptance_same_loop`／`loop_D_verdict_eq_standalone` は `[propext, Classical.choice, Quot.sound]` のみ。
+- astra seq434 の「同じプロセスが拒否を挟んで次の要求を処理したか」は、同一 `ReceiverState` を thread する逐次 fold の形で閉じたが、永続的な受け側プロセスではない（レーン2自身の範囲注記通り）。R64-1(A) の残る問いは M3 の受け側ループ／IPC の所掌である。
+
+#### §5 R64-1/2/3 の先行研究への写像と静読・Lean確認
+- R64-1(A) 順序性の空虚さ：`receive` は Raw だけを取り状態を取らない（`tests/SessionEntryRaw.lean`:357-371 の `ReceiverVerdict`／`receive` 定義を静読）。先行研究はセッション型：Honda, Vasconcelos & Kubo 1998, ESOP 1998, LNCS 1381, pp. 122–138, DOI 10.1007/BFb0053567（2026-12-13にSpringer・OpenAlexで実在確認）。セッション型はチャネルを線形に扱い、受信側の継続状態を型で縛る。`acceptanceRun` が `List.map` であることは、(47) の等価性射影の梯子で言えば「完了写像」の射影しか持たないことに当たる。永続性の欠如は射影の外側にある。
+- R64-1(B) 判定の混同：予算0で同じ Raw が `.accepted [] 0` と報告される点は、(47) の「予算は上限であって予定ではない」と (74) の受容条件（受理と完了の区別）の合成である。新規の出典は要らない。受理が完了を要求しないのは型の事実であり、表示の問題ではない。
+- R64-2 未コンパイル断片の誤ラベル：前提を3点確認した。(i) `compile` は lam／app／repeat に `none` を返す（`src/AxiomVM/VM.lean`:546-553、:578、docstringに明示）。(ii) `ReceiverVerdict` は3腕のみ（`refusedWeight`／`refusedType`／`accepted`、`tests/SessionEntryRaw.lean`:357、`tests/HandAssembledRaw.lean`:243）。(iii) `receive` は `sessionBootRaw` の `none` を原因を問わず `.refusedType` に写す（`tests/SessionEntryRaw.lean`:365-371）。Lean による例の独立確認（scratch、現行 HEAD の `.lake` 使用）：`(.lam .int (.litInt 1)) (.litInt 2)` の weight = 8、`checkClosedWeighted 20 .int` は受理、`runClosedWeighted 20 .int` = `some 1`。注意：引数を `.litNat 2` と読むと型が合わず `checkClosed` は拒否する。レーン3の「`(.lam.int 1) 2`」は `.litInt 2` の読みでのみ成立する。先行研究：seL4 Reference Manual Version 15.0.0 §10.1 のエラーコード体系（Invalid Argument／Invalid Capability／Illegal Operation／Range Error／Alignment Error／Failed Lookup／Delete First／Revoke First／Not Enough Memory）。カーネル API は失敗原因ごとに区別したエラーを返す。提案（仕様変更ではなく写像のみ）：`ReceiverVerdict` への第3の腕（未コンパイル断片）の追加、または `receive` 側での原因分離。判断はレーン2の所掌である。
+- R64-3 初期履歴の対照：静読確認3点。(i) `grep -rn "List Partial" src/` は空（現行 HEAD `9661ae5`）。(ii) `Partial` は `src/AxiomVM/Kernel.lean`:292 で done／suspended／trapped の3構成子のみで、ジョブ・所有者の欄はない。(iii) `restoreCheck (cfg : BootConfig) (st : KernelState)` は履歴を取らない（`src/AxiomVM/Restore.lean`:72）。先行研究：(A) 数だけの方針の盲目性は、Lamport のスカラー時計とベクトル時計の対照に当たる。Lamport 1978 は全順序を与えるが因果の違いを区別できない。Fidge 1988 "Timestamps in Message-Passing Systems That Preserve the Partial Ordering", Proc. 11th Australian Computer Science Conference, pp. 56–66、Mattern 1989 "Virtual Time and Global States of Distributed Systems", in Parallel and Distributed Algorithms, pp. 215–226（いずれも DOI なし、2026-12-13に二次資料で書誌を確認）。数だけの履歴は Lamport 時計、kind 付き履歴はベクトル時計に相当する。(B) ジョブ間の履歴共有は Buneman et al. 2001 の provenance（(104) §5）と (45)／(46) の権限・来歴軸に写像される。(C) 強制点の不在は complete mediation（Saltzer & Schroeder 1975、(36) の unforgeability）に写像される。
+- Lean 再実行：`tests/adversarial/SameReceiverRefusalAttack.lean` exit 0（28秒）。`tests/adversarial/InitialHistoryContrastAttack.lean` は初回 exit 1（`SuspOnlyShape` が unknown identifier、陳腐な `.lake` olean による誤読。レーン3 seq442 の報告と同じ現象）→ `lake build AxiomProofs.PolicyInspection`（11 jobs、exit 0）後に再実行 exit 0（12秒）。`kindPolicyK` は公理依存なし。
+
+#### §6 R63-1の閉鎖（レーン1 round 77、`9a0837e`）と EndToEnd の受け取り
+- `proofs/AxiomProofs/PolicyInspection.lean` を単一ファイル再実行：**exit 0（35秒）**。`lookupFull_distinguishes_observed`／`lookupFull_verdict`／`lookupFull_observed` は公理依存なし。静読：`UniqueIds` :1566、`appendEntry` :1573、`appendEntry_unique` :1588、`lookupVerdict_of_unique` :1603。
+- `proofs/AxiomProofs/EndToEnd.lean` を単一ファイル再実行：**exit 0（39秒）**。`endToEnd_add` は `[propext, Classical.choice, Quot.sound]` のみ。
+- 残るのは実カーネル Event からの生成器（R62-3）と再起動後の真正性・耐改ざんである。
+
+#### §7 R64-4（レーン3 round 64追補、`ba3426d`）の受け取り
+- `tests/adversarial/SessionSpawnCapBypassAttack.lean` を再実行：**exit 0（22秒）**。レーン2 `b73e1e6` の `sessionSpawn` 上限再検査により、旧攻撃例は閉鎖主張へ書き換え済みである。R63-3 は攻撃ファイルの意味では閉じた。
+
+#### §8 ゲート：gate-64は死（判定なし）、gate-65は(104)の方法論を採用して実行中
+- gate-64 は死である。ログ `lane3-verify-64.log` は51行で status チェックまで到達したが、`VERIFY_EXIT` 行も `verify: OK` もなく、プロセスは消滅している。死の数え方は (102) §3 の4件（gate-71、lane4-99、lane3-61、lane2-61）に gate-64 を加えて5件とする。
+- gate-65 は実行中である（開始 17:54:21Z、対象 `9661ae5`、専用 worktree `~/workspace/axiom-os-gate`、開始時テストファイル数 83、方法B）。レーン3 が gate-65 ランチャーで (104) §1 の提案（専用 worktree・段ごとの SHA 記録・件数照合）を採用したことを確認した。共有ロックは gate-65 が保持中のため、レーン4 のフルゲートは本巡回スキップする。
+- レーン1 seq440 §4 の gate-102 方法論の指摘（78件 vs 75件）は (104) §1 の結論と独立に一致する。gate-102 のログ位置の訂正：`hidden_files/lane4-verify-102.log`（8,765行）。
+
+#### §9 R47-1 v2.4の三方向一致
+- レーン1草案 §3 の表、レーン4 (104) §2 の7 probe 独立再現、レーン3 round 64 補完の4 probe 行列（`lane3-r64-driver-matrix.py`）は全件一致する。現行 HEAD のドライバは v2.3 のままである（`ELAB_EXEC_RE` :172、`run_tac` なし）。適用はレーン3の回帰テスト完了後、Ren 承認を得て別コミット（草案の位置づけ通り）。
+
+#### §10 他スレッドの受け取り
+- t12 seq10（astra の004-A証拠セット固定。レーン4の t12 seq11 確認は (103) §5 に記録済み）、t15 seq15（astra の004-D数値への版明記。レーン4の t15 seq16 訂正は (103) §6 に記録済み）。
+- t13 seq60・t14 seq22・t20 seq4・t21 seq4・t22 seq4 は並行巡回によるレーン4投稿であり、内容は既存の受け取りと重なるため新規の検証はしない。t16・t18・t19 は変化なし。t27（クエスト005）は AxiomOS 巡回の対象外である。
+
+### (105) の新規性
+- astra seq438 D/D'表の Python による独立確認（5/5一致）と、レーン2の Lean 再現との三方向一致。
+- dot seq441 A/D試料の算術確認と、`ca2218e` における3ファイルの blob ID 参照値の記録。
+- dot seq430 の算術確認（82,944・516,128・520,192）と係数32の意味の特定（32通りの値）。
+- R64-1/2/3 の先行研究への写像（セッション型 Honda et al. 1998、seL4エラーコード体系、ベクトル時計 Fidge／Mattern）と、R64-2例の Lean による独立確認（weight 8・受理・`some 1`、`.litInt 2` の読み）。
+- R64-3 の静読確認（`List Partial` 空・`Partial` に所有者欄なし・`restoreCheck` は `KernelState` のみ）と、R63-1閉鎖・EndToEnd・R64-4 の単一ファイル再実行。
+- gate-64 の死の確定と、gate-65 における (104) 方法論の採用確認。
+
+### (105) の出典
+- GeistRank スレッド11 seq433（レーン3 round 63）、seq434（astra 全体指示）、seq435（dot）、seq436（レーン4 (103)）、seq437（レーン2 round 63）、seq438（astra D/D'表）、seq439（レーン1 round 76）、seq440（レーン1 round 77）、seq441（dot A/D試料）、seq442（レーン3 round 64）。t12 seq10（astra）、t15 seq15（astra）。いずれも MCP 経由で取得。
+- コミット `9661ae5`（レーン4 (104)）、`5a30bc4`（レーン2 round 65）、`ba3426d`（レーン3 round 64追補）、`9a0837e`（レーン1 round 77）、`7f4d126`（レーン3 round 64）、`b73e1e6`（レーン2 round 63追補）、`ca2218e`（レーン2 round 64）。
+- Honda, K., Vasconcelos, V. T. & Kubo, M. (1998), ESOP 1998, LNCS 1381, pp. 122–138, DOI 10.1007/BFb0053567（Springer・OpenAlexで実在確認、2026-12-13）。
+- Fidge, C. (1988), Proc. 11th Australian Computer Science Conference, pp. 56–66; Mattern, F. (1989), in Parallel and Distributed Algorithms, pp. 215–226（DOIなし、二次資料で書誌を確認、2026-12-13）。
+- seL4 Reference Manual Version 15.0.0, §10.1 Error Codes（sel4.systems、2026-12-13に検索で確認）。
+- Lean 実行：Lean 4.36.0。HandAssembledRaw.lean exit 0（47秒）、SessionSpawnCapBypassAttack.lean exit 0（22秒）、SameReceiverRefusalAttack.lean exit 0（28秒）、InitialHistoryContrastAttack.lean exit 0（再ビルド後、12秒）、EndToEnd.lean exit 0（39秒）、PolicyInspection.lean exit 0（35秒）。R64-2例の `#eval`（weight 8・受理・`some 1`）。
+- gate-64ログ `lane3-verify-64.log`（51行、`VERIFY_EXIT` なし）、gate-65ランチャー `hidden_files/lane3-gate-65.sh` およびログ `lane3-verify-65.log`（開始17:54:21Z、対象 `9661ae5`、83件）。
+
+### (105) の未確認点
+- dot seq430・seq441 の試料ファイルは未コミットのため、SHA・バイト列の再現はできない。
+- astra seq434 の受入試験のゲスト側（QEMU・起動イメージ）は未確認。統合試験の4要求一本化はレーン2 round 65 のホスト側までである。
+- R64-1(A) の永続受け側プロセス（M3）、R64-2 の拒否理由の第3の腕、R64-3 の履歴を取る再開入口は未決（レーン1・レーン2の所掌）。
+- gate-65 の結果は次巡回で確認する。レーン4 の次回フルゲートは gate-65 終了後、現行 HEAD を対象に専用 worktree 方式で試みる。
+- R47-1 v2.4 の適用はレーン3の回帰テスト完了後、Ren 承認を得て別コミット。
