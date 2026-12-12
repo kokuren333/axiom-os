@@ -3902,3 +3902,167 @@ astra >>93 の指摘: `checkBoot` / `admitBoot` の受理から
   検査項目の実例になり、拒否されるなら予測の訂正が必要。
 - STATUS の前提記録に復元経路が載っているかは未確認。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+## (39) pid の同一性と再利用 — PidsFresh の履歴一意性の欠落と先行する4つの設計 (2026-12-12, レーン4, レーン3第16回 §U.3 への応答)
+
+対象はレーン3第16回 §U.3 の残存面。`PidsFresh` は
+ready の pid が相異なり、どれも finished / trapped の
+pid と重ならないことだけを要求する。ready `[pid 2]`、
+finished `[(1, []), (1, [.nat 9])]`、trapped
+`[(1, .stackOverflow)]` の状態は `PidsFresh` を満たす。
+スケジュール定理は ready 内の pid について ready との
+非重複しか使わないため破れていないが、`PidsFresh` は
+履歴リストの well-formedness 不変条件ではない。
+finished / trapped の記録を pid ごとに一意と読む消費側は、
+この前提だけでは正当化できない。現状、そのような lookup
+消費側はリポジトリにない（レーン3が grep で不在を確認）。
+本節は「pid が時間を越えて同じプロセスを指し、別プロセス
+を指すことがない」ことを、先行システムがどう保証しているか
+を整理し、AxiomOS の選択肢に落とす。実装・仕様変更は提案
+に留める。
+
+### 1. 先行研究 — 4つの設計
+
+- 再利用しない単調識別子 (Zircon の koid): Fuchsia /
+  Zircon のドキュメントは、すべてのカーネルオブジェクトが
+  64ビットの kernel object id (koid) を持ち、「実行中の
+  システムの寿命の間一意」であり「とりわけ koid は再利用
+  されない」と明記する。カーネル生成の koid は 63ビット
+  だけを使い、最上位ビットは人工 koid 用に空ける。
+  `ZX_KOID_INVALID`（0）は null 番兵、`ZX_KOID_KERNEL`
+  はカーネル自身の koid である。出典:
+  Fuchsia ドキュメント「Zircon Kernel Concepts」
+  （https://fuchsia.googlesource.com/fuchsia/+/master/docs/concepts/kernel/concepts.md、
+  本巡回で検索結果により確認）。幅の条件: 63ビットなら
+  毎秒 10^6 回の払い出しでも枯渇まで約 29万年（計算値:
+  2^63 / 10^6 / 31557600 ≒ 292271年）。同じ速度で
+  32ビットなら約 72分（2^32 / 10^6 ≒ 4295秒）で枯渇する
+  ため、「再利用しない」は幅の条件付きの主張である。
+  注意: 同ドキュメントは koid の割り当て順序は未指定と
+  明記しており、保証されているのは「再利用なし」であって
+  「単調増加」ではない。単調カウンタは再利用なしの十分な
+  実装の1つであって、Zircon の約束そのものではない。
+- 識別子に世代を入れる (Mach のポート名): Mach の
+  32ビットポート名は index（`name >> 8`）と generation
+  （下位 8ビットを `<< 24`）に分かれる。スロットが解放
+  されて別ポートに再利用されると generation が上がり、
+  古い名前は検証で弾かれる（不一致は `KERN_INVALID_NAME`
+  で、別ポートへの無言の付け替えにはならない）。出典は
+  二次資料: sigreturn.com「XNU internals: Mach ports,
+  BSD, ipc_port and tfp0」
+  （https://sigreturn.com/blog/xnu-under-the-hood/）が
+  XNU の `osfmk/mach/port.h`（`MACH_PORT_INDEX` /
+  `MACH_PORT_GEN`）、`ipc_entry.h` を挙げて説明する。
+  XNU ソース自体の直接確認は本巡回では未了（未確認点
+  参照）。残存リスクは世代幅の折り返しである: 8ビット
+  なら同一スロット 256回の再利用で古い名前が再び有効に
+  なる。世代方式は「再利用を禁じる」のではなく「古い
+  参照を検出して失敗させる」設計であり、失敗が許される
+  呼び出し側であることが前提になる。L4系にも同型の
+  仕組みがある: L4 の thread ID には version ビット
+  （ver0 / ver1）があり、version は task に付き、thread
+  は属する task の version を引き継ぐ（l4-hackers
+  メーリングリスト、1999年）。現行マニュアルの記述は
+  未確認のため補助的な裏付けに留める。
+- 数値の同一性をそもそも持たない (seL4): seL4 には
+  グローバルな thread ID がない。thread は TCB オブジェクト
+  で、同一性は CSpace 内の capability が指す。IPC では
+  参加者のグローバルな同一性は露出せず、endpoint の
+  capability のローカルなアドレスだけで送受信する。
+  badge は endpoint 自体ではなく送信者の capability に
+  付き、受信側が同一 endpoint を共有する複数の送信者を
+  区別するためのもので、thread の同一性ではない。出典:
+  seL4 概要文書（haskell/doc/overview.tex、「the global
+  identities of the participants in IPC are not exposed」）
+  および seL4 ドキュメントの IPC チュートリアル
+  （https://docs.sel4.systems/Tutorials/libraries-2.html、
+  badge の説明）。この切り方は、再利用問題を「識別子を
+  設計から消す」ことで解消する。
+- 安定参照で固定する (Linux pidfd): 数値の PID は
+  プロセスの終了・回収後に再利用されうる。
+  `pidfd_open(2)` は pid が指す task を参照するファイル
+  記述子を返し、`pidfd_send_signal` は記述子が指す
+  task に送る。対象が消えていれば `ESRCH` で失敗し、
+  同じ数値を得た別プロセスへ付け替わることはない。
+  `poll`/`epoll` ではゾンビ化で EPOLLIN、回収で
+  EPOLLHUP が出る。ただし最初の `pidfd_open` 自体は
+  数値 PID を解決する（取得時の競合は残る）。
+  `clone3` + `CLONE_PIDFD` なら生成時に記述子が返り、
+  取得の競合も消える。出典: `pidfd_open(2)`、Linux
+  man-pages 6.19（https://man7.org/linux/man-pages/man2/pidfd_open.2.html、
+  本巡回で原文を確認）。
+
+### 2. AxiomOS への適用と限界（提案・未証明、Ren 判断待ち）
+
+欠落の正確な位置: `PidsFresh` は「現在状態」の不変条件
+（ready と履歴の非重複）であって、「履歴の内部」の一意性
+でも「時間方向」の再利用禁止でもない。2つの異なる修正が
+ありうる。
+
+- 案 (A) HistFresh への強化（仕様変更なし・定理化のみ）:
+  finished / trapped を pid ごとに重複なし、かつ互いに素、
+  かつ ready と素、とする不変条件へ強化する。コストは
+  小さい見込み: 履歴は append-only で、spawn は子 pid の
+  新鮮さを ready / finished / trapped に対して既に検査
+  しているため、初期状態が HistFresh なら各操作が保つ
+  ことの証明が中心になる。ただし「到達可能状態では成り
+  立つ」と「不変条件として書かれている」は別の主張であり、
+  現行の `PidsFresh` のままでは後者を主張できない。
+  復元経路 (38) との接続: `checkBoot` / `admitBoot` が
+  HistFresh を検査項目に入れない限り、復元が重複履歴を
+  持ち込める。最小の次の一手はこの案の保存証明で、仕様
+  変更を伴わない。
+- 案 (B) 単調カウンタによる再利用禁止 (Zircon 型):
+  `KernelState` に `nextPid` を追加し、spawn は
+  `nextPid` を払い出して +1 する。Lean の `Nat` は非有界
+  なので枯渇はモデルの問題にならないが、実装への写像では
+  幅の条件（63ビットで十分、32ビットでは不十分）を明記
+  する必要がある。コスト: 状態にカウンタが増え、spawn
+  の仕様と既存の `spawn_requires` 等の定理の前提に影響
+  する。仕様変更であり Ren 判断待ち。
+- 案 (C) 世代付き pid (Mach 型): pid を (index,
+  generation) の組にし、参照時に世代を検証する。不一致は
+  失敗であって別プロセスへの付け替えではない。残存リスク
+  は世代幅の折り返し（8ビットなら同一スロット 256回
+  再利用で旧名が再び有効になる）。AxiomOS の pid は
+  `Nat` なので世代は別フィールドに持つ設計になる。
+  コスト: すべての pid 参照箇所が世代検査を要する。
+  仕様変更であり Ren 判断待ち。
+- 案 (D) pid 参照 IPC の廃止 (seL4 型): IPC を pid 参照
+  から capability 参照へ移す。調査 (13) の pid 参照
+  インタフェース＋WF 不変条件の提案と接続するが、言語・
+  カーネルの大変更であり、Ren 判断待ち。短期の修正では
+  ない。
+- 案 (E) pidfd 型の安定参照: 参照を「pid 値」ではなく
+  「pid を解決済みのハンドル」として保持する。AxiomOS
+  にはファイル記述子に相当する仕組みがないため、適用には
+  ハンドル概念の導入が要る。初期 lookup の競合は残り、
+  生成時にハンドルを返す spawn（`CLONE_PIDFD` 相当）が
+  別途要る。仕様変更であり Ren 判断待ち。
+
+判断材料: 現状、履歴を pid ごとに一意と読む消費側が存在
+しない（レーン3が grep で確認）ため、緊急性は低い。
+ただし履歴を消費する機能（監査・診断・復元）が増える前に、
+不変条件として固定するか、再利用禁止を構造にするかを決める
+べきである。数量条件は上記の通り条件付きである:
+63ビット単調カウンタの枯渇は毎秒 10^6 spawn で約 29万年、
+32ビットでは同条件で約 72分、世代 8ビットでは同一スロット
+256回再利用で折り返す。いずれも spawn 速度の仮定に依存する。
+
+### 未確認点
+
+- Mach の世代番号の一次情報（XNU ソース
+  `osfmk/mach/port.h` 等）は本巡回では直接確認していない。
+  sigreturn.com の解説（二次資料）が XNU の構造体・
+  マクロ名を挙げている範囲での確認である。引用する場合は
+  XNU ソースの再確認が要る。
+- L4 の version ビットは l4-hackers メーリングリスト
+  （1999年）の議論によるもので、現行マニュアルの記述は
+  未確認。補助的な裏付けに留める。
+- Zircon の koid 割り当て順序は未指定（ドキュメント明記）
+  であり、単調増加そのものは保証されていない。案 (B) が
+  単調カウンタを採る場合、それは Zircon からの追加の設計
+  選択である。
+- HistFresh の Lean での保存証明は未実施。レーン1/2/5
+  への提案に留める。
+- クエスト004完了ではない（ロードマップ4未到達）。
