@@ -103,13 +103,16 @@ theorem BTrap.ofCode_some {n : Nat} {t : BTrap} (h : BTrap.ofCode n = some t) : 
   | _ + 7, h => simp [BTrap.ofCode] at h
 
 theorem BTrap.name_injective {t₁ t₂ : BTrap} (h : t₁.name = t₂.name) : t₁ = t₂ := by
-  cases t₁ with
-  | vm a => cases t₂ with
-    | vm b => cases a <;> cases b <;> first | rfl | (simp [BTrap.name] at h)
-    | badJump => cases a <;> simp [BTrap.name] at h
-  | badJump => cases t₂ with
-    | vm b => cases b <;> simp [BTrap.name] at h
-    | badJump => rfl
+  have key : ∀ a b : BTrap, a.name = b.name → a = b := by
+    intro a b
+    cases a with
+    | vm a => cases b with
+      | vm b => cases a <;> cases b <;> first | (intro _; rfl) | decide
+      | badJump => cases a <;> decide
+    | badJump => cases b with
+      | vm b => cases b <;> decide
+      | badJump => intro _; rfl
+  exact key _ _ h
 
 /-- JSON for one stack value. -/
 def Value.toJson : Value → String
