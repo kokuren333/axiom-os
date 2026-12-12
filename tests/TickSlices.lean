@@ -31,3 +31,25 @@ example (ks₁ ks₂ : List Nat) (s₁ s₂ : List Value)
   (schedule_independent st0 (by decide) rfl rfl ks₁ ks₂ 1).1 s₁ s₂ h₁ h₂
 example (k n : Nat) : runTicks k n st0 = runQuanta (List.replicate n k) st0 :=
   runTicks_eq_runQuanta k n st0
+
+-- from a state with earlier records (pid 9 finished, pid 8 trapped): PidsFresh holds
+def stOld : KernelState :=
+  { ready := [p1, p2, p3], finished := [(9, [.int 0])], trapped := [(8, .stackUnderflow)], boxes := [] }
+example : PidsFresh stOld := by unfold PidsFresh stOld; decide
+-- a reused pid breaks it
+example : ¬ PidsFresh { stOld with finished := [(1, [.int 0])] } := by
+  unfold PidsFresh stOld; decide
+-- agreement for a ready pid, from the non-empty state
+example (ks₁ ks₂ : List Nat) (s₁ s₂ : List Value)
+    (h₁ : (2, s₁) ∈ (runQuanta ks₁ stOld).finished)
+    (h₂ : (2, s₂) ∈ (runQuanta ks₂ stOld).finished) : s₁ = s₂ :=
+  (schedule_independent_fresh stOld (by unfold PidsFresh stOld; decide) ks₁ ks₂ 2
+    (by decide)).1 s₁ s₂ h₁ h₂
+-- pid 9 keeps exactly its old record under any run
+example (ks : List Nat) (s : List Value) :
+    (9, s) ∈ (runQuanta ks stOld).finished ↔ (9, s) ∈ stOld.finished :=
+  (schedule_outside_ready stOld ks 9 (by decide)).1 s
+example : (runQuanta [5, 5, 5] stOld).finished = [(2, [.int (-3)]), (1, [.int 9]), (9, [.int 0])] := rfl
+-- a budget-capped run is some quantum sequence
+example (q t b : Nat) : ∃ ks, (runBudget q t b stOld).1 = runQuanta ks stOld :=
+  runBudget_eq_runQuanta q t b stOld

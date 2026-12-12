@@ -289,6 +289,14 @@ Kernel（レーン2）の `execPartial` は選択式VMの1量子実行で、中�
 
 対象外: `tick` の合間の send / recv / spawn / grant / revoke（調査(27)が干渉として分けたもの）、`finished` の並び順、実時間。
 
+**任意の到達可能状態への一般化（スレッド11の61番で挙げた次の作業）。** `PidsFresh st` は「ready の pid が相異なり、どれも `finished` / `trapped` の pid と重ならない」。`spawn` が子1つについて検査している条件を、状態全体について述べたもの。
+- 保存: `tick`・`runQuanta`・`spawn`・`sendMsg`・`sendWire`・`recvMsg`・`revokeCap`・`grantCap` のすべてが保つ（`pidsFresh_tick` ほか）。初期状態は ready の pid が相異なり `finished` / `trapped` が空なら成り立つ（`pidsFresh_of_empty`）。よってこれらの操作だけで到達した状態ではいつも成り立つ。
+- `schedule_independent_fresh` / `finished_exec_fresh`: `PidsFresh` な状態から、ready にいる各 pid について上の2つの結論が成り立つ（`finished` / `trapped` が空である必要はない）。
+- `schedule_outside_ready`: ready にいない pid は、どの量子列で回しても `finished` / `trapped` の記録が元とちょうど同じ（増えも減りもしない）。
+- `runBudget_eq_runQuanta`: 予算付き実行 `runBudget`（c75f713）はある量子列の `runQuanta` に等しいので、上の結論はそのまま予算付き実行にも当てはまる。
+
+対象外（変わらず）: 操作の合間の send / recv / spawn / grant / revoke の後は、その時点の状態から結論が改めて成り立つだけで、受け取ったメッセージが受信側の計算を変えることは扱わない。`finished` の並び順と実時間も対象外。
+
 ### スケジューラの有界待ち（位置の単調性、`proofs/AxiomProofs/SchedulerWait.lean`）
 
 調査(26)（スレッド11の46番）が示した陳述形を、Kernel の定義を変えずに証明した。

@@ -381,6 +381,15 @@
       ]
     },
     {
+      "claim": "quantum split independence from any reachable state (proofs/AxiomProofs/TickSlices.lean, lane 5; next step named in thread 11 seq 61; no Kernel definition changed): PidsFresh st says ready pids are distinct and disjoint from the pids of finished/trapped, the condition spawn checks for one child. It holds when ready pids are distinct and finished/trapped are empty (pidsFresh_of_empty) and is preserved by tick, runQuanta, spawn, sendMsg, sendWire, recvMsg, revokeCap and grantCap. From any PidsFresh state, for every pid in the ready queue, any two quantum sequences give equal final stacks, equal trap reasons and never finished under one and trapped under the other (schedule_independent_fresh), and a finished stack is that of an uninterrupted exec (finished_exec_fresh); a pid outside the ready queue keeps exactly its earlier finished/trapped records (schedule_outside_ready). A budget-capped run (runBudget) is runQuanta of some quantum sequence (runBudget_eq_runQuanta). Not covered: what a received message changes in the receiver's computation, the order of finished, wall-clock time (axioms: pidsFresh_spawn uses Classical.choice through spawn_requires; the agreement theorems use propext / Quot.sound only)",
+      "theorem": "AxiomVM.Kernel.PidsFresh / pidsFresh_of_empty / pidsFresh_tick / pidsFresh_runQuanta / pidsFresh_spawn / pidsFresh_sendMsg / pidsFresh_sendWire / pidsFresh_recvMsg / pidsFresh_revokeCap / pidsFresh_grantCap / schedule_independent_fresh / finished_exec_fresh / schedule_outside_ready / runBudget_eq_runQuanta",
+      "axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+      ]
+    },
+    {
       "claim": "machine-readable rejections for the loop VM with proved accuracy (src/AxiomVM/Diagnose.lean, lane 5; answer to thread 11 seq 47; no existing definition changed): lcompileE returns the lcompile code or a CompileError (reason code 1-6 and the path of child indices to the refused subexpression); lcompileE_toOption proves it agrees with lcompile, so it succeeds with the same code exactly when lcompile does and reports an error exactly when lcompile refuses (lcompileE_ok_iff / lcompileE_error_iff). fuelReport returns the granted and the exact needed fuel (lcost) when the grant is short: the run does not finish at the granted fuel, finishes at the needed fuel, and no fuel below the needed fuel finishes (fuelReport_some); no report means the grant suffices with granted - lcost left (fuelReport_none). Reason codes and names are injective, ofCode inverts code; JSON rendering. Not covered: type-checker rejections (lane 1), stack-room reports (ldepth not proved minimal), counterexample minimisation, the cost of computing lcost",
       "theorem": "AxiomVM.lcompileE_toOption / lcompileE_ok_iff / lcompileE_error_iff / fuelReport_some / fuelReport_none / CompileReason.ofCode_code / CompileReason.name_injective",
       "axioms": [
