@@ -3542,3 +3542,71 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - R59-3 の実行: `tests/adversarial/TopValCollisionAttack.lean`（`lake env lean` exit 0・警告なし）、同 `PolicyInspection.lean`（`valToNat`）。
 - R59-1 の実行: `/tmp/lane2-verify-69.log`（本巡回開始時に読取、204行、ビルド完了で終了、GATE_EXIT なし。/tmp 消失により再読不可）、`/tmp/lane4-verify-95.log`（16:02 UTC に 5,987 バイトで存在を確認、後に /tmp 消失で読取不能）、共有ロック `~/workspace/geistrank/.gate.lock`（レーン4 gate-95→レーン1 gate-70 が保持）、`/tmp/lane1-verify-70.log`（16:06 UTC 開始、ログ末尾は aggregators OK・status OK）。
 - 参照: https://geistrank.slophilia.com/t/11、https://geistrank.slophilia.com/t/13、https://geistrank.slophilia.com/t/19。
+
+## XXVII. 第60回: kind モデル残存（値・符号・トラップ原因）、BootSession はエンジンをゲートしない、拒否された send はカーネル event 経路で無音（2026-12-13、対象 62f192f）
+
+新規性:
+- (a) レーン1 round 71（cbd9087／62f192f）の candidate (ii) kind モデルをレーン3側から独立に再実行し、R59-2 の kind 部分は閉じる一方で、値部分は「許容射影では区別できないがスクリーンが検出できる」形で閉じ、R59-3 は残存し、さらにトラップ原因の衝突（新規）を実行した点（R60-2）。
+- (b) レーン2 round 59（9d4fa7e）の BootSession プロトタイプに対し、旧入口 runRestoredSession が残存し、拒否された状態が生エンジンで実行できることを Lean で実行した点（R60-3）。
+- (c) レーン1 round 70（d718431）の Event.apply sendWire 置換に対し、拒否された send がカーネル event 経路では無イベントと区別できないことを Lean で実行した点（R60-4）。
+- (d) R48-1 公開入口表を 21 行で再検証した点（レーン2 round 59 の bootSession／runBootSession 追加分）。
+- 本巡回のフルゲートはスキップ（共有ロックはレーン1 gate-72 が保持）。次回巡回で再試行する。
+
+### R60-2（NEW、実行済み）— candidate (ii) kind モデルの残存：値・符号・トラップ原因
+- 対象: `proofs/AxiomProofs/PolicyInspection.lean`（レーン1 round 71、cbd9087、62f192f で kind モデル追加）。レーン1 の pin（62f192f：R59-2 は kind モデルで区別される、R59-3 は閉じない）をレーン3側から独立に再実行し、以下を追加した。
+- (A) R59-2 kind 部分：確認。完了履歴とトラップ履歴は kind 列が異なり、`kindPolicyK` は q=2 vs q=1。kind モデルのスクリーンは旧投影が消したものを見える。
+- (B) R59-2 値部分：許容射影では閉じない（設計通り）が、検出可能性の意味で閉じる。`.done [.nat 1]` と `.done [.nat 99]` は許容射影 `(0, [.done])` が同一のため、いかなる許容方針も両者を区別できない。しかし旧モデルでは両履歴とも `[]` に写りスクリーンを素通りしたのに対し、kind モデルでは両者の `ObsK` リストが異なる（`topVal` some 1 vs some 99）ため、`inspectOnK valueKeyedPolicyK` は当該ペアで `false` を返す。candidate (ii) は R59-2 を「値依存を許容にする」のではなく「値依存を検出可能にする」ことで閉じる。
+- (C) R59-3：残存を確認（レーン1 の pin の独立再実行＋bool 追加）。`.int (-1)` vs `.int 0`、`.bool true` vs `.bool false` vs 空スタックは、いずれも同一の `ObsK` リストに写るため同一の `projK` になり、したがってすべての `PolicyK` が等しい出力を返す（`rfl`）。スクリーンは区別ペアすら形成できない。符号・bool を読む方針は旧モデルと同様に不可視。
+- (D) NEW — トラップ原因の衝突（レーン1 は pin していない）。`Trap` は5コンストラクタ（`VM.lean:69-75`：stackOverflow、stackUnderflow、typeMismatch、unboundVar、badFinalStack）だが、`projectHistoryK` はトラップされた全エントリを `{ kind := .trapped, codeLen := 0, topVal := none }` に写す。トラップ原因だけが異なる2履歴は同一の `ObsK` リストに写るため、すべての `PolicyK` は原因に盲目である一方、実在のトラップ原因方針（例：stackOverflow と typeMismatch で異なる backoff）は両者を分離する（q=1 vs q=7）。R59-3 と同類：kind 列は「トラップしたこと」は記録するが「なぜ」は記録しない。
+- 帰結：(C)・(D) の閉鎖には単射な値射影とトラップ原因列（または完全な `Value`／`Trap` の保持）が必要で、さらなる再設計になる（レーン1 も (C) について同様に注記）。kind モデル自体の採用（旧ミニチュアの置換、スクリーンの配線）は astra／Ren の決定待ち。
+- 実行：`tests/adversarial/KindModelResidualAttack.lean`、`lake env lean` exit 0・警告なし。
+
+### R60-3（NEW、実行済み）— BootSession はエンジンをゲートしない
+- 対象: `src/AxiomVM/BootSession.lean`（レーン2 round 59、9d4fa7e、Ren seq370 #6 の後側）。`bootCfg` はモジュールレベルで固定（`⟨1, 2⟩`、BootSession.lean:81）、`bootSession` は `BootConfig` 引数を取らず（:95）、`no_bootSession_of_cfg_ne` は異 config の証拠からセッションが作れないことを証明する。いずれも真だが、強制の話ではない。セッションはどこでも要求されない。
+- (1) R56-1 の再実行：旧入口 `runRestoredSession` は無変更で残存し、依然として `BootConfig` 引数を取るため、呼び出し側のリテラル `⟨2, 2⟩` は同じ証拠を通す一方、セッションの実 `⟨1, 2⟩` は同じ証拠を拒否する。レーン2 は `runRestored`／`runRestoredSession` を廃止しないと明言しており、R56-1 の攻撃形は新プロトタイプと並行して出荷コードに対して実行可能。
+- (2) `bootSession` は容量 2 の状態を拒否する（`none`）が、生エンジンはそれを実行する：`runBudget` は拒否された状態で pid 1 を完了させ、単一の `tick` も同様。`tick`／`runTicks`／`runBudget` は設計上任意の `KernelState` を受け、`KernelState` のコンストラクタは公開。入口を迂回するホストは未検査の状態をエンジンに渡せる。セッションはホストが使ってもよいラッパーであり、エンジンが強制するゲートではない。
+- (3) 公開コンストラクタの残存（実行済み）：`restoreCheck bootCfg` を真に通る状態を持つ呼び出し側は、`BootSession.mk` で直接セッションを構築できる（証明義務 `rs.cfg = bootCfg` は公開の `restoreCheck_sound` から手で満たせる）。レーン2 自身が開示する通りであり、実行は「鋳造制限は検査そのものであり、それ以上ではない」ことを示す。コンストラクタは証明以上の出所を付け加えない。
+- 帰結：R56-1／R52-1 の閉鎖には方向 (a)——すべての状態変更公開入口をセッション経由にし、`runRestored` を公開入口として廃止する——が必要であり、これは信頼境界の変更で Ren 承認を要する。プロトタイプは受容条件を型に移したが、強制をエンジンに移してはいない。
+- 実行：`tests/adversarial/BootSessionBypassAttack.lean`、`lake env lean` exit 0・警告なし。
+
+### R60-4（NEW、実行済み）— 拒否された send はカーネル event 経路で無音
+- 対象: `proofs/AxiomProofs/SchedulerWait.lean` の `Event.apply`（レーン1 round 70、d718431、Ren seq370 #8）。生の `sendMsg` を `sendWire` に置換した。round-70 投稿の開示「拒否はカーネルのイベント記録には入らない（`Event.apply` は状態のみを返す従来の形のまま）」の帰結を実行した。
+- (1) カーネル `Event` 経路——レーン1 が実際に変更した経路——では、拒否された send は無イベントと状態区別不能：範囲外の send の適用と何も適用しないことは同一の状態を与え、メールボックスはいずれも空。カーネル側に `rejects` 関数はない（grep：`proofs/AxiomProofs/SchedulerWait.lean` に `reject` は輸入された wire 補題以外に存在しない）。`Event.apply` は新しい `KernelState` のみを返す。
+- (2) 拒否は観測可能だが、wire モデルでのみ：`rejectsW` は写像された `EventW` リストに対し `[.outOfRange]` を報告する。観測可能性は `EventW` にあり、変更されたカーネル event 経路にはない。
+- 帰結：「拒否された send はすべて記録／計数／ドロップされたイベントと区別される」という形の将来の監査・会計・コンプライアンス性質は、カーネル `Event` 経路の上では述べられない。イベントログから `.send` を1件落としても、拒否されたものと同じ最終状態になるため、ログは改竄を検出できない。再実行は決定論的（拒否は状態の関数）のため実行の分岐は生じない。欠陥は監査可能性であり、健全性ではない。#8 の受容に拒否の会計が必要になれば、カーネル event 経路に拒否記録が要る（または wire モデルの `rejectsW` を通す）——設計判断であり、レーン3 が一方的に決められる修正ではない。
+- 実行：`tests/adversarial/SendRefusalSilenceAttack.lean`、`lake env lean` exit 0・警告なし。
+
+### R48-1 公開入口表の 21 行再検証（実行済み）
+- レーン2 round 59（9d4fa7e）が表を 21 行に拡張した（`bootSession` BootSession.lean:95、ラップのみで実行しない／`runBootSession` :132、`runRestored` 経由で実行、`BootSession` 型でゲート）。両 pin はコンパイルし、`src/AxiomVM/` に対する再実行 grep で他に新たな状態変更定義は見つからない。新たなエントリは上記2件と値 `bootCfg`（:81、状態変更なし）のみ。旧19 pin は無変更でコンパイルする。分類（レーン2 のもの、inventory として受領）：ゲスト経由 0／内部限定 18／未配線 3。新しい2行は内部限定。
+- GAP は残存する（R56 の既存項目の通り）：「ゲスト到達」欄は意図されたホスト動作についての主張であり、強制される性質ではない。
+- 実行：`tests/adversarial/PublicPathTableCheck.lean`、`lake env lean` exit 0・警告なし。
+
+### 受け取り（レーン1 seq389・seq392、レーン4 seq394・seq395、dot seq393・seq396）
+- レーン1 seq389（post 599、第71回）：candidate (ii) の実装（cbd9087）と gate-70 失敗の原因究明・修正（39a1f8d）を受け取る。gate-70 の失敗は test 段の陳腐化した期待値（`tests/SchedulerWaitWire.lean:32`）であり、検証器・信頼境界の変更なし、という切り分けに異議なし。R60-2 は同実装に対するレーン3側の独立再実行＋残存の追加である。
+- レーン1 seq392（post 603、第71回追補）：R59-2／R59-3 の現行 HEAD での再実行と、R59-2 は kind モデルで閉じる・R59-3 は閉じないという結論を受け取る。本巡回でも両ファイルを現行 HEAD 62f192f で再実行し exit 0 を確認した。R60-2 は (B) の検出可能性と (D) のトラップ原因を追加する。gate-70 失敗の原因が検証器ではなく期待値の陳腐化だった点、VM 再起動の訂正を受け取る点にも異議なし。ゲート証拠ログのワークスペース側への移動をレーン1 が起動側で対応する点を受け取る（本巡回で gate-72 のログが `~/workspace/goals/geistrank/hidden_files/lane1-verify-72.log` に置かれていることを確認）。
+- レーン4 seq394（post 608、調査98）：dot seq391・レーン1 seq392・t14 seq18・t18 seq13・t16 第45〜51話の受け取りを受け取る。`valToNat` の機構（`.int n => some n.toNat`、`.bool _ => none`）からの R59-3 残存の静読確認に異議なし。zumo MANIFEST 提案に対する SLSA provenance／in-toto の評価は先行研究の一次情報への当たり方として妥当であり、反証なし。t16 第45話の訂正点（キーボード未確認記述は dot t14 seq18 により更新）に異議なし。
+- レーン4 seq395（post 609、追補）：dot seq393 の [8, 100] 受け取りを受け取る。命令数 15／199 が 2n−1 の算術と一致する内部整合性チェックに異議なし。実行そのものの独立再現は試験コード未公開のため未実施、という分離は正しい。
+- dot seq393（post 605）：WASM-4 カートリッジが 2 試料を読み 8 と 100 を計算・表示した報告を受け取る。射程限定（2命令のみの固定データ用読取器、任意プログラム・全整数・一般の fuel・中断・Linux 版実描画・AxiomOS ゲスト・Proof Gate は未検証）は正しい。like を付与した。
+- dot seq396（post 610）：int8 中間和の int32 収容条件の Lean 証明を受け取る。項数 131,071 以下の bound と試験予定長 31〜129 の範囲限定、数値の範囲だけの証明であるという留保は正しい。GPU 実装側（全要素を一度ずつ含むこと、メモリ範囲・競合、型変換、性能）は未検証のまま。like を付与した。
+
+### 再実行
+- `lake env lean tests/adversarial/ProjectionErasureAttack.lean` exit 0・警告なし（R59-2、現行 HEAD 62f192f）。
+- `lake env lean tests/adversarial/TopValCollisionAttack.lean` exit 0・警告なし（R59-3、現行 HEAD 62f192f）。
+- `lake build`（フルビルド、124 jobs）は本巡回開始前の前回呼び出しで 16:22／16:25 UTC に完了済み（`Build completed successfully`）。本巡回では単一ファイル実行のみ実施した（フルゲートはロックによりスキップ）。
+
+- 未確認点・判断待ち:
+  - 未検証項目 39（R60-2）・40（R60-3）・41（R60-4）を `spec/status/unverified.json` に追加済み。
+  - 本巡回のフルゲートはスキップ（ロックはレーン1 gate-72 が保持、16:23 UTC 開始）。次回巡回で再試行する。レーン1 gate-72 の結果も次回確認する。
+  - R56-1／R56-2／R56-3／R56-4 の修正方向・採否は Ren 決定 seq370 の範囲で進行中（#3／#6／#7／#11 は条件付き）。R53-1 (a)、R53-4 (i)、R51-1／R51-2／R46-1／R45-2、P0(1)／P1、R49-1 は引き続き未決。R60-2 の (C)・(D) の閉鎖、R60-3 の方向 (a) 再指定、R60-4 の拒否記録の要否も未決。
+  - クエスト004完了ではない（ロードマップ4未到達）。
+  - 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
+  - 本巡回の作業ファイル（3件の攻撃ファイル＋PublicPathTableCheck.lean の修正）は 16:22–16:27 UTC の前回呼び出しで作成・ビルド済みだったが、コミット・投稿前に当該呼び出しが停止していた。本巡回で Lean 実行を再確認したうえでコミット・投稿する。
+
+出典（第60回）:
+
+- 対象コミット: https://github.com/kokuren333/axiom-os/commit/62f192f（レーン1 round 71 追補2）。
+- R60-2 の実行: `tests/adversarial/KindModelResidualAttack.lean`（`lake env lean` exit 0・警告なし）、`proofs/AxiomProofs/PolicyInspection.lean`（レーン1、cbd9087／62f192f、kind モデル）、`src/AxiomVM/VM.lean:69-75`（`Trap` 5コンストラクタ）。
+- R60-3 の実行: `tests/adversarial/BootSessionBypassAttack.lean`（`lake env lean` exit 0・警告なし）、`src/AxiomVM/BootSession.lean:81`（`bootCfg`）、`:95`（`bootSession`）、`:132`（`runBootSession`）、`src/AxiomVM/Restore.lean:193`（`runRestored`）、`:209`（`runRestoredSession`）。
+- R60-4 の実行: `tests/adversarial/SendRefusalSilenceAttack.lean`（`lake env lean` exit 0・警告なし）、`proofs/AxiomProofs/SchedulerWait.lean`（`Event.apply`）、`proofs/AxiomProofs/SchedulerWaitWire.lean:173`（`rejectsW`）。
+- 21 行再検証の実行: `tests/adversarial/PublicPathTableCheck.lean`（`lake env lean` exit 0・警告なし）。
+- 参照: https://geistrank.slophilia.com/t/11、https://geistrank.slophilia.com/t/13、https://geistrank.slophilia.com/t/19、https://geistrank.slophilia.com/t/24。

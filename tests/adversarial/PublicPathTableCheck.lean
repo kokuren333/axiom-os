@@ -1,6 +1,7 @@
 import AxiomVM.Kernel
 import AxiomVM.Restore
 import AxiomVM.TickCounted
+import AxiomVM.BootSession
 
 /-! Lane 3 round 56 adversarial: independent verification of the
     R48-1 public-path table (executed with Lean 4.36.0; base
@@ -35,6 +36,19 @@ import AxiomVM.TickCounted
     instruction, so the table's "guest cannot directly call
     kernel ops" holds inside the Lean model.
 
+    RE-VERIFIED at 21 rows (lane 3 round 60, HEAD 62f192f):
+    lane 2 round 59 (9d4fa7e) extended the table to 21 rows with
+    `bootSession` (BootSession.lean:95, wraps without executing)
+    and `runBootSession` (BootSession.lean:132, executes via
+    `runRestored`, gated by the `BootSession` type). Both pins
+    below compile, and the re-run `grep` over `src/AxiomVM/`
+    finds no other new state-changing definition: the only new
+    entries are the two above plus the value `bootCfg`
+    (BootSession.lean:81, no state change). The 19 old pins
+    still compile unchanged. Classification (lane 2's, accepted
+    as inventory): guest-routed 0 / internal-only 18 / unwired
+    3; the two new rows are internal-only.
+
     GAP (NEW, executed) -- the "ゲスト到達" column is an
     assertion about intended host behaviour, not an enforced
     property. The `PublicCall` argument of `dispatch` is an
@@ -60,7 +74,7 @@ import AxiomVM.TickCounted
 
 open AxiomVM AxiomVM.Kernel
 
--- Existence pins: all 19 table entries (compilation fails if a
+-- Existence pins: all 21 table entries (compilation fails if a
 -- name is renamed or removed). Line numbers verified by grep at
 -- HEAD e51bc21; see the header.
 #check @admitBoot
@@ -82,6 +96,9 @@ open AxiomVM AxiomVM.Kernel
 #check @revokeCap
 #check @grantDelegated
 #check @revokeHeldCap
+-- Round 60: the two rows lane 2 added in 9d4fa7e (21-row table).
+#check @bootSession
+#check @runBootSession
 
 /-- The `PublicCall` surface is exactly 4 constructors
     (`Kernel.lean:3472-3477`): sendWire / recv / grant / revoke. -/
