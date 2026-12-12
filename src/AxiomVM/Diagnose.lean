@@ -1,4 +1,4 @@
-import AxiomVM.Loop
+import AxiomVM.Resume
 
 /-!
 # Machine-readable rejections for the loop VM (lane 5)
@@ -23,6 +23,15 @@ changes.
   finish with the needed fuel, and nothing less than the needed fuel
   is enough (`lrun_fuel_minimal`).  `fuelReport_none` proves that no
   report means the granted fuel suffices.
+* `fuelReportAt`: the same shortfall plus the position where fuel ran
+  out — the next instruction and the length of the yielded
+  continuation, taken from `lresume`.  `fuelReportAt_some` proves the
+  position is exactly the yielded continuation's head and length, and
+  resuming it with the missing fuel finishes with the denotational
+  value; `fuelReportAt_none` proves no report means the grant suffices
+  or the run trapped instead of yielding.  The position is NOT an
+  offset into the compiled code (`loop` expansion rewrites the code
+  list), and the theorems say so.
 * `CompileReason.code` / `name` are injective and `ofCode` inverts
   `code` (all by `decide`), and `toJson` renders both reports.
 
@@ -308,6 +317,134 @@ theorem fuelReport_none {Γ : List Ty} {τ : Ty} (e : Expr Γ τ)
     have := lrun_correct e env henv hcomp hval maxStack (granted - lcost e env) hs
     rwa [show lcost e env + (granted - lcost e env) = granted by omega] at this
 
+/-! ### Fuel shortfall position (KERNEL.md remaining item)
+
+`fuelReport` says how much fuel was granted and how much is needed,
+but not where the run stopped.  The position comes from the resumable
+run: `lresume` yields the exact continuation `(code, stack)`, so the
+position is the head of the yielded code list and `remaining` its
+length.  This is NOT an offset into the originally compiled code:
+`loop` expansion rewrites the code list while running, so no static
+index is well-defined; the continuation itself is the position.
+-/
+
+/-- A fuel shortfall with the position where fuel ran out.  (No
+    `deriving`: `LInstr` has no `DecidableEq`/`Repr` instances.) -/
+structure FuelReportAt where
+  granted : Nat
+  needed : Nat
+  next : Option LInstr
+  remaining : Nat
+
+/-- Report a shortfall together with the position where fuel ran out,
+    taken from the resumable run.  `none` when the grant suffices or
+    when the run did not yield a continuation (it trapped instead);
+    see `fuelReportAt_none`. -/
+def fuelReportAt {Γ : List Ty} {τ : Ty} (e : Expr Γ τ) (env : Env Γ)
+    (maxStack granted : Nat) : Option FuelReportAt :=
+  if granted < lcost e env then
+    match lresume maxStack ((envValues env).getD []) granted
+        ((lcompile e (topSlots Γ.length)).getD []) [] with
+    | .yield code _ => some ⟨granted, lcost e env, code.head?, code.length⟩
+    | _ => none
+  else none
+
+/-- A shortfall report with position is exact: the granted and needed
+    fuel agree with `fuelReport`, the position is the head and length
+    of the yielded continuation, and resuming that continuation with
+    the missing fuel finishes with the denotational value. -/
+theorem fuelReportAt_some {Γ : List Ty} {τ : Ty} (e : Expr Γ τ)
+    (env : Env Γ) {vals : List Value} {code : List LInstr} {val : Value}
+    (henv : envValues env = some vals)
+    (hcomp : lcompile e (topSlots Γ.length) = some code)
+    (hval : valueOf τ (e.eval env) = some val)
+    (maxStack granted : Nat) (hs : ldepth e ≤ maxStack) (r : FuelReportAt)
+    (hr : fuelReportAt e env maxStack granted = some r) :
+    r.granted = granted ∧ granted < r.needed ∧ r.needed = lcost e env ∧
+      ∃ code' s', lresume maxStack vals granted code [] = .yield code' s' ∧
+        r.next = code'.head? ∧ r.remaining = code'.length ∧
+        (LResult.yield code' s').resume maxStack vals (r.needed - granted) =
+          .done [val] 0 := by
+  unfold fuelReportAt at hr
+  by_cases hlt : granted < lcost e env
+  · simp only [hlt, ↓reduceIte, henv, hcomp, Option.getD] at hr
+    cases hy : lresume maxStack vals granted code [] with
+    | yield code' s' =>
+        cases r with
+        | mk g n nx rem =>
+            rw [hy] at hr
+            have hr2 : (⟨granted, lcost e env, code'.head?, code'.length⟩ :
+                FuelReportAt) = ⟨g, n, nx, rem⟩ := Option.some.inj hr
+            obtain ⟨rfl, rfl, rfl, rfl⟩ := hr2
+            refine ⟨rfl, hlt, rfl, code', s', rfl, rfl, rfl, ?_⟩
+            have hdone : lresume maxStack vals (lcost e env) code [] =
+                .done [val] 0 := by
+              have hlex : lexec maxStack vals (lcost e env) code [] =
+                  .cont [val] 0 := by
+                obtain ⟨-, R⟩ := lcompile_spec e _ env vals hcomp hval
+                have h := R maxStack 0 [] (LocOK.top henv []) (by simpa using hs)
+                simpa using h
+              have hto := lresume_toOutcome maxStack vals (lcost e env) code []
+              rw [hlex] at hto
+              cases hr' : lresume maxStack vals (lcost e env) code [] with
+              | done s f =>
+                  rw [hr'] at hto
+                  simp only [LResult.toOutcome] at hto
+                  simp only [BOutcome.cont.injEq] at hto
+                  obtain ⟨rfl, rfl⟩ := hto
+                  exact rfl
+              | yield _ _ => rw [hr'] at hto; simp [LResult.toOutcome] at hto
+              | trap _ => rw [hr'] at hto; simp [LResult.toOutcome] at hto
+            have hadd := lresume_add maxStack vals granted
+              (lcost e env - granted) code []
+            rw [hy, show granted + (lcost e env - granted) = lcost e env by omega,
+              hdone] at hadd
+            exact hadd.symm
+    | done _ _ => simp [hy] at hr
+    | trap _ => simp [hy] at hr
+  · simp only [hlt, ↓reduceIte] at hr
+    cases hr
+
+/-- No position report means the grant suffices, or the run trapped
+    instead of yielding (so there is no continuation to point at).
+    The trap case is stated on `lrun`, so a bad final stack counts
+    as a trap, not as a silent success. -/
+theorem fuelReportAt_none {Γ : List Ty} {τ : Ty} (e : Expr Γ τ)
+    (env : Env Γ) {vals : List Value} {code : List LInstr} {val : Value}
+    (henv : envValues env = some vals)
+    (hcomp : lcompile e (topSlots Γ.length) = some code)
+    (hval : valueOf τ (e.eval env) = some val)
+    (maxStack granted : Nat) (hs : ldepth e ≤ maxStack)
+    (hr : fuelReportAt e env maxStack granted = none) :
+    lcost e env ≤ granted ∨
+      ∃ t, lrun maxStack granted vals code = .trap t := by
+  unfold fuelReportAt at hr
+  by_cases hlt : granted < lcost e env
+  · simp only [hlt, ↓reduceIte, henv, hcomp] at hr
+    cases hy : lresume maxStack vals granted code [] with
+    | yield _ _ => simp [hy] at hr
+    | done s f =>
+        have hto := lresume_toOutcome maxStack vals granted code []
+        rw [hy] at hto
+        simp only [LResult.toOutcome] at hto
+        right
+        cases s with
+        | nil => exact ⟨.vm .badFinalStack, by simp [lrun, ← hto]⟩
+        | cons v s' =>
+            cases s' with
+            | nil =>
+                exfalso
+                exact lrun_fuel_minimal e env henv hcomp hval maxStack granted hs
+                  hlt [v] f (by simp [lrun, ← hto])
+            | cons _ _ => exact ⟨.vm .badFinalStack, by simp [lrun, ← hto]⟩
+    | trap t =>
+        have hto := lresume_toOutcome maxStack vals granted code []
+        rw [hy] at hto
+        simp only [LResult.toOutcome] at hto
+        right
+        exact ⟨t, by simp [lrun, ← hto]⟩
+  · exact Or.inl (by omega)
+
 /-! ### Where the path points (research (29), second rung)
 
 `lcompileE_toOption` says *whether* a refusal is reported; this says
@@ -583,5 +720,54 @@ def CompileError.toJson (err : CompileError) : String :=
 def FuelReport.toJson (r : FuelReport) : String :=
   "{\"kind\":\"fuel_short\",\"granted\":" ++ toString r.granted ++
     ",\"needed\":" ++ toString r.needed ++ "}"
+
+/-- Short rendering of one instruction, used in the JSON position
+    report.  Constructor names are spelled out explicitly: the
+    derived `Repr` output does not reduce under kernel `rfl`
+    (`Format.pretty`), so `describe` must not depend on it. -/
+def Instr.describe : Instr → String
+  | .pushNat n => "pushNat " ++ toString n
+  | .pushInt n => "pushInt " ++ toString n
+  | .pushBool b => "pushBool " ++ toString b
+  | .load i => "load " ++ toString i
+  | .add => "add"
+  | .sub => "sub"
+  | .mul => "mul"
+  | .lt => "lt"
+  | .eqNat => "eqNat"
+  | .select => "select"
+
+/-- Short rendering of one loop instruction, used in the JSON
+    position report.  A loop body renders in full, so the string
+    stays faithful to the continuation. -/
+def LInstr.describe : LInstr → String
+  | .op i => "op " ++ i.describe
+  | .jmp k => "jmp " ++ toString k
+  | .jmpIfFalse k => "jmpIfFalse " ++ toString k
+  | .pick d => "pick " ++ toString d
+  | .nip => "nip"
+  | .loop body => "loop [" ++ ", ".intercalate (body.map LInstr.describe) ++ "]"
+
+/-- The next instruction renders with `LInstr.describe`; `null` when
+    the yielded continuation is empty (not reachable for a genuine
+    shortfall, see `fuelReportAt_some`). -/
+def FuelReportAt.toJson (r : FuelReportAt) : String :=
+  "{\"kind\":\"fuel_short_at\",\"granted\":" ++ toString r.granted ++
+    ",\"needed\":" ++ toString r.needed ++
+    ",\"next\":" ++ (match r.next with
+      | none => "null"
+      | some i => "\"" ++ i.describe ++ "\"") ++
+    ",\"remaining\":" ++ toString r.remaining ++ "}"
+
+/-- Concrete position: `1 + 2` costs 3; with 2 fuel the run stops
+    before `add`, with one instruction of continuation left. -/
+example : fuelReportAt (.add (.litInt 1) (.litInt 2) : Expr [] .int) .nil 3 2 =
+    some ⟨2, 3, some (.op .add), 1⟩ := rfl
+example : fuelReportAt (.add (.litInt 1) (.litInt 2) : Expr [] .int) .nil 3 3 =
+    none := rfl
+example : FuelReportAt.toJson ⟨2, 3, some (.op .add), 1⟩ =
+    "{\"kind\":\"fuel_short_at\",\"granted\":2,\"needed\":3,\"next\":\"op add\",\"remaining\":1}" := by
+  simp only [FuelReportAt.toJson, LInstr.describe, Instr.describe]
+  rfl
 
 end AxiomVM
