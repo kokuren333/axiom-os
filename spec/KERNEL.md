@@ -478,7 +478,7 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
       `src/AxiomVM/TickCounted.lean` の `tickCounted`（:25）と
       `runBudgetCounted`（:49）、`src/AxiomVM/Restore.lean` の
       `restoreCheckBase`（:62）と `restoreCheck`（:71）と
-      `restoreState`（:139）も生の状態を受ける。証明側では `runQuanta`
+      `restoreState`（:153）も生の状態を受ける。証明側では `runQuanta`
       （`proofs/AxiomProofs/TickSlices.lean:57`）と
       `EventW.apply` / `applyAllW`
       （`proofs/AxiomProofs/SchedulerWaitWire.lean:46`・53）が生の
