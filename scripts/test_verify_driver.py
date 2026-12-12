@@ -14,6 +14,19 @@ the scan must find all of them, not just the first.
 Covers R19-3: a seed that runs code at elaboration time via
 `run_cmd` or the `elab` command (not only `#eval`) must be keyed
 on every .lean file, so no change can stale-hit it.
+Covers R28-DRV: the same blanket must also catch `elab_rules`,
+attribute-registered elaborators (`@[term_elab ...]`,
+`attribute [term_elab ...] decl`, `@[tactic ...]`), `macro_rules`,
+and `initialize` / `builtin_initialize` seeds.
+Covers R40-1: a `]` inside a string literal must not hide a later
+token (`@[deprecated "x]y", term_elab z]`); the regex runs on
+stripped text, so comment/string `#eval` no longer widens the key.
+Covers duet seq217: `run_meta`, `run_elab`, `simproc`,
+`simproc_decl`, `dsimproc` seeds must also be blanket-keyed.
+Covers R44-1 (lane3): `builtin_simproc_decl` and `cbv_simproc`
+seeds must also be blanket-keyed.
+Covers R44-1 follow-up (lane2 seq257): `builtin_simproc` and
+`cbv_simproc_decl` seeds must also be blanket-keyed.
 """
 import pathlib
 import sys
@@ -171,6 +184,181 @@ class TestElabExecBlanket(unittest.TestCase):
         self.assertTrue(self.key_changes_when_unrelated_file_changes(
             "import AxiomLang.Core\n"
             "elab \"foo\" : term => `(1)\n"))
+
+    def test_elab_rules_seed_key_covers_unrelated_files(self):
+        # Research (57): `elab_rules` slipped past `\belab\b`.
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "elab_rules : term | `(1) => `(2)\n"))
+
+    def test_attribute_term_elab_seed_key_covers_unrelated_files(self):
+        # Research (59) §5: `@[term_elab foo]` slipped past.
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "@[term_elab foo] def fooElab : TermElab := fun _ _ => `(1)\n"))
+
+    def test_attribute_command_form_seed_key_covers_unrelated_files(self):
+        # R33-3: `attribute [term_elab foo] decl` slipped past the
+        # `@\[`-only correction pattern.
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "attribute [term_elab foo] decl\n"))
+
+    def test_attribute_tactic_seed_key_covers_unrelated_files(self):
+        # Research (59) §5: `@[tactic foo]` slipped past.
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "@[tactic foo] def fooTac : TacticM Unit := pure ()\n"))
+
+    def test_macro_rules_seed_key_covers_unrelated_files(self):
+        # Research (61): a `macro_rules` definition in the seed can
+        # expand to elaboration-time IO at its use site.
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "macro_rules | `(1) => `(2)\n"))
+
+    def test_initialize_seed_key_covers_unrelated_files(self):
+        # Research (56), R28-3b: `initialize` runs at import time.
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "initialize x : Nat := 1\n"))
+
+    def test_plain_tactic_block_seed_key_ignores_unrelated_files(self):
+        # Negative control: an ordinary tactic block has no
+        # attribute context, so it must NOT widen the key.  A bare
+        # `\btactic\b` alternative would break this.
+        self.assertFalse(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "example : True := by trivial\n"))
+
+    def test_r40_string_bracket_term_elab_key_covers(self):
+        # R40-1 (lane3): a `]` inside a string literal hid the
+        # later token from the `[^\]]*?` attribute alternative.
+        # Stripped text must still match.
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "@[deprecated \"x]y\", term_elab z] def a := 1\n"))
+
+    def test_r40_string_bracket_tactic_key_covers(self):
+        # R40-1, `tactic` variant of the same bypass.
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "@[foo \"a]b\", tactic c] def a := 1\n"))
+
+    def test_r40_string_bracket_attribute_cmd_key_covers(self):
+        # R40-1, command-form variant of the same bypass.
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "attribute [foo \"x]y\", term_elab z] decl\n"))
+
+    def test_comment_eval_seed_key_ignores_unrelated_files(self):
+        # R40-1 precision: `#eval` inside a comment is not code,
+        # so it must NOT widen the key once the regex runs on
+        # stripped text.
+        self.assertFalse(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "-- #eval 1 + 1\n"
+            "def x := 1\n"))
+
+    def test_string_eval_seed_key_ignores_unrelated_files(self):
+        # R40-1 precision: `#eval` inside a string literal is not
+        # code, so it must NOT widen the key on stripped text.
+        self.assertFalse(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "def s := \"#eval\"\n"
+            "def x := 1\n"))
+
+    def test_run_meta_seed_key_covers_unrelated_files(self):
+        # Duet seq217: `run_meta` runs elaboration-time IO.
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "run_meta do\n"
+            "  let s <- IO.FS.readFile \"/tmp/marker\"\n"))
+
+    def test_run_elab_seed_key_covers_unrelated_files(self):
+        # Duet seq217: `run_elab` runs elaboration-time IO.
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "run_elab do\n"
+            "  let s <- IO.FS.readFile \"/tmp/marker\"\n"))
+
+    def test_simproc_seed_key_covers_unrelated_files(self):
+        # Duet seq217: a `simproc` runs at its `simp` use site.
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "simproc p (f _) := return .done { expr := e.appArg! }\n"))
+
+    def test_simproc_decl_seed_key_covers_unrelated_files(self):
+        # Duet seq217: `simproc_decl` variant.
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "simproc_decl p (f _) := return .done { expr := e.appArg! }\n"))
+
+    def test_dsimproc_seed_key_covers_unrelated_files(self):
+        # Duet seq217: `dsimproc` variant.
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "dsimproc p (f _) := return .done { expr := e.appArg! }\n"))
+
+    def test_builtin_simproc_decl_seed_key_covers_unrelated_files(self):
+        # R44-1 (lane3): `builtin_simproc_decl` runs at elaboration
+        # time; the draft v2 `\bd?simproc` could not match it
+        # (`_` is a word character, so no `\b` before `simproc`).
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "builtin_simproc_decl p (f _) := return .done { expr := e.appArg! }\n"))
+
+    def test_cbv_simproc_seed_key_covers_unrelated_files(self):
+        # R44-1 (lane3): `cbv_simproc` variant, same `\b` reason.
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "cbv_simproc p (f _) := return .done { expr := e.appArg! }\n"))
+
+    def test_builtin_simproc_seed_key_covers_unrelated_files(self):
+        # R44-1 follow-up (lane2 seq257): `builtin_simproc` runs at
+        # elaboration time; draft v2.1 `\bd?simproc` could not match
+        # it (`_` is a word character, so no `\b` before `simproc`).
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "builtin_simproc p (f _) := return .done { expr := e.appArg! }\n"))
+
+    def test_cbv_simproc_decl_seed_key_covers_unrelated_files(self):
+        # R44-1 follow-up (lane2 seq257): `cbv_simproc_decl`
+        # variant, same `\b` reason (`\bcbv_simproc\b` needs a
+        # boundary after `simproc`, but `_decl` follows).
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "cbv_simproc_decl p (f _) := return .done { expr := e.appArg! }\n"))
+
+    def test_builtin_dsimproc_seed_key_covers_unrelated_files(self):
+        # R44-1 follow-up 2 (lane4 seq265): `builtin_dsimproc` is a
+        # real command (Init/Simproc.lean L66); draft v2.2 missed it
+        # (same `\b` reason as `builtin_simproc`).
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "builtin_dsimproc p (f _) := return .done { expr := e.appArg! }\n"))
+
+    def test_builtin_dsimproc_decl_seed_key_covers_unrelated_files(self):
+        # R44-1 follow-up 2 (lane4 seq265): `builtin_dsimproc_decl`
+        # is a real command (Init/Simproc.lean L76, 16th probe).
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "builtin_dsimproc_decl p (f _) := return .done { expr := e.appArg! }\n"))
+
+    def test_builtin_cbv_simproc_seed_key_covers_unrelated_files(self):
+        # R44-1 follow-up 2 (lane1 static read): `builtin_cbv_simproc`
+        # is a real command (Init/CbvSimproc.lean L33).
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "builtin_cbv_simproc p (f _) := return .done { expr := e.appArg! }\n"))
+
+    def test_builtin_cbv_simproc_decl_seed_key_covers_unrelated_files(self):
+        # R44-1 follow-up 2 (lane1 static read):
+        # `builtin_cbv_simproc_decl` is a real command
+        # (Init/CbvSimproc.lean L35).
+        self.assertTrue(self.key_changes_when_unrelated_file_changes(
+            "import AxiomLang.Core\n"
+            "builtin_cbv_simproc_decl p (f _) := return .done { expr := e.appArg! }\n"))
 
     def test_eval_seed_key_still_covers_unrelated_files(self):
         self.assertTrue(self.key_changes_when_unrelated_file_changes(

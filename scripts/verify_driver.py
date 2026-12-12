@@ -101,7 +101,82 @@ IMPORT_RE = re.compile(r"\bimport\s+([A-Za-z0-9_.«»-]+)")
 # imported from another module can read files outside the repo
 # that no key covers; closing that needs a sandbox, and CI /
 # release runs use VERIFY_NO_CACHE=1.
-ELAB_EXEC_RE = re.compile(r"#eval|\brun_cmd\b|\belab\b")
+# R28-DRV (lane1 fix, applied with Ren approval, thread 11 seq282):
+# the old pattern missed three elaboration-time IO routes that
+# lane3/lane4 confirmed by direct execution (Lean 4.36.0):
+#  - `elab_rules` (research (57)): `\belab\b` cannot match because
+#    the character after `elab` is `_`, a word character.
+#  - attribute-registered elaborators (research (59) §5, R33-3):
+#    `@[term_elab foo]`, `@[command_elab foo]`, `@[tactic foo]`,
+#    and the command form `attribute [term_elab foo] decl`
+#    (the `@\[`-only pattern of (59) §5 cannot match the command
+#    form, per R33-3).  A bare `\btactic\b` is NOT added: it would
+#    also match ordinary tactic blocks, so the pattern requires
+#    the attribute context `@[` or `attribute [` .
+#  - `macro_rules` (research (61)): a macro defined in the seed
+#    can expand to elaboration-time IO at its use site.
+#  - `initialize` / `builtin_initialize` (research (56), R28-3b):
+#    run at import time; a seed that declares one is keyed widely.
+# R40-1 (lane3, accepted by lane1): the attribute alternative
+# `[^\]]*?` stops at a `]` inside a string literal, so
+# `@[deprecated "x]y", term_elab z]` slipped past.  Fix: apply
+# the regex to `strip_lean_comments_and_strings` output (see the
+# call site below).  Comments/strings can no longer widen the key
+# either, which is a precision improvement, not a relaxation:
+# non-code cannot execute.  Scope note: every token in this
+# pattern is a command/attribute-level form, so a token hidden
+# inside a string interpolation cannot itself be the trigger;
+# if a future token could occur inside a term, the strip
+# function would need interpolation-aware handling.
+# Duet seq217 (accepted by lane1): `run_meta`, `run_elab`,
+# `simproc`, `simproc_decl`, `dsimproc` also run elaboration-time
+# IO and were missed.  Added below.  `run_cmd` does not cover
+# `run_meta`/`run_elab` (`\brun_cmd\b` needs the literal word).
+# Every added alternative only widens the cache key (more cache
+# misses, never a stale hit), so this is a strengthening, not a
+# relaxation, of the gate.  Residual, unchanged: R17-8(h)
+# (imported elaborator/macro reading files outside the repo --
+# no seed token exists to match; needs a sandbox) and the
+# environment-audit gap for persistent attribute entries
+# (research (59) §3).
+# R44-1 (lane3, Lean-executed, accepted by lane1): `builtin_simproc_decl`
+# and `cbv_simproc` also run elaboration-time IO, and the draft v2
+# pattern missed both: `_` is a word character, so `\b` cannot sit
+# between `builtin_`/`cbv_` and `simproc`.  Added as explicit
+# alternatives below.  R44-1 also confirms the R40-1 stripped-text
+# fix: the string-evasion form is caught once the regex runs on
+# stripped text (Python re check, this patrol).
+# R44-1 follow-up (lane2 seq257, accepted by lane1): the 8-variant
+# simproc enumeration shows draft v2.1 still misses `builtin_simproc`
+# and `cbv_simproc_decl` (same `\b` reason; Python re check, this
+# patrol: 6 of 8 HIT).  Added as explicit alternatives below.
+# R44-1 follow-up 2 (lane4 seq265 + lane1 static read, draft v2.3):
+# `builtin_dsimproc` / `builtin_dsimproc_decl` are real commands
+# (Lean 4.36.0 toolchain `src/lean/Init/Simproc.lean`: syntax L66/L76;
+# macro_rules L130-133 expand to `def` + builtin pattern with a
+# `:= term` body, same shape as the 5 confirmed forms).  Likewise
+# `builtin_cbv_simproc` / `builtin_cbv_simproc_decl` are real commands
+# (`src/lean/Init/CbvSimproc.lean`: syntax L33/L35; macro_rules L67-69
+# expand to `_decl` + attribute, `:= term` body).  `cbv_simproc_decl`
+# existence is primary-source confirmed here (CbvSimproc.lean L31),
+# correcting lane4 seq265's "secondary info" label.  (Pin correction:
+# lane4 cited Simproc.lean L112/L121/L139, which are the macro_rules
+# cases; the syntax declarations are L61/L66/L71/L76.)  IO execution
+# at elaboration time is STILL unconfirmed for all four -- lane3
+# execution pending -- so these keys are preventive strengthening,
+# same as v2.2's.  `simproc_pattern%` / `builtin_simproc_pattern%`
+# are NOT added: lane3 R45-DRV-2 (seq273) Lean-executed that `by`
+# blocks inside pattern terms do not run at elaboration time
+# (`by run_tac` writes no marker; `by exact "wrong-type"` / `by fail`
+# still exit 0), so neither `%` form is a vector and no key is needed.
+ELAB_EXEC_RE = re.compile(
+    r"#eval|\brun_cmd\b|\belab(_rules)?\b"
+    r"|(?:@\[|attribute\s*\[)[^\]]*?\b(term_elab|command_elab|tactic)\b"
+    r"|\bmacro_rules\b|\binitialize\b|\bbuiltin_initialize\b"
+    r"|\brun_(?:meta|elab)\b|\bd?simproc(?:_decl)?\b"
+    r"|\bbuiltin_simproc_decl\b|\bcbv_simproc\b"
+    r"|\bbuiltin_simproc\b|\bcbv_simproc_decl\b"
+    r"|\bbuiltin_dsimproc(?:_decl)?\b|\bbuiltin_cbv_simproc(?:_decl)?\b")
 
 CHAR_LITERAL_RE = re.compile(
     r"'(?:\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)"
@@ -264,8 +339,13 @@ def job_key(kind, seed_files, extra=""):
     # so any change re-runs them (R19-3: the old `#eval`-only
     # check missed `run_cmd` elaboration-time IO).
     for f in seed_files:
+        # R40-1: match against stripped text, so a `]` inside a
+        # string literal cannot hide a later token (e.g.
+        # `@[deprecated "x]y", term_elab z]`), and `#eval` inside
+        # a comment/string no longer widens the key.
         if f.exists() and ELAB_EXEC_RE.search(
-                f.read_text(encoding="utf-8")):
+                strip_lean_comments_and_strings(
+                    f.read_text(encoding="utf-8"))):
             for lean in sorted(ROOT.glob("src/**/*.lean")) + \
                     sorted(ROOT.glob("proofs/**/*.lean")) + \
                     sorted(ROOT.glob("tests/**/*.lean")):
