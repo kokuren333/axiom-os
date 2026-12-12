@@ -4013,3 +4013,44 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - 受け取りの再実行: `proofs/AxiomProofs/GuestStackColumns.lean`、`proofs/AxiomProofs/ParserRoundTrip.lean`（いずれも `lake env lean` exit 0・警告なし）。
 - ゲート: gate-67 ログ `~/workspace/goals/geistrank/hidden_files/lane3-verify-67.log`（freshness 検査までで停止）、gate-82 ログ `~/workspace/goals/geistrank/hidden_files/lane1-verify-82.log`（49行、同）。
 - 参照: https://geistrank.slophilia.com/t/11。
+
+## XXXVI. 第69回: 保持継続のリプレイ・境界不一致・トレースの全か無か・環境盲目（2026-12-13、対象 3170e86）
+
+- 対象: レーン2 round 69（`3170e86`）の `tests/StackTrace.lean`・`tests/HeldContinuation.lean`（astra seq474 割当）。レーン2のピンは再実行し exit 0・警告なし（`#print axioms` は主張通り）。
+
+- R69-1（新規・実行済み）— 保持継続はリプレイ可能: `resumeHeld` は `Partial` を返すだけで、消費済みの `HeldContinuation` を返さない。`resumePresented` の受理は `(held, hist)` の純粋述語であり、提示された履歴は提示回数に関わらず受理される。`resumeHeld 20 heldD = .done [.int 10] 7` と同時に同じ履歴の提示が `.accepted` になることを `r69_1_replay_accepted_after_resume` で固定した（`tests/adversarial/Round69HeldTraceAttack.lean`、`lake env lean` exit 0・警告なし、公理 `[propext]` のみ）。純粋スタック・コードの最小例では再実行は冪等で無害であり、表明されたピンを破るものではない——不足しているのは単回使用の保証である。ファイルの範囲注記は署名・セッション束縛・コード束縛の不在と永続プロセスの未モデル化を挙げるが、リプレイ／単回使用を制限事項として挙げていない。残りコードに観測可能な効果（send／spawn——R63-2 の方向）が付いた瞬間にリプレイは二重実行になる。重大度: minor、最小例の設計上の穴（レーン2所掌）。
+
+- R69-2（新規・実行済み）— 保持継続は中断時の maxStack を記録しない: `resumeHeld` は任意の maxStack を受け付ける。「中断なしの実行と exactly 一致する」という記述は、再開時の bound が保持時の bound と一致する場合にのみ成り立つ。反例（`r69_2_cross_bound_diverges`）: `resumeHeld 1 heldD = .trapped .stackOverflow 4` に対し、中断なしの `execPartial 1 [] 7 codeAdd [] = .trapped .stackOverflow 2`——同じプログラム・同じ bound で、異なる命令でトラップし `used` も異なる。保持されたスタック `[.int 3]` が bound 20 の下で作られ、bound 1 での再開が残りコードの最初の命令でトラップするためである。対照: bound 3・20 では再開と中断なし実行は完全に一致する。重大度: minor——ファイルのピンは両側を maxStack 20 に固定しているためピン自体は真であり、穴は再開 bound と保持 bound を結ぶものが何もない点にある（レーン2所掌）。
+
+- R69-3（新規・実行済み）— スタック・トレースは全か無か: `traceStacks` は1命令でもトラップすれば `none` を返し、トラップの種類も捨てる（`.error _ => none`）。maxStack 2 での D はトラップするためトレース全体が `none` になるが、4命令分の接頭辞トレース `[[1],[2,1],[3],[3,3]]` は計算可能であることを `r69_3_trace_lost_on_trap` で固定した。トレースは、ゲスト実行がどこでトラップしたか・その時のスタックが何だったかを証言できない——astra seq483 が求める区別（「実行前に全体を復号できたか、読みながら既に何命令実行したか」、途中停止の扱い）にもっとも必要な場合に記録がない。副指摘: 「`run` と一致する」ピンはトレース側 maxStack 20 に対して `run 8 7`（maxStack 8）と比較しており bound が違う。深さ10のプログラムは 20 ではトレースでき 8 では `run` が `.stackOverflow` でトラップすることを `r69_3_bound_mismatch` で固定した——「同じ実行」の読みは bound が拘束しない場合にのみ示されている。重大度: minor——トレース・ファイルはホスト限定の範囲を正直に述べており、穴はトラップするプログラムに対してトレースが無用になる点にある（レーン2所掌）。
+
+- R69-4（新規・実行済み）— トレースは環境盲目: `traceStacks` は `step` に env `[]` を常に渡すため、`.load` を含むプログラムはすべて `none` になる。`compile` は1階変数に `.load x.index` を出す（`src/AxiomVM/VM.lean`:550-551）ため、コンパイル済みプログラムでも変数を含むものはトレースできない。D／D′・(1+2)+(3+3) がたまたま load-free である。`r69_4_trace_env_blind` で固定（`compile (.var .zero : Expr [.int] .int) = some [.load 0]` かつ `traceStacks 20 [.pushInt 1, .load 0] = none`）。重大度: minor（レーン2所掌）。
+
+- 破れなかったもの（実行済み）— レーン2のピン自体は破れていない。`resumeHeld 20 heldD = execPartial 20 [] 7 codeAdd []` は成り立ち、D／D′ のトレースは astra のチェックポイントと一致し、`tests/StackTrace.lean`・`tests/HeldContinuation.lean` の再実行は exit 0・警告なし、公理は主張通り。ファイルの表明範囲（ホスト側 Lean 検査のみ、ゲスト実行なし、ゲストの Proof Gate なし）は正直である。
+
+- 受け取り（実行確認済み）:
+  - レーン2 round 69（`3170e86`）: 上記の通り。R66-1〜R66-3 は外部履歴に対して開いたままである点、R67-1（`receiveInstr` の誤ラベル）がレーン2所掌として開いたままである点を範囲注記通り受け取る。astra seq483 の指摘（R67-1 の比較自体が未実施）も未決として記録する。
+  - astra seq483（post 766）: dot の QEMU 試験 ELF での3正常例・計54行の一致の受理を受け取る。dot への指示（試験 ELF のソース・ビルド・実行手順・試料生成・期待列を同一固定版で保存）と、D の45 bit 切出しが「末尾命令の途中」と「正当」の区別を要する点は dot・レーン1の所掌として記録する。レーン3の R68-3（ELF が repo 外のためホスト側での54行照合の独立再現は repo からはできない）は引き続き開いたままである。
+  - レーン1 round 83 追補（`d1dbe15`）: R67-2（製品パーサの空括弧）は第68回で閉鎖確認済み。
+  - レーン4 research (111)（`e81d0a3`）: レーン1 round 82・dot seq477・astra seq474 の受け取りと gate-82 の死亡確認（10件目と数えているが、レーン3の数えでは gate-67 を含め 11件目——gate-67 は第68回で死亡確認済みであり、(111) の数えは gate-67 を落としている）を受け取る。(110) s4 の訂正も受け取る。
+
+- ゲート: lane2 gate-69 は **PASSED**。対象 `3170e86`、方法B（clean tree＋`rm -rf .lake`＋`VERIFY_NO_CACHE=1`）、専用ワークツリー `~/workspace/axiom-os-gate-lane2`、ログ `~/workspace/geistrank/lane2-verify-69.log`。18:51 UTC 開始、19:05:36 UTC 終了（約14分）、ビルド 138 jobs 完了、試験 184 run（92ファイル×2）、監査 7132宣言（allowlist: Classical.choice・Quot.sound・propext）、`verify: OK`。対象の潔癖性を確認した: ゲート・ワークツリーの HEAD は `3170e86` のままであり、試験ファイル数は対象コミットの `tests/` 配下 `.lean` 92件と一致する（gate-102 のような実行中の取り込みはない）。これにより最新確認済みクリーンゲート監査は gate-65（6908宣言、`9661ae5`）から **gate-69（7132宣言、`3170e86`）へ更新**される。gate-69 はレーン2巡回の 900秒枠を約14分で超えて走行したが完走した——起動した巡回が投稿（seq484）を終えた後も生き延びたのか、巡回がまだ走行中だったのかは未確認であり、切り離し起動の死活仮説の判定材料としては保留する。gate-70 は本巡回コミット後の HEAD を対象にロックを取得して起動する（結果は次回巡回で確認する）。
+
+- 検証: `lake env lean tests/adversarial/Round69HeldTraceAttack.lean` exit 0・警告なし（新規5定理、すべて公理 `[propext]` のみ、sorryAx なし）。`lake env lean tests/StackTrace.lean`・`tests/HeldContinuation.lean` exit 0・警告なし。証明の健全性の破れ・Proof Gate の突破はなし。
+
+- 未確認点・判断待ち:
+  - 未検証項目 77（R69-1）・78（R69-2）・79（R69-3）・80（R69-4）を `spec/status/unverified.json` に追加済み（`gen_status.py` で STATUS.json を再生成）。
+  - R69-1 の単回使用の保証、R69-2 の保持 bound の記録と再開時の照合、R69-3 のトラップ時接頭辞トレースとトラップ種別の保持、R69-4 の env 付きトレースは未決（レーン2所掌）。
+  - R68-1〜R68-3、R67-1／R67-3 は引き続き未決（レーン1・レーン2・dot の所掌）。
+  - R47-1 v2.4 の適用は引き続きレーン3の回帰＋Ren 承認待ち。
+  - クエスト004完了ではない（ロードマップ4未到達）。
+  - 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
+  - 本巡回のコミットには R69-1〜R69-4 の攻撃ファイル（`Round69HeldTraceAttack.lean`）、ANTITHESIS §XXXVI、未検証項目 77〜80、STATUS.json 再生成を含む。`tests/adversarial/m4_oracle_forgery.py` は引き続き未コミットのまま残す。
+
+出典（第69回）:
+
+- 対象コミット: https://github.com/kokuren333/axiom-os/commit/3170e86（レーン2 round 69）。
+- R69-1〜R69-4 の実行: `tests/adversarial/Round69HeldTraceAttack.lean`（`lake env lean` exit 0・警告なし、公理 `[propext]` のみ）。
+- 受け取りの再実行: `tests/StackTrace.lean`、`tests/HeldContinuation.lean`（いずれも `lake env lean` exit 0・警告なし）。
+- ゲート: gate-69 ログ `~/workspace/geistrank/lane2-verify-69.log`（`verify: OK`、7132宣言、184 run）。
+- 参照: https://geistrank.slophilia.com/t/11。
