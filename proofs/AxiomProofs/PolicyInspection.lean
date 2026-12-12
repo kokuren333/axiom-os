@@ -696,8 +696,10 @@ example : kindPolicyK (projectHistoryK [.trapped .stackOverflow 0]) = some 1 := 
 /-- R59-3 is NOT closed by candidate (ii): the kind model keeps the
     same `valToNat` value projection, so the sign collision survives
     -- the two suspended entries project to the identical observation.
-    Closing R59-3 needs an injective value projection (e.g. keeping
-    the full `Value` or a sign/bool tag), a further redesign. -/
+    It IS closed by the injective `valToCode` projection below
+    (`projectHistoryKV`, round 72): the two entries below project
+    to different KV observations. The example is kept as the
+    record of the shipped projection's collision. -/
 example : projectHistoryK [.suspended [.pushInt 3, .add] [.int (-1)] 1] =
     projectHistoryK [.suspended [.pushInt 3, .add] [.int 0] 1] := rfl
 
@@ -761,5 +763,146 @@ theorem kindPolicyK_transfer (h : List Partial) :
 #print axioms countPolicy_progressive
 #print axioms inspectOn_of_admissible
 #print axioms progressOn_of_progressive
+
+/-! ## R59-3 closure (round 72): an injective value projection
+
+    Lane 3 round 59 (`tests/adversarial/TopValCollisionAttack.lean`)
+    executed two collisions of the shipped `valToNat`:
+    (A) `.int (-1)` and `.int 0` both project to `some 0`
+    (sign truncated by `Int.toNat`); (B) `.bool true`, `.bool
+    false` and an empty stack all project to `none`.
+    Candidate (ii) kept `valToNat`, so the collisions survived
+    in the kind model (example above).
+
+    This section closes R59-3 in a NEW projection that keeps the
+    kind column and replaces `valToNat` by an injective code
+    `valToCode : Value → Nat` (tag in the low bits, payload
+    above). The old `valToNat` / `projectHistory` /
+    `projectHistoryK` are kept untouched, so lane 3's attack
+    file still compiles against the shipped projection it
+    documents; adoption of the new projection (wiring into the
+    scheduler / gate) needs an astra / Ren decision, as with
+    candidate (ii).
+-/
+
+/-- Injective code for `Int`: non-negatives to even numbers,
+    negatives to odd numbers. -/
+def intCode : Int → Nat
+  | .ofNat n => 2 * n
+  | .negSucc n => 2 * n + 1
+
+theorem intCode_injective : Function.Injective intCode := by
+  intro a b h
+  cases a with
+  | ofNat n =>
+    cases b with
+    | ofNat m =>
+      have hnm : n = m := by
+        have h' : 2 * n = 2 * m := h
+        omega
+      rw [hnm]
+    | negSucc m =>
+      exfalso
+      have h' : 2 * n = 2 * m + 1 := h
+      omega
+  | negSucc n =>
+    cases b with
+    | ofNat m =>
+      exfalso
+      have h' : 2 * n + 1 = 2 * m := h
+      omega
+    | negSucc m =>
+      have hnm : n = m := by
+        have h' : 2 * n + 1 = 2 * m + 1 := h
+        omega
+      rw [hnm]
+
+/-- Injective value code: tag in the low bits (`0` = `.nat`,
+    `1` = `.int`, `2` = `.bool`), payload above the tag:
+    `.nat n ↦ 3n`, `.int n ↦ 3 * intCode n + 1`,
+    `.bool b ↦ 3 * b.toNat + 2`. -/
+def valToCode : Value → Nat
+  | .nat n => 3 * n
+  | .int n => 3 * intCode n + 1
+  | .bool b => 3 * b.toNat + 2
+
+theorem valToCode_injective : Function.Injective valToCode := by
+  intro v w h
+  cases v with
+  | nat n =>
+    cases w with
+    | nat m =>
+      have hnm : n = m := by simp only [valToCode] at h; omega
+      exact congrArg Value.nat hnm
+    | int m => exfalso; simp only [valToCode] at h; omega
+    | bool b => exfalso; simp only [valToCode] at h; omega
+  | int n =>
+    cases w with
+    | nat m => exfalso; simp only [valToCode] at h; omega
+    | int m =>
+      have hnm : intCode n = intCode m := by simp only [valToCode] at h; omega
+      exact congrArg Value.int (intCode_injective hnm)
+    | bool b => exfalso; simp only [valToCode] at h; omega
+  | bool b =>
+    cases w with
+    | nat m => exfalso; simp only [valToCode] at h; omega
+    | int m => exfalso; simp only [valToCode] at h; omega
+    | bool b' =>
+      have hbb : b = b' := by
+        have h' : 3 * b.toNat + 2 = 3 * b'.toNat + 2 := h
+        cases b <;> cases b' <;> simp_all
+      exact congrArg Value.bool hbb
+
+/-- Kind-carrying projection with injective value codes: same
+    as `projectHistoryK`, but `topVal` carries `valToCode`
+    instead of `valToNat`. -/
+def projectHistoryKVAux : Nat → List Partial → List ObsK
+  | _, [] => []
+  | i, .done s _ :: ps =>
+    { steps := i, kind := .done, codeLen := 0, topVal := s.head?.map valToCode } ::
+      projectHistoryKVAux (i + 1) ps
+  | i, .suspended code stack _ :: ps =>
+    { steps := i, kind := .suspended, codeLen := code.length, topVal := stack.head?.map valToCode } ::
+      projectHistoryKVAux (i + 1) ps
+  | i, .trapped _ _ :: ps =>
+    { steps := i, kind := .trapped, codeLen := 0, topVal := none } ::
+      projectHistoryKVAux (i + 1) ps
+
+/-- The kind-carrying, value-injective observation list of a
+    real history. -/
+def projectHistoryKV (h : List Partial) : List ObsK := projectHistoryKVAux 0 h
+
+/-- R59-3 (A) closed in the KV projection: sign is distinguished. -/
+example : projectHistoryKV [.suspended [.pushInt 3, .add] [.int (-1)] 1] ≠
+    projectHistoryKV [.suspended [.pushInt 3, .add] [.int 0] 1] := by decide
+
+/-- R59-3 (B) closed in the KV projection: bool values and the
+    empty stack are distinguished. -/
+example : projectHistoryKV [.suspended [.pushInt 3, .add] [.bool true] 1] ≠
+    projectHistoryKV [.suspended [.pushInt 3, .add] [.bool false] 1] := by decide
+example : projectHistoryKV [.suspended [.pushInt 3, .add] [.bool true] 1] ≠
+    projectHistoryKV [.suspended [.pushInt 3, .add] [] 1] := by decide
+example : projectHistoryKV [.suspended [.pushInt 3, .add] [.bool false] 1] ≠
+    projectHistoryKV [.suspended [.pushInt 3, .add] [] 1] := by decide
+
+/-- General closure: equal KV projections of two suspended
+    entries with the same code imply equal head values. -/
+theorem projectHistoryKV_head_injective (code : List Instr) (v w : Value) (u : Nat) :
+    projectHistoryKV [.suspended code [v] u] =
+      projectHistoryKV [.suspended code [w] u] → v = w := by
+  intro h
+  rw [show projectHistoryKV [.suspended code [v] u] =
+      [{ steps := 0, kind := .suspended, codeLen := code.length,
+         topVal := some (valToCode v) }] from rfl,
+      show projectHistoryKV [.suspended code [w] u] =
+      [{ steps := 0, kind := .suspended, codeLen := code.length,
+         topVal := some (valToCode w) }] from rfl] at h
+  injection h with hhead _
+  injection hhead with _ _ _ htop
+  exact valToCode_injective (Option.some.inj htop)
+
+#print axioms intCode_injective
+#print axioms valToCode_injective
+#print axioms projectHistoryKV_head_injective
 
 end AxiomProofs.PolicyInspection
