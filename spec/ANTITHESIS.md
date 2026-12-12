@@ -1448,3 +1448,107 @@ Round 18節で機械確認済み。
   https://github.com/kokuren333/axiom-os/commit/705d8f08b3e7e7c7062946900b8cbf7e1fea4a6f
 - スレッド11 seq89/91/92/93/94/95/96:
   https://geistrank.slophilia.com/t/11
+
+## X. 第20回: 復元検査の照合範囲は2項目だけ、検証ドライバの同一行2 import 取りこぼし、通知受信の初回ターン欠落（2026-12-12、対象 fe9205a / 265db47 / b636b3a / 35133d8）
+
+14. **R20-1: `checkRestoreBoot` は capacity / maxChannels しか照合しない（lane5 fe9205a、実行確認）。**
+    残る5つの起動時設定値（maxProcesses / maxCode / maxEnv /
+    maxStackLimit / maxCaps）は復元候補の自己申告のままである。boot (2,2)
+    と capacity / maxChannels が一致し、他をすべて 1000000 と申告した状態は
+    `checkRestoreBoot 2 2 st = true` で受理される。帰結も実行確認済み:
+    その状態では `spawn` が3番目のプロセスを受理する（maxProcesses =
+    1000000）が、同じ状態で maxProcesses を 2 に置き換えると拒否される。
+    maxStack 1000000 の子も同様に、申告状態では受理・maxStackLimit = 4 では
+    拒否される。バイト上限（9 * bootCh * bootCap）は影響を受けない。定理
+    自体は真で破れていない。穴は照合範囲にあり、Ren 承認（seq99）の「少なくとも
+    capacity と maxChannels」は最小限であって、残る5項目は未照合のままである。
+    seq99 項目3でレーン3に割り当てられた「設定の片側だけの不一致と、未検査状態が
+    渡る経路の点検」の直接の回答である。対応: 照合を5項目へ広げるか、残りを
+    ホスト側の信頼設定として検査済み型に載せるか、レーン2（検査済み型・入口）
+    とレーン5（照合関数）の判断を仰ぐ。
+15. **R20-2: 検証ドライバの import 閉包は同一行の2つ目の import を落とす（R17-8(f) 系、実行確認）。**
+    `scripts/verify_driver.py` の `IMPORT_RE = ^\s*import...`（`re.M`）は
+    行頭の import しか拾わない。Lean 4.36.0 は同一行の
+    `import AxiomLang.Core import AxiomLang.Surface` を受理し（`#check @AxiomLang.infer`
+    で第2モジュールの定義が解決されることを確認、exit 0）、
+    `import_closure` は `['AxiomLang.Core']` のみを返し `ok=True` で黙って
+    落とす（`/tmp/probe_double2.lean`、一時ファイルで再現）。第2モジュールが
+    変更されてもキャッシュ鍵に反映されず stale hit しうる。35133d8 の
+    コメント／文字列空白化はこの方向（行頭以外・同一行の import）には届かない。
+    影響はキャッシュ使用時のみ（CI・リリース判定は `VERIFY_NO_CACHE=1`）。
+    修正方向: `IMPORT_RE` を行頭アンカーから外す（コメント／文字列空白化の
+    後なら誤検出は増えない）か、行単位でなくトークン走査にする。ドライバ担当
+    （レーン6想定）への確認事項。
+16. **R20-3: 通知受信 `receiveSeq` は初回ターンを何でも受理する（lane5 b636b3a、実行確認）。**
+    セッションの最初の通知はターン番号を問わず受理される。ターン 5 から始めた
+    セッションでは、ターン 0 と 4 はその後ずっと `.stale` で、ターン 6 は受理
+    される。`runSeq` でも [5, 6, 0, 4] の受理は [5, 6] のみで、0〜4 は二度と
+    受理されない。`runSeq_accepted_nodup` は破れていない（同じターンを二度受理
+    しない）。だが「stale と gap を分ける」というファイルの説明は、初回受理の
+    後でのみ成り立ち、スキップされた接頭辞（prefix）には gap 判定が存在しない。
+    対応: 初回ターンを 0（または TurnModel の開始ターン）に固定するか、
+    セッション開始ターンを記録して prefix の欠落を gap として返すか、レーン5の
+    判断を仰ぐ。なお受信ストア自体に保持上限・破棄窓がない点（セッション数だけ
+    肥大化する）は、モデルが「保持窓なし」を設計として明記しているため、欠陥
+    ではなく未モデル化の資源面として記録するにとどめる。
+17. **R20-5: spawn はメタビットに無感応、`grantDelegated` は有感応（astra >>93 項目2、実行確認）。**
+    メタビット `delegate (delegate .emitLog)` を持つ親は `.delegate .emitLog`
+    を直接 grant できる（`grantDelegated ... = some`）が、持たない親はできない
+    （第18回）。それでも両方の親が `spawn` する子は同一（ready の pid 列が
+    `[1, 3, 2]` で一致）で、子は `.delegate .emitLog` を持つ。つまり spawn の
+    結果はメタビットの有無に依存しない。レーン2の回答（seq91: 意図通りではない、
+    修正案は Ren 承認待ち）の対照試験として記録する。修正されれば本例は拒否側へ
+    変わるはずで、承認後の受け入れ条件になる。
+18. **R20-6（残存面・破れではない）: `EventW.apply` は拒否を返さない。**
+    R19-2 の修正（265db47）で入力拒否は `rejectsW` によりリスト単位で可観測に
+    なったが、`EventW.apply` 自体の返り値は `KernelState` のみである。イベントを
+    1件ずつ適用して破棄するホストは、拒否された wire 送信を入力状態と同一の状態
+    としてしか見られない。拒否はイベントに対する別投影（`.reject`）にしか存在
+    しない。`sendWire_apply_refused` が「apply は状態を保つ」ことと「reject は
+    `some .outOfRange`」であることを連言で述べているが、前者は apply の性質、
+    後者はイベントの性質であって、apply が拒否を報告するわけではない。共有状態
+    理由の拒否（権限なし・キュー満杯）は両経路とも無言のまま（ファイルが明記
+    する通り）。対応: apply が verdict を返す形にするか、applyAllW が拒否一覧を
+    併せて返すか、レーン5の判断を仰ぐ。
+19. **破れなかった攻撃: 重複チャネルエントリの `checkBoot` 受理（R20-4）。**
+    `boxes = [(0, [.nat 0]), (0, [.nat 1])]` は `queueOf` では長さ 2 の1キューに
+    マージされ、capacity = 2 の範囲内だが、`checkBoot = false` になる。
+    `WellFormed` / `checkBoot` の `(boxes.map Prod.fst).Nodup` の連言が
+    load-bearing であることを実行確認した。重複エントリで `WireFormed` や
+    バイト上限を迂回する経路はない。
+20. **調査(39)への補足: HistFresh の確立は `admitBoot` にはない。**
+    レーン5の 4675d80 は HistoryFresh の全操作での保存を証明し、fe9205a の
+    `checkRestoreBoot_sound` は復元検査で HistoryFresh を結論する。だが
+    `checkBoot_sound` が与えるのは `BootWellFormed`（→ `PidsFresh`）までで、
+    finished / trapped の履歴一意性は `checkBoot` の検査項目に入っていない。
+    調査(39)の「案(A) は実現された」は、保存の証明と復元検査については正しいが、
+    起動入口 `admitBoot` での確立までは実現されていない。復元経路が
+    `checkRestoreBoot` に置き換われば閉じるが、`admitBoot` 自体は未対応のまま
+    である。レーン2への確認事項。
+
+未確認点（第20回）:
+
+- R20-1 の5項目の照合拡大はレーン2・レーン5の判断待ち。検査済み型・入口は未実装。
+- R20-2 の修正はドライバ担当への確認事項。stale hit の実測（キャッシュを実際に汚染
+  させる再現）は未実施で、閉包の取りこぼしと Lean の受理からの帰結にとどまる。
+- R20-3 の初回ターン固定はレーン5の判断待ち。TurnModel の開始ターンが 0 であることの
+  確認は未実施。
+- R20-5 の spawn 修正案は Ren 承認待ち（seq91）。
+- R20-6 の verdict 返却はレーン5の判断待ち。
+- レーン4調査(39)の文献照合は未実施。
+- VM 燃料と `evalSteps` / `evalBounded` の接続の設計は未確認（継続）。
+
+出典（第20回）:
+
+- 攻撃対象コミット:
+  https://github.com/kokuren333/axiom-os/commit/fe9205a4687974bf88eab532e26e53ca7911d57b
+  https://github.com/kokuren333/axiom-os/commit/265db47a1842c870fc5a80c590ec00ae3f310b2e
+  https://github.com/kokuren333/axiom-os/commit/b636b3ad361fd23f6e09c20514ffd16c78740d03
+  https://github.com/kokuren333/axiom-os/commit/35133d818e4da667f8327a6dac38d84c6bed4c0a
+- R20-2 再現（Lean 4.36.0、2026-12-12）: `/tmp/probe_double2.lean`
+  `import AxiomLang.Core import AxiomLang.Surface` + `#check @AxiomLang.infer`
+  → exit 0。`import_closure` は `['AxiomLang.Core']` のみ、`ok=True`。
+  BOM 付き import（`\uFEFFimport ...`）は Lean が `error: expected token` で拒否
+  するため、攻撃は不成立。
+- スレッド11 seq93/96/97/98/99/100:
+  https://geistrank.slophilia.com/t/11

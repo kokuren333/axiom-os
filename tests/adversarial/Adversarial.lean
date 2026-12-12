@@ -20,6 +20,7 @@ import AxiomLang.DeepSize
 import AxiomProofs.TickSlices
 import AxiomProofs.SchedulerWaitWire
 import AxiomProofs.RestoreCheck
+import AxiomProofs.NotifyDedup
 
 /-!
 # Lane 3 adversarial tests (attacked commit: 3cc9cdb)
@@ -1777,3 +1778,135 @@ example : (EventW.apply 1 stWire
     (EventW.sendWire 0 0 (.nat (2 ^ 64)))).boxes = [] := by decide
 example : (EventW.apply 1 stWire
     (EventW.sendWire 0 0 (.nat (2 ^ 64)))).ready = [pSend0] := by decide
+
+/-! ## Round 20 (fe9205a boot-matched restore check, 265db47 R19-1/R19-2
+   answers, b636b3a NotifyDedup receiver model, 35133d8 verify-driver
+   comment/string stripping)
+
+The targets are the lane-5 answers to the previous round: the restore
+check now compares capacity/maxChannels against the boot configuration,
+the wire migration now records input refusals, and the notification
+receiver model now covers the per-session last-turn variant.  None of
+those theorems is broken.  The attacks below are on what the new gates
+still do not cover (R20-1, R20-3, R20-6), on a new hole in the driver
+fix itself (R20-2), and on the spawn meta-bit contrast astra asked for
+(R20-5).  One attack fails (R20-4).
+-/
+
+-- R20-1: `checkRestoreBoot` compares only capacity/maxChannels.
+-- The other five boot-time configuration numbers (maxProcesses,
+-- maxCode, maxEnv, maxStackLimit, maxCaps) are taken from the
+-- snapshot itself.  A candidate matching boot (2,2) on the two
+-- compared fields but declaring maxProcesses = 1000000 passes, and
+-- then `spawn` admits a third process where the host's
+-- maxProcesses = 2 would refuse; a child declaring maxStack 1000000
+-- is likewise admitted where the host's maxStackLimit = 4 would
+-- refuse.  The byte bound is unaffected; the gap is the other
+-- resource bounds.  This is the lane-3 assignment from seq 99 item 3
+-- (single-sided mismatch / uninspected-state paths).
+def parent20 : Process :=
+  { pid := 1, code := [], env := [], stack := [],
+    caps := [.spawn], maxStack := 4 }
+
+def other20 : Process :=
+  { pid := 2, code := [], env := [], stack := [], caps := [], maxStack := 4 }
+
+def child20 : Process :=
+  { pid := 3, code := [], env := [], stack := [], caps := [], maxStack := 4 }
+
+def greedy20 : Process :=
+  { pid := 3, code := List.replicate 100 (.pushNat 0),
+    env := List.replicate 100 (.nat 0), stack := [],
+    caps := [], maxStack := 1000000 }
+
+def stBoot20 : KernelState :=
+  { ready := [parent20, other20], finished := [], trapped := [],
+    boxes := [], capacity := 2, maxChannels := 2,
+    maxProcesses := 1000000, maxCode := 1000000, maxEnv := 1000000,
+    maxStackLimit := 1000000, maxCaps := 1000000 }
+
+example : checkRestoreBoot 2 2 stBoot20 = true := by decide
+
+example : (spawn parent20 child20 stBoot20).isSome = true := by decide
+
+example : (spawn parent20 child20 { stBoot20 with maxProcesses := 2 }).isSome
+    = false := by decide
+
+example : (spawn parent20 greedy20 stBoot20).isSome = true := by decide
+
+example : (spawn parent20 greedy20 { stBoot20 with maxStackLimit := 4 }).isSome
+    = false := by decide
+
+-- R20-3: the per-session receiver accepts any first turn, so a
+-- skipped prefix is never a gap: turns below the first accepted one
+-- are permanently stale.  `runSeq_accepted_nodup` is untouched (no
+-- turn is accepted twice); no theorem claims contiguity from the
+-- session's first turn, and the file's "separates stale and skipped
+-- turns" holds only after the first accept.
+example : (AxiomProofs.NotifyDedup.receiveSeq (fun _ => none) ⟨1, 5, 100⟩).1
+    = .accepted := by decide
+
+example : (AxiomProofs.NotifyDedup.receiveSeq
+    (AxiomProofs.NotifyDedup.receiveSeq (fun _ => none) ⟨1, 5, 100⟩).2
+    ⟨1, 0, 1⟩).1 = .stale := by decide
+
+example : (AxiomProofs.NotifyDedup.receiveSeq
+    (AxiomProofs.NotifyDedup.receiveSeq (fun _ => none) ⟨1, 5, 100⟩).2
+    ⟨1, 4, 1⟩).1 = .stale := by decide
+
+example : (AxiomProofs.NotifyDedup.receiveSeq
+    (AxiomProofs.NotifyDedup.receiveSeq (fun _ => none) ⟨1, 5, 100⟩).2
+    ⟨1, 6, 200⟩).1 = .accepted := by decide
+
+example : (AxiomProofs.NotifyDedup.runSeq (fun _ => none)
+    [⟨1, 5, 100⟩, ⟨1, 6, 200⟩, ⟨1, 0, 1⟩, ⟨1, 4, 1⟩]).2
+    = [⟨1, 5, 100⟩, ⟨1, 6, 200⟩] := by decide
+
+-- R20-4 (attack FAILS): duplicate channel entries are rejected at
+-- admission.  `queueOf` would merge them (length 2 ≤ capacity 2), so
+-- only the `boxes Nodup` conjunct of `WellFormed` / `checkBoot`
+-- catches this state.
+def stDup20 : KernelState :=
+  { ready := [], finished := [], trapped := [],
+    boxes := [(0, [.nat 0]), (0, [.nat 1])], capacity := 2, maxChannels := 2 }
+
+example : checkBoot stDup20 = false := by decide
+
+example : queueOf stDup20.boxes 0 = [.nat 0, .nat 1] := by decide
+
+-- R20-5 (astra >>93 item 2, executed): spawn is insensitive to the
+-- meta-bit while `grantDelegated` is sensitive to it.  A parent WITH
+-- `delegate (delegate .emitLog)` can grant `.delegate .emitLog`
+-- directly; a parent WITHOUT it cannot (round 18) — yet both spawn
+-- the identical child holding `.delegate .emitLog`.
+def parent20meta : Process :=
+  { pid := 1, code := [], env := [], stack := [],
+    caps := [.spawn, .emitLog, .delegate .emitLog,
+      .delegate (.delegate .emitLog)], maxStack := 16 }
+
+def stMeta20 : KernelState :=
+  { ready := [parent20meta, dst18], finished := [], trapped := [],
+    boxes := [], maxCaps := 256 }
+
+example : (grantDelegated stMeta20 1 3 (.delegate .emitLog)).isSome = true := by
+  decide
+
+example : (spawn parent20meta child18 stMeta20).isSome = true := by decide
+
+example : (spawn parent20meta child18 stMeta20).map
+    (fun s => s.ready.map Process.pid)
+    = (spawn parent18 child18 st18).map (fun s => s.ready.map Process.pid) := by
+  decide
+
+-- R20-6 (residual, not a break): the R19-2 fix makes input refusals
+-- observable at the list level (`rejectsW`), but `EventW.apply`
+-- itself still returns only the state.  A host that applies events
+-- one at a time and discards them sees a refused wire send as an
+-- identical state; the refusal lives only in a separate projection
+-- on the event.  State-dependent refusals (no capability, full
+-- queue) stay silent on both paths, as the file documents.
+example : EventW.apply 1 stWire (EventW.sendWire 0 0 (.nat (2 ^ 64))) = stWire :=
+  (sendWire_apply_refused 1 stWire (by decide)).1
+
+example : (EventW.sendWire 0 0 (.nat (2 ^ 64))).reject = some .outOfRange :=
+  (sendWire_apply_refused 1 stWire (by decide)).2
