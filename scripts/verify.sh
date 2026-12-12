@@ -97,12 +97,20 @@ PYEOF
 # Also mechanically check any `#print axioms` lines in the output
 # against the allowlist.
 check_axiom_lines() {
-  # Text arrives via environment: stdin is the heredoc program itself.
-  CHECK_TEXT="$1" python3 - "$ALLOWED_AXIOMS" <<'PYEOF'
-import os, re, sys
+  # Text arrives via a temp file: stdin is the heredoc program
+  # itself, and build output outgrew the environment/argv limits
+  # (exec "Argument list too long" once the audit passed ~1900
+  # declarations).  Same check, larger pipe.
+  local tmp
+  tmp="$(mktemp)"
+  printf '%s' "$1" > "$tmp"
+  python3 - "$ALLOWED_AXIOMS" "$tmp" <<'PYEOF'
+import re, sys
 allowed = set(sys.argv[1].split())
 bad = []
-for line in os.environ["CHECK_TEXT"].splitlines():
+with open(sys.argv[2], encoding='utf-8', errors='replace') as f:
+    lines = f.read().splitlines()
+for line in lines:
     m = re.search(r"depends on axioms: \[([^\]]*)\]", line)
     if m:
         for ax in (a.strip() for a in m.group(1).split(',')):
@@ -112,6 +120,9 @@ if bad:
     print('\n'.join(bad), file=sys.stderr)
     sys.exit(1)
 PYEOF
+  local rc=$?
+  rm -f "$tmp"
+  return $rc
 }
 
 run_checked() {
