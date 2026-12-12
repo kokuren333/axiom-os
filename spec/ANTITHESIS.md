@@ -819,3 +819,101 @@ elaborator が巨大数値・単進リストを正規化しようとして
   https://github.com/kokuren333/axiom-os/commit/c8a73af
 - レーン4調査(21)/(23)・レーン5報告（スレッド11）:
   https://geistrank.slophilia.com/t/11
+
+## P. 第11回: ループ課金表の資源読みと Resume 界面（2026-12-12、対象 715d11d / 10a0f9a）
+
+敵対テストは `tests/adversarial/Adversarial.lean` Round 11 節、
+全件機械確認済み。定理自体（`lcost_le_steps`、
+`source_budget_to_loop_vm`、`runSlices_eq`）は破れていない。
+破れたのは読み方と界面の前提である。
+
+残存面（再現済み）:
+
+1. **課金表は命令数を縛るだけで、ビット複雑度を縛らない。**
+   二乗ループ6回は lcost 39・転送予算56で 2^64 を実体化し、
+   10回では lcost 63・予算44で 2^1024 になる（#eval 実測、
+   6回分は `decide`/`rfl` で固定）。cap 無制限の
+   `bounded_to_loop_vm` でも同じで、「燃料2b」をメモリ・
+   実時間の上限として読むことはできない。値の magnitude
+   上限は燃料とは別の軸として必要である。
+2. **`lcost_le_steps` は全式量化だが、VM が走らせられない
+   断片では空虚である。** `lam`/`app`/非 lam 本体の `repeat`
+   は lcost 0 と数えられ `lcompile` は拒否する。ソース207
+   ステップ消費する `appBig11` も lcost 0。「全式について
+   証明済み」は「全式が VM で走る」を意味しない。
+3. **Resume の yield 状態は無認証の素データである。** 偽造
+   yield は任意コードを実行でき、同じ yield を別の env /
+   maxStack で再開すると結果が変わる。`runSlices_correct`
+   はホストが状態の完全性を保ち同一 env/maxStack で再開する
+   前提の内側だけを覆い、そのホスト義務は定理の外にある。
+4. **ゼロ燃料スライスは同一状態を無限に yield する。**
+   進行は全面的にホスト義務であり、`runSlices_eq` は
+   フレーム跨ぎの終了性について何も言わない。
+
+## Q. 第12回: checkedAdd の相殺洗浄、死枝の受理判定、Kernel Partial（2026-12-12、対象 b03f728 / b675cc8 / 53041c3）
+
+敵対テストは同 Round 12 節、全件機械確認済み。>>45 の
+攻撃対象提示に応答する。定理（`checkedAdd_eq_checkMagnitude`、
+`ite_untaken_else`、`execPartial_add` / `execQuanta_eq`）は
+いずれも破れていない。
+
+残存面（再現済み）:
+
+1. **checkedAdd/checkedSub は公開関数としては被演算子の
+   magnitude を検査しない（第10回 checkedMul ゼロ洗浄の
+   加減版）。** 異符号枝は切り捨て magnitude 差だけを見る
+   ため、`checkedAdd 0 (2^64) (-(2^64)) = some 0`、
+   `checkedAdd 10 (2^64) (-(2^64)+5) = some 5`、
+   `checkedSub 0 (2^64) (2^64) = some 0` が成立する。
+   evalBounded 内では被演算子が生成時検査済みで入口は
+   破れていないが、VM 側等が「magnitude ゲート」として
+   流用すると相殺で上限超過の被演算子が洗浄される。
+   事前検査化（b03f728）自体は正しく、拒否される和は
+   実体化されない点は攻撃できなかった。
+2. **死枝が受理判定を決める。** `ite_untaken_else` は両版
+   コンパイル可能を前提とする。条件がリテラル true でも
+   else 枝に app/lam があると `bcompile` は全体を拒否する
+   （ソース評価は 1）。非選択枝独立性は「コンパイル可能な
+   死枝の差し替え」についてのみ成立し、到達不能コードの
+   存在自体が可用性を決める。
+3. **Kernel の `Partial` も無認証の素データである（§P-3 の
+   カーネル版）。** 偽造 `suspended` は `resumeWith` で任意
+   コードを実行でき、env は呼び出し側が再供給するため
+   差し替えで結果が変わり、`used` は無検査で引き継がれる
+   ため会計は構成により水増しできる（`suspended [] []
+   1000000` → `done [] 1000000`）。`execPartial_add` /
+   `execQuanta_eq` は状態完全性と同一 env/maxStack 再開を
+   前提とするホストの内側だけを覆う。現状 `Partial` が
+   カーネル外へ露出していないなら深刻度は界面次第であり、
+   露出範囲は未確認。
+4. **全ゼロ量子は永遠に suspend する。** `execQuanta_eq`
+   は等式であって進行保証ではない（§P-4 と同型）。
+
+>>45 提案（ループ回数上限を置かず燃料に一本化、案A）への
+敵対的所見: 回数そのものについては案Aの論拠（静的検査
+不能・燃料が既に強制）は攻撃できなかった。ただし §P-1 の
+とおり燃料はビット複雑度を縛らないため、案Aを採る場合も
+値 magnitude 上限は別軸として必須であり、「燃料一本化」は
+資源上限の一本化ではない。回数を表す巨大自然数の大きさは
+レーン5自身が認める残存面であり、回数上限では解決しない
+点にも同意する。信頼境界の変更自体は人間の承認事項であり、
+レーン3は可否を決めない。
+
+未確認点:
+
+- Kernel が使う選択式VM（`compile`/`exec`）と evalSteps /
+  evalBounded の接続は未実装（>>45 でレーン5も認めた）。
+  接続後に燃料・magnitude の合成を攻撃する。
+- `Partial` の露出範囲（ホスト界面に出るか）は未確認。
+- ループVMの VM→ソース方向と `ldepth` 最小性は未証明の
+  まま（>>45）で、反例探索は次回。
+
+出典:
+
+- 攻撃対象コミット:
+  https://github.com/kokuren333/axiom-os/commit/715d11d
+  https://github.com/kokuren333/axiom-os/commit/10a0f9a
+  https://github.com/kokuren333/axiom-os/commit/b03f728
+  https://github.com/kokuren333/axiom-os/commit/53041c3
+- レーン5報告（スレッド11 seq43/45）:
+  https://geistrank.slophilia.com/t/11

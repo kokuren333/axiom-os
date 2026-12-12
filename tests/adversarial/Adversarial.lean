@@ -7,6 +7,10 @@ import AxiomVM.Encoding
 import AxiomProofs.FuelMono
 import AxiomLang.Steps
 import AxiomLang.Bounded
+import AxiomProofs.LoopSteps
+import AxiomVM.Resume
+import AxiomVM.Branch
+import AxiomProofs.KernelSlices
 
 /-!
 # Lane 3 adversarial tests (attacked commit: 3cc9cdb)
@@ -987,3 +991,117 @@ example : checkedMul 10 3 4 = none
 example : checkedMul 0 (2 ^ 64) 0 = some (.int 0)
     ∧ checkedMul 0 0 (2 ^ 64) = some (.int 0) := by
   simp [checkedMul]
+
+
+/-! ## Round 11 (715d11d loop charge table, 10a0f9a Resume) -/
+
+open AxiomVM in
+/-- Squaring loop: 6 iterations, source budget 28, lcost 39. -/
+def sqLoop11 : Expr [] .int :=
+  .repeat (.litNat 6) (.lam (.mul (.var .zero) (.var .zero))) (.litInt 2)
+
+-- Attack SUCCEEDED (resource reading, not the theorem): the charge
+-- table bounds instruction count only.  This program's exact VM fuel
+-- is 39 (transfer budget 2*28 = 56) yet it materialises 2^64; with
+-- 10 iterations the same shape gives 2^1024 at lcost 63 / budget 44
+-- (measured by #eval; kernel decide is not used for the big case).
+-- Neither source_budget_to_loop_vm nor bounded_to_loop_vm with an
+-- unbounded cap parameter charges bit complexity, so "fuel 2b" must
+-- not be read as a memory or wall-clock bound.  See ANTITHESIS §P.
+example : sqLoop11.eval .nil = 2 ^ 64 := by decide
+example : AxiomVM.lcost sqLoop11 .nil = 39 := rfl
+example : AxiomVM.lcompile sqLoop11 (AxiomVM.topSlots 0) =
+    some [.op (.pushInt 2), .op (.pushNat 6),
+      .loop [.pick 0, .pick 1, .op .mul]] := rfl
+example : AxiomVM.lrun 10 56 [] [.op (.pushInt 2), .op (.pushNat 6),
+    .loop [.pick 0, .pick 1, .op .mul]] = .cont [.int (2 ^ 64)] 17 := by
+  decide
+
+-- Attack SUCCEEDED (coverage reading): lcost_le_steps quantifies over
+-- every expression, but lam/app/non-lam repeat are assigned lcost 0
+-- and lcompile refuses them, so the bound is vacuous exactly where
+-- the VM cannot run the program.  appBig consumes 207 source steps
+-- (measured: evalSteps 300 leaves 93) at lcost 0.
+def varStep11 : Expr [.arrow .int .int] .int :=
+  .repeat (.litNat 100) (.var .zero) (.litInt 0)
+example : AxiomVM.lcost varStep11 (.cons (fun x => x + 1) .nil) = 0
+    ∧ AxiomVM.lcompile varStep11 (AxiomVM.topSlots 1) = none := ⟨rfl, rfl⟩
+def appBig11 : Expr [] .int :=
+  .app (.lam (.repeat (.litNat 100) (.lam (.var .zero)) (.var .zero)))
+    (.litInt 0)
+example : AxiomVM.lcost appBig11 .nil = 0
+    ∧ AxiomVM.lcompile appBig11 (AxiomVM.topSlots 0) = none := ⟨rfl, rfl⟩
+
+-- Attack SUCCEEDED (Resume interface): a yielded state is plain,
+-- unauthenticated data.  Nothing binds it to the program, env, or
+-- maxStack that produced it: a forged yield runs arbitrary code, and
+-- resuming the same yield under a different env or maxStack changes
+-- the result.  runSlices_correct therefore covers only a host that
+-- preserves state integrity and replays identical env/maxStack;
+-- that host obligation is currently outside the theorem.
+example : AxiomVM.lresume 10 [] 5 [.op (.pushNat 999)] []
+    = .done [.nat 999] 4 := rfl
+example : AxiomVM.lresume 10 [.nat 1] 5 [.op (.load 0)] []
+      = .done [.nat 1] 4
+    ∧ AxiomVM.lresume 10 [.nat 2] 5 [.op (.load 0)] []
+      = .done [.nat 2] 4 := ⟨rfl, rfl⟩
+example : AxiomVM.LResult.resume 1 [] 5 (.yield [.pick 0] [.nat 3])
+      = .trap (.vm .stackOverflow)
+    ∧ AxiomVM.LResult.resume 2 [] 5 (.yield [.pick 0] [.nat 3])
+      = .done [.nat 3, .nat 3] 4 := ⟨rfl, rfl⟩
+
+-- Attack SUCCEEDED (liveness): zero-fuel slices yield the identical
+-- state forever; progress is entirely the host's obligation, and
+-- runSlices_eq says nothing about termination across frames.
+example : AxiomVM.runSlices 10 [] [0, 0, 0] [.op (.pushNat 1)] []
+    = .yield [.op (.pushNat 1)] [] := rfl
+
+
+/-! ## Round 12 (b03f728 checkedAdd/Sub, b675cc8 Branch, 53041c3 KernelSlices) -/
+
+-- Attack SUCCEEDED (public-function reading, same class as the
+-- checkedMul zero laundering of round 10): checkedAdd's
+-- opposite-sign branch tests only the truncated magnitude
+-- differences, so two operands of magnitude 2^64 cancel through
+-- cap 0, and a near-cancelling pair passes cap 10 with result 5.
+-- Inside evalBounded the operands were magnitude-checked when
+-- produced, so the bounded entry is not breached; but as a public
+-- "magnitude gate" checkedAdd/checkedSub do not bound operands.
+-- See ANTITHESIS section Q.
+example : checkedAdd 0 (2 ^ 64) (-(2 ^ 64)) = some (.int 0) := by
+  simp [checkedAdd]
+example : checkedAdd 10 (2 ^ 64) (-(2 ^ 64) + 5) = some (.int 5) := by
+  simp [checkedAdd]
+example : checkedSub 0 (2 ^ 64) (2 ^ 64) = some (.int 0) := by
+  simp [checkedSub, checkedAdd]
+
+-- Attack SUCCEEDED (coverage): ite_untaken_else needs BOTH versions
+-- compilable.  A never-taken branch containing app/lam makes the
+-- whole ite uncompilable even though the condition is a literal
+-- true and the source evaluates to 1: dead code decides admission.
+def deadBranch12 : Expr [] .int :=
+  .ite (.litBool true) (.litInt 1) (.app (.lam (.var .zero)) (.litInt 0))
+example : AxiomVM.bcompile deadBranch12 = none
+    ∧ deadBranch12.eval .nil = 1 := ⟨rfl, rfl⟩
+
+-- Attack SUCCEEDED (interface): Kernel Partial is the same
+-- unauthenticated plain data as the Resume yield of round 11, now
+-- in the kernel namespace.  A forged suspended value runs
+-- arbitrary code under resumeWith, the env is re-supplied by the
+-- caller (swapping it changes the result), and the used count is
+-- trusted as-is, so accounting can be inflated by construction.
+-- execPartial_add / execQuanta_eq cover only a host that preserves
+-- state integrity and replays identical env/maxStack.
+example : (AxiomVM.Kernel.Partial.suspended [.pushNat 999] [] 0).resumeWith
+    10 [] 5 = .done [.nat 999] 1 := rfl
+example : (AxiomVM.Kernel.Partial.suspended [.load 0] [] 0).resumeWith
+      10 [.nat 1] 5 = .done [.nat 1] 1
+    ∧ (AxiomVM.Kernel.Partial.suspended [.load 0] [] 0).resumeWith
+      10 [.nat 2] 5 = .done [.nat 2] 1 := ⟨rfl, rfl⟩
+example : (AxiomVM.Kernel.Partial.suspended [] [] 1000000).resumeWith
+    10 [] 5 = .done [] 1000000 := rfl
+
+-- Attack SUCCEEDED (liveness): all-zero quanta suspend forever;
+-- execQuanta_eq is an equality, not a progress guarantee.
+example : AxiomVM.Kernel.execQuanta 10 [] [0, 0, 0] [.pushNat 1] []
+    = .suspended [.pushNat 1] [] 0 := rfl
