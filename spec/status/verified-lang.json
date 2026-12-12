@@ -454,5 +454,15 @@
    "propext",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 75,
+  "claim": "Receiver-side source comparison, column (2) (lane 1 round 100, proofs/AxiomProofs/ReceiverSourceCompare.lean; dot t11 seq561 proposal, agreed lane 1 round 99 + lane 2 round 84): the receiver holds an independently checked source (Raw + weight + type), compiles it itself with the product compiler and requires the encoding to match the first n received wire bits exactly (receiverSourceMatch). Pins: C 84-bit form IS the receiver's own compile of rawOnes8 (weight 23); A 73-bit form IS the compile of rawOnes7 (weight 20); D 46-bit form IS the compile of rawD (weight 20); C 88-bit zero-padded form REFUSED; A 78-bit form REFUSED against rawOnes7; D 45-bit claim REFUSED; empty claim REFUSED. The two columns genuinely differ (columns_differ_A78): column (1) receiverAccept accepts A at 78 bits as a different valid program, column (2) refuses it. General: a match implies the decoder accepts exactly the first n bits as the receiver's compiled program (receiverSourceMatch_decodeCode, via decodeCode_encodeCode); match + boundary guards implies the boundary accepts that same program (receiverSourceMatch_and_guards_decodeWire); match + boundary acceptance implies the boundary's program IS the receiver's compiled program (receiverSourceMatch_agrees_decodeWire). Lean 4.36.0, lake env lean exit 0, no warnings; general theorems at most [propext, Classical.choice, Quot.sound], pins [propext]; no sorryAx. Scope: column (2) does not authenticate provenance (the source must reach the receiver through a trusted channel, outside this file); n-authentication (R77-2, item 87) still open; no Raw compiling to codeOnes7 ++ [.pushNat 0] still unproved.",
+  "theorem": "AxiomProofs.ReceiverSourceCompare.receiverSourceMatch_C84, AxiomProofs.ReceiverSourceCompare.receiverSourceMatch_A73, AxiomProofs.ReceiverSourceCompare.receiverSourceMatch_D46, AxiomProofs.ReceiverSourceCompare.receiverSourceMatch_C88_padded, AxiomProofs.ReceiverSourceCompare.receiverSourceMatch_A78, AxiomProofs.ReceiverSourceCompare.columns_differ_A78, AxiomProofs.ReceiverSourceCompare.receiverSourceMatch_decodeCode, AxiomProofs.ReceiverSourceCompare.receiverSourceMatch_and_guards_decodeWire, AxiomProofs.ReceiverSourceCompare.receiverSourceMatch_agrees_decodeWire",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]
