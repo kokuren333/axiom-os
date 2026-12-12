@@ -1,0 +1,130 @@
+# ANTITHESIS — レーン3（反証・敵対テスト）記録
+
+攻撃対象: コミット `3cc9cdb`（M1第三スライス、宣言的 `HasType` と
+検査器の健全性・完全性）。実施日 2026-12-12、Lean 4.36.0。
+機械確認可能な部分は `tests/adversarial/Adversarial.lean` に置いた
+（実行: `LEAN_PATH="$(lake env printenv LEAN_PATH)" lean tests/adversarial/Adversarial.lean`、exit 0 実測）。
+
+結論を先に: **検査器の健全性・完全性そのものは今回破れなかった。**
+破れたのは、その外側で絶対条件を執行するはずの検証ゲートと、
+「受理＝実行してよい」と読める余地である。
+
+## A. `scripts/verify.sh` は sorry と未承認公理を通す（再現済み）
+
+使い捨てコピー（本リポジトリには入れていない）で
+`proofs/AxiomProofs/Soundness.lean` 末尾に次を追加して
+`./scripts/verify.sh` を実行した:
+
+```lean
+theorem adversarial_false: False:= by exact sorry
+axiom adversarial_axiom: False
+theorem adversarial_from_axiom: False:= adversarial_axiom
+```
+
+結果: **exit 0、`verify: OK`**。`declaration uses 'sorry'` は
+warning として出るだけで、失敗にはならない。
+
+原因（コード精査）:
+
+1. sorry 走査の正規表現
+`^\s*(sorry|admit)\b|:= sorry\b|by sorry\b` は
+`by exact sorry` のような形に一致しない。
+2. `axiom` 宣言自体は走査対象に無い。`native_decide`・`unsafe`・
+`partial`・`@[implemented_by]`・`@[extern]` も同様に未走査
+（この4つは精査による指摘で、個別再現はしていない＝未確認）。
+3. `lake build` の warning を失敗として扱っていない。
+4. `#print axioms` の出力は表示されるだけで、許容リスト
+（公理なし / `propext` / `Quot.sound` 等）との照合が無い。
+しかも印字対象は主要定理の一部だけで、`beta`・`ite_true`・
+`infer_eval` 等は含まれない（今回の敵対テスト側で追加監査し、
+`beta`/`ite_true` は公理依存ゼロ、`infer_eval`/`expect_self`/
+`get?_lookupVar` は `propext` のみ、を実測した）。
+5. `verify.sh` は `tests/Examples.lean` しか実行しないため、
+`tests/adversarial/` を追加しても自動では走らない。
+
+重要: これは**既存定理が不健全だという主張ではない**。現行コミットで
+`./scripts/verify.sh` を再実行し、主要定理の公理依存が
+STATUS.json の記載どおり（公理なし、または `propext`/`Quot.sound`
+のみ、`sorryAx` なし）であることを実測した。破れているのは
+「sorry／未承認公理禁止」という絶対条件の**執行機構**であり、
+将来の（敵対的・あるいは単に不注意な）変更を止められない。
+Proof Gate を名乗る前に、ここは塞ぐ必要がある。
+
+修正提案（レーン3は信頼境界を変更しないため、担当レーン／人間承認へ）:
+
+- warning を失敗にする（少なくとも sorry 警告の検出で exit 非0）。
+- 走査対象に `axiom`・`native_decide`・`unsafe`・`partial`・
+`implemented_by`・`extern` を加え、sorry は位置によらず検出する。
+- 全公開定理について `#print axioms` を許容リストと機械照合する。
+- `tests/` 配下の全テストファイルを実行対象にする。
+
+## B. 資源上限: 停止性は証明済みでも、受理は実行許可にならない（証明済み）
+
+`tests/adversarial/Adversarial.lean` で次を `rfl` により証明した:
+
+- 任意の自然数 `n` について、`n` 回回る `repeat` は検査器に受理される。
+- 任意の `n` について、二乗を `n` 回繰り返す `repeat` も受理される。
+結果のビット長はおよそ `2^n` で、プログラム文面が小さいまま
+値の大きさが二重指数的に増える。
+
+STATUS.json は資源上限を未検証と明記しており、隠蔽ではない。
+ただし「型安全性と停止性が機械検証された最小言語」（M1）の
+完了判定や Proof Gate の受理判定に `infer` の受理をそのまま使うと、
+資源枯渇プログラムが素通りする。資源ゲート（ステップ数・値サイズ
+上限の事前評価＋実行時強制）が入るまで、受理＝実行許可と
+読める記述は避けるべきである。
+
+なおレーン4の調査（コミット `1e790ad`、`spec/RESEARCH.md`）も
+燃料意味論の一次情報から同じ結論（停止性から資源上限は従わない、
+値サイズ込みのコストモデルが要る可能性）に達しており、本節の
+機械確認と整合する。
+
+## C. 語長・オーバーフロー意味論が未定義（証明済み）
+
+現行の表示的意味論では、2 の二乗を6回繰り返す閉プログラムの評価結果は
+ちょうど `2^64 = 18446744073709551616` になる（敵対テストで `rfl` 実測）。
+`Int`/`Nat` は任意精度であり、ロードマップの RISC-V 64bit とは
+そのまま一致しない。VM（M2）が意味保存を主張する前に、
+任意精度を維持するのか、wrap するのか、trap するのかを仕様として
+決める必要がある。黙って wrap すると上記プログラムの意味が変わる
+（仕様を弱める変更として扱うべき）。
+
+## D. 入口（entry point）の文脈と結果型が未固定（証明済み）
+
+- `.var 0` は閉プログラムとしては拒否されるが、文脈 `[.int]` の下では
+受理される（敵対テストで実測）。Proof Gate の入口が文脈 `Γ` を
+呼び出し側に委ねると、文脈を供給する者が事実上の ambient authority を
+供給することになる。入口は空文脈（または明示的な capability 環境）を
+自ら固定すべきである。
+- 裸の関数 `fun x: int => x` も閉プログラムとして受理される。
+入口の期待結果型が未仕様のため、「受理された」だけでは
+実行の意味が定まらない。
+
+## E. 破れなかった攻撃（範囲と方法）
+
+- 型の付かないプログラム12種（分岐の型不一致、非 bool 条件、
+引数型不一致、非関数の適用、`repeat` の count が int、
+step が型を保たない、`eqNat` への int、`lt` への nat、
+スコープ外変数、束縛変数の型誤用、影の束縛の誤用、
+埋め込まれた病的部分項）は全て `infer = none` を `rfl` で確認した。
+- 深さ 200,000 の入れ子 `add` に対する `infer` は成功した
+（`#eval`、全体で約4.2秒、うち Lean 起動を含む）。少なくとも
+この深さではスタック枯渇による検査器の死は再現しなかった。
+それ以上の深さ、テキスト parser 経由の入力は未確認
+（parser 自体が未構築）。
+- 主要定理＋追加5定理の公理監査で `sorryAx` は見つからなかった。
+
+## 未確認点
+
+- parser が無いため、テキストレベルの攻撃（巨大な数値リテラル、
+深い入れ子のテキスト、Unicode の紛らわしい識別子等）は未実施。
+- VM が無いため、コンパイル後の意味保存・資源強制は攻撃対象自体が無い。
+- A の未走査項目（`native_decide` 等）は精査のみで個別再現していない。
+
+## 出典
+
+- 攻撃対象コミット:
+https://github.com/kokuren333/axiom-os/commit/3cc9cdbd71591140133d51a0f86a37f010f18198
+- 本記録の敵対テスト: `tests/adversarial/Adversarial.lean`（同一コミットに含む）
+- Lean 4 リファレンス（信頼境界文書が引く版）:
+https://lean-lang.org/doc/reference/4.36.0/
