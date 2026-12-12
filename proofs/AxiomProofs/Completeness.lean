@@ -250,8 +250,20 @@ theorem infer_none_iff {Γ : List Ty} {r : Raw} :
         obtain ⟨τ, e⟩ := p
         exact absurd (infer_hasType r Γ τ e hinf) (hnot τ)
 
+/-- Type uniqueness for the declarative relation: one raw program has
+at most one type in a given context.  Follows from completeness (both
+typings make the checker accept) and the checker being a function. -/
+theorem hasType_unique {Γ : List Ty} {r : Raw} {τ σ : Ty}
+    (hτ : HasType Γ r τ) (hσ : HasType Γ r σ) : τ = σ := by
+  obtain ⟨eτ, h1⟩ := hasType_infer hτ
+  obtain ⟨eσ, h2⟩ := hasType_infer hσ
+  rw [h1] at h2
+  exact congrArg Sigma.fst (Option.some.inj h2)
+
 end AxiomLang
 
 #print axioms AxiomLang.infer_hasType
 #print axioms AxiomLang.hasType_infer
 #print axioms AxiomLang.infer_none_iff
+#print axioms AxiomLang.hasType_unique
+

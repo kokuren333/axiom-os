@@ -83,11 +83,18 @@
         "propext",
         "Quot.sound"
       ]
+    },
+    {
+      "claim": "type uniqueness for declarative typing relation (one Raw, at most one type per context)",
+      "theorem": "AxiomLang.hasType_unique",
+      "axioms": [
+        "propext",
+        "Quot.sound"
+      ]
     }
   ],
   "unverified": [
     "text parser into Raw (not built)",
-    "type uniqueness stated as standalone theorem (follows from completeness+determinism, not yet stated)",
     "Proof Gate beyond type checking: permission/resource verification (not built)",
     "capabilities and permission model (not modelled)",
     "microkernel, IPC, scheduler (not built)",
@@ -104,6 +111,6 @@
   "verification": {
     "command": "./scripts/verify.sh",
     "last_run": "2026-12-12",
-    "result": "exit 0. Gate hardened after Lane 3 bypass report (spec/ANTITHESIS.md A): forbidden-token scan over all .lean files (sorry/admit/axiom/native_decide/unsafe/partial/implemented_by/extern/sorryAx, comments/strings excluded), lake build warnings are failures, all tests/ files run, axiom audit of every theorem/lemma/def in src/+proofs/ against allowlist [propext, Quot.sound, Classical.choice] (Classical.choice needed by Lane 2 VM proofs). Bypass reproductions measured failing: sorry+axiom addition exit 1 (token scan), native_decide exit 1 (token scan), warning-only change exit 1 (warning gate). Clean tree exit 0."
+    "result": "exit 0, no warnings. Axiom audit now enumerates the Lean environment via collectAxioms (870 declarations in AxiomLang/AxiomProofs/AxiomVM modules, including private/macro-generated) against allowlist [propext, Quot.sound, Classical.choice], and fails if any src/+proofs/ .lean file is not an imported/audited module. Token scan, warning gate and all-tests execution retained from previous hardening."
   }
 }

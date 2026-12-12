@@ -143,46 +143,37 @@ while IFS= read -r test_file; do
 done < <(find tests -name '*.lean' | sort)
 [ "$found_test" = 1 ] || fail "no test files found under tests/"
 
-# --- 4. Axiom audit of every theorem/lemma/def in src/ and proofs/ ---
+# --- 4. Axiom audit of every declaration in our modules ---
+# Enumerate the Lean environment itself (not source text), so private,
+# attribute-prefixed, instance/abbrev and macro-generated declarations
+# are audited too -- a text regex over theorem/lemma/def lines missed
+# those.  Only declarations whose defining module is AxiomLang,
+# AxiomProofs or AxiomVM are audited.
 audit_file="$(mktemp --suffix=.lean)"
 trap 'rm -f "$audit_file"' EXIT
-expected_count="$(python3 - "$audit_file" <<'PYEOF'
-import os, re, sys
-
-decl_re = re.compile(r'^(?:theorem|lemma|def)\s+([^\s({:\[]+)')
-ns_re = re.compile(r'^namespace\s+(\S+)')
-end_re = re.compile(r'^end(?:\s+(\S+))?\s*$')
-
-names = []
-for base in ('src', 'proofs'):
-    for root, dirs, files in os.walk(base):
-        for name in sorted(files):
-            if not name.endswith('.lean'):
-                continue
-            stack = []
-            with open(os.path.join(root, name), encoding='utf-8') as f:
-                for line in f:
-                    m = ns_re.match(line)
-                    if m:
-                        stack.append(m.group(1)); continue
-                    m = end_re.match(line)
-                    if m and stack:
-                        stack.pop(); continue
-                    m = decl_re.match(line)
-                    if m:
-                        decl = m.group(1)
-                        if stack and not decl.startswith(stack[-1] + '.'):
-                            decl = '.'.join(stack + [decl])
-                        names.append(decl)
-
-with open(sys.argv[1], 'w', encoding='utf-8') as f:
-    f.write("import AxiomLang\nimport AxiomProofs\nimport AxiomVM\n")
-    for decl in names:
-        f.write(f"#print axioms {decl}\n")
-print(len(names))
-PYEOF
-)"
-[ "$expected_count" -gt 0 ] || fail "axiom audit found no declarations"
+cat > "$audit_file" <<'LEANEOF'
+import AxiomLang
+import AxiomProofs
+import AxiomVM
+import Lean
+open Lean
+#eval show MetaM Unit from do
+  let env ← getEnv
+  let mut count := 0
+  for (name, _) in env.constants.toList do
+    let some idx := env.getModuleIdxFor? name | continue
+    let mod := env.header.moduleNames[idx.toNat]!
+    if mod.getRoot == `AxiomLang || mod.getRoot == `AxiomProofs
+        || mod.getRoot == `AxiomVM then
+      let axs ← collectAxioms name
+      IO.println s!"'{name}' depends on axioms: {axs.toList}"
+      count := count + 1
+  for mod in env.header.moduleNames do
+    if mod.getRoot == `AxiomLang || mod.getRoot == `AxiomProofs
+        || mod.getRoot == `AxiomVM then
+      IO.println s!"AUDIT_MODULE={mod}"
+  IO.println s!"AUDIT_COUNT={count}"
+LEANEOF
 audit_out=""
 if ! audit_out="$(lean "$audit_file" 2>&1)"; then
   echo "$audit_out"
@@ -195,9 +186,23 @@ fi
 if ! check_axiom_lines "$audit_out"; then
   fail "axiom audit: axiom outside allowlist [$ALLOWED_AXIOMS]"
 fi
-audited_count="$(grep -cE "does not depend on any axioms|depends on axioms:" <<<"$audit_out" || true)"
-[ "$audited_count" = "$expected_count" ] \
-  || fail "axiom audit covered $audited_count of $expected_count declarations"
-echo "axiom audit: OK ($audited_count declarations, allowlist: $ALLOWED_AXIOMS)"
+audited_count="$(grep -cE "depends on axioms:" <<<"$audit_out" || true)"
+reported_count="$(grep -oE 'AUDIT_COUNT=[0-9]+' <<<"$audit_out" | tail -1 | cut -d= -f2)"
+[ -n "$reported_count" ] && [ "$reported_count" -gt 0 ] \
+  || fail "axiom audit found no declarations"
+[ "$audited_count" = "$reported_count" ] \
+  || fail "axiom audit covered $audited_count of $reported_count declarations"
+# Every .lean file under src/ and proofs/ must be an imported module,
+# otherwise it is an unaudited time bomb that activates when someone
+# adds one import line (Lane 3, spec/ANTITHESIS.md F).
+missing_modules=""
+while IFS= read -r lean_file; do
+  module_name="$(echo "$lean_file" | sed -E 's#^(src|proofs)/##; s#\.lean$##; s#/#.#g')"
+  grep -qx "AUDIT_MODULE=$module_name" <<<"$audit_out" \
+    || missing_modules="$missing_modules $lean_file($module_name)"
+done < <(find src proofs -name '*.lean' | sort)
+[ -z "$missing_modules" ] \
+  || fail "unimported/unaudited Lean files:$missing_modules"
+echo "axiom audit: OK ($audited_count declarations, allowlist: $ALLOWED_AXIOMS; all src/+proofs/ modules imported and audited)"
 
 echo "verify: OK"
