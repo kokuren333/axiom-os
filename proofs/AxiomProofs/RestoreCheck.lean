@@ -284,4 +284,44 @@ theorem checkRestoreAt_channels_le {cap ch : Nat} {st : KernelState}
   obtain ⟨-, -, -, hlen⟩ := checkRestore_sound hr
   exact Nat.le_trans hlen hm
 
+/-! ### Matching the boot configuration (thread 11 seq 99, Ren's approval)
+
+The approved restore path compares the candidate's limits with a
+trusted boot configuration given separately, and refuses any mismatch
+(the saved values never overwrite the boot values).  `checkRestoreBoot`
+is that comparison on top of `checkRestore`; the byte bound is then in
+the boot configuration's numbers.  The checked type and the entry point
+are lane 2's (seq 99 item 1); these theorems are stated so that any
+entry that establishes `checkRestoreBoot` can reuse them. -/
+
+def checkRestoreBoot (bootCap bootCh : Nat) (st : KernelState) : Bool :=
+  checkRestore st && decide (st.capacity = bootCap) && decide (st.maxChannels = bootCh)
+
+theorem checkRestoreBoot_sound {bootCap bootCh : Nat} {st : KernelState}
+    (h : checkRestoreBoot bootCap bootCh st = true) :
+    BootWellFormed st ∧ HistoryFresh st ∧ WireFormed st ∧
+      st.boxes.length ≤ bootCh ∧ st.capacity = bootCap ∧ st.maxChannels = bootCh := by
+  simp only [checkRestoreBoot, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨hr, hc⟩, hm⟩ := h
+  obtain ⟨hb, hh, hw, hlen⟩ := checkRestore_sound hr
+  exact ⟨hb, hh, hw, hm ▸ hlen, hc, hm⟩
+
+/-- The byte bound in the boot configuration's numbers. -/
+theorem checkRestoreBoot_bytes_le {bootCap bootCh : Nat} {st : KernelState}
+    (h : checkRestoreBoot bootCap bootCh st = true) :
+    totalWireBytes st.boxes ≤ 9 * bootCh * bootCap := by
+  obtain ⟨-, -, -, -, hc, hm⟩ := checkRestoreBoot_sound h
+  have hb := checkRestore_bytes_le (st := st) (by
+    simp only [checkRestoreBoot, Bool.and_eq_true] at h; exact h.1.1)
+  rw [hm, hc] at hb
+  exact hb
+
+/-- Matching is stricter than the bound check: it implies `checkRestoreAt`. -/
+theorem checkRestoreAt_of_boot {bootCap bootCh : Nat} {st : KernelState}
+    (h : checkRestoreBoot bootCap bootCh st = true) :
+    checkRestoreAt bootCap bootCh st = true := by
+  simp only [checkRestoreBoot, checkRestoreAt, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+  obtain ⟨⟨hr, hc⟩, hm⟩ := h
+  exact ⟨⟨hr, Nat.le_of_eq hc⟩, Nat.le_of_eq hm⟩
+
 end AxiomVM.Kernel

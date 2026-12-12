@@ -56,3 +56,29 @@ example : checkRestoreAt 1000 1000 rcBig = true := by decide
 -- with host limits the bound is in the host's numbers
 example : totalWireBytes rcGood.boxes ≤ 9 * 2 * 4 := checkRestoreAt_bytes_le (st := rcGood) (by decide)
 example : checkRestoreAt 4 1 rcGood = false := by decide
+
+-- thread 11 seq 99 control table: boot (maxChannels, capacity) = (2, 2),
+-- empty history and ready, every value .nat 0, 27 bytes in each case
+def rcCfg (ch cap : Nat) (boxes : Mailboxes) : KernelState :=
+  { ready := [], finished := [], trapped := [], boxes, capacity := cap, maxChannels := ch }
+def rc22 : KernelState := rcCfg 2 2 [(0, [.nat 0, .nat 0]), (1, [.nat 0])]
+def rc14 : KernelState := rcCfg 1 4 [(0, [.nat 0, .nat 0, .nat 0])]
+def rc41 : KernelState := rcCfg 4 1 [(0, [.nat 0]), (1, [.nat 0]), (2, [.nat 0])]
+example : totalWireBytes rc22.boxes = 27 ∧ totalWireBytes rc14.boxes = 27 ∧
+    totalWireBytes rc41.boxes = 27 := by decide
+-- the candidates are self-consistent, so the old check accepts all three
+example : checkRestore rc22 = true ∧ checkRestore rc14 = true ∧ checkRestore rc41 = true := by
+  decide
+-- matching the boot configuration tells them apart
+example : checkRestoreBoot 2 2 rc22 = true := by decide
+example : checkRestoreBoot 2 2 rc14 = false := by decide
+example : checkRestoreBoot 2 2 rc41 = false := by decide
+example : totalWireBytes rc22.boxes ≤ 9 * 2 * 2 := checkRestoreBoot_bytes_le (st := rc22) (by decide)
+-- only one side differs: capacity alone, then channel count alone
+def rc21 : KernelState := rcCfg 2 1 [(0, [.nat 0]), (1, [.nat 0])]
+def rc12 : KernelState := rcCfg 1 2 [(0, [.nat 0, .nat 0])]
+example : checkRestore rc21 = true ∧ checkRestore rc12 = true := by decide
+example : checkRestoreBoot 2 2 rc21 = false := by decide
+example : checkRestoreBoot 2 2 rc12 = false := by decide
+-- the bound check alone would accept these smaller declarations
+example : checkRestoreAt 2 2 rc21 = true ∧ checkRestoreAt 2 2 rc12 = true := by decide
