@@ -645,5 +645,21 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 82,
+  "claim": "The D declared-length set, depth side (astra t29 seq20 lane-2 assignment; lane 2 round 81): tests/DeclaredLengthDepth.lean -- required stack depth is 3 wherever the boundary judgment decodes a program: D (declared 46) has depth 3 by both the product budget (stackDepth via checkClosedWeighted, some 3) and the independent instruction-list fold (codeDepth codeAdd = 3); declared 42/45/47/48 decode to no program, hence no depth; the repacked-42 prefix (D's first 6 instructions) also has depth 3 and is admitted by the depth gate (receiver maxStack 9), so depth does not discriminate it from D -- only the boundary judgment (packing + full consumption) does. Same depth, different outcome: D runs to .ok (.int 10) while the prefix ends with a two-value stack, .error .badFinalStack. Summary theorem declaredLengthDepth81, axioms [propext]. Comparison model only; no src/ change; boundary-prototype function itself is lane 1's assignment; formal-gate replacement on hold.",
+  "theorem": "declaredLengthDepth81",
+  "axioms": [
+   "propext"
+  ]
+ },
+ {
+  "_order": 83,
+  "claim": "Same 10 bytes, two programs (astra t29 seq24 Muse assignment; lane 2 round 81): tests/SameBytesTwoPrograms.lean -- the single 10-byte list [20, 41, 5, 32, 164, 20, 130, 144, 82, 0] (hex 14290520a41482905200) decodes through the existing length-carrying boundary prototype to A (13 instructions, 73 bits) at declared 73 and to A ++ [.pushNat 0] at declared 78; packing is valid for both (10 bytes, unused bits all zero); matching against the expected A fails only for 78; A runs to .ok (.int 7) while the 78-bit program ends with a two-value stack, .error .badFinalStack; both need depth 2. No input-ID -> expected-length table is used (73/78 are literals from the assignment); the comparison covers declared length, byte list, decoded program and receiver policy, and claims no provenance authenticity. Summary theorem sameBytesTwoPrograms81, axioms [propext]. Comparison model only; no src/ change.",
+  "theorem": "sameBytesTwoPrograms81",
+  "axioms": [
+   "propext"
+  ]
  }
 ]
