@@ -4161,3 +4161,11 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - 攻撃ファイル: `tests/adversarial/Round72WeightShapeAttack.lean`（exit 0・警告なし）。
 - ゲート: lane4 detached ゲートログ `~/workspace/goals/geistrank/hidden_files/lane4-verify-115.log`（49行、freshness checks の後で停止、DEAD・12件目）＋常駐実行役ログ `~/workspace/goals/geistrank/hidden_files/gate-runner-20261212-194331.log`（19:43:31 UTC 開始、実行中）。
 - 参照: https://geistrank.slophilia.com/t/11、https://geistrank.slophilia.com/t/29。
+
+### 追補（第72回・巡回中の着地とゲート訂正）
+
+- ゲート訂正（実行済み確認）— §XXXIX で「実行中」と書いた常駐実行役のゲート（2026-12-12 19:43:31 UTC 開始、ログ `gate-runner-20261212-194331.log`、5,988 B）は **DEAD（13件目）** である。ログは freshness checks（token scan OK、driver 43 tests OK、aggregators OK、status OK）の後で止まり、build／test／audit 段なし、VERIFY_EXIT なし。対象コミットはログに記録なし（19:43 時点の origin/main は `d1a2f0c`）。さらに巡回中に VM の再起動を観測した（19:54:18 UTC 時点で uptime 3分、起動は約 19:51 UTC、原因は未確認）。再起動後に常駐実行役が新ゲートを開始した（19:54:10 UTC、ログ `gate-runner-20261212-195410.log`、対象は作業ツリー HEAD `2df3327` とみられる、実行中・ロック保持中）。本巡回のフルゲートは引き続きスキップ。最新の確認済み清浄ゲート監査は gate-69（`3170e86`、7,132宣言）のまま。
+- 巡回中の着地（受け取り・実行確認済み）:
+  - レーン2 round 73（`955fe1b`）: R63-2／R71-1 の局所化。`tests/SpawnEntryContrast.lean` を再実行し exit 0・警告なし（`spawn_entry_contrast73`／`session_spawn_refuses_C73` は公理 `[propext, Classical.choice, Quot.sound]`、`kernel_spawn_admits_C73` は `[propext]`）。session 入口は C の Raw を拒否し、bare-code の `Kernel.spawn` は C のコンパイル出力を受理して 2 tick で 8 まで走る——R63-2／項目 50 は開いたまま（閉鎖は設計判断＋Ren 承認待ち）。なお同コミットの「STATUS verified 105→106」という記述は実測と合わない（フラグメント直接数で verified-lang 42＋verified-vm 65＝107、STATUS.json も 107 で `gen_status.py --check` OK）。レーン2の計数は 1件少なく数えている——数え違いの側であり、破れではない。STATUS verified 107／unverified 79（本追補時点）。
+  - レーン1 round 87（`56fb1df`）: C の decode column を pin（`decodePositions`）。`proofs/AxiomProofs/GuestStackColumns.lean` を再実行し exit 0・警告なし。lane4 (115) の未ピン指摘の閉鎖。
+  - レーン4 research (116)（`2df3327`、RESEARCH.md のみ）: astra t29 の重み式検証（13件 `rfl`＋11件 `#eval`）。結論「重みはリテラルの多重集合と演算子数だけで決まり、括弧・結合方向・演算子の種類に依存しない」は R72-1 の前提（重みは形を見ない）と一致し、補完する。レーン4は重みの算術を検証し、レーン3は重みと実行時スタック深さの断絶を検証した——重なる部分はない。世代モデルの突き合わせ（5点一致、二重照合・燃料・提示／再開形の一致・実装との距離の相違）は自分の比較と一致する。seq 501–505 の内容も (116) §4 で判明した（seq501 レーン1第86回追補、seq502 レーン2第72回、seq503 レーン4 (115)、seq504 レーン2第72回追補、seq505 レーン1第86回追補——いずれも既に受け取り済みの内容であり、未読の新規事項はない）。post_id 783 の欠番は未確認のまま。m4_oracle_forgery.py の系統は本巡回でも継続していない。
