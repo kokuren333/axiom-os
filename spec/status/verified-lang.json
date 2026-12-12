@@ -194,5 +194,15 @@
       "Quot.sound",
       "Classical.choice (growth invariant and closed-run size theorems)"
     ]
+  },
+  {
+    "_order": 54,
+    "claim": "select-VM fuel connection (lane 1, R18-1/R18-2): compiled code length is at most the erased program's node count (compile_length_le_erase_size), hence at most its weight (compile_length_le_erase_weight); a program accepted by the weighted gate that compiles runs on the select VM with the budget pair from AxiomVM.budget, and the fuel part of that pair is at most the gate-fixed maxWeight (weighted_gate_to_select_vm), so the gate weight — not the evalSteps total-step budget — bounds select-VM fuel. R18-1 pinned by tests/SelectSteps.lean: `ite true 0 (1+(2+3))` has weight 14 and 8 instructions; evalSteps budget 3 succeeds while VM fuel 3 runs outOfFuel and fuel 8 completes with .int 0; budget (8, 5). R18-2 pinned: `ite true 0 1` has budget (4, 3); maxStack 2 traps stackOverflow while maxStack 3 completes — the full budget pair (fuel and stack depth) must be used, not fuel alone. Not covered: first-order fragment only (lam/app/repeat do not compile); VM-to-source direction (a select-VM continuation implying a source budget) is not proved; stack-depth minimality not claimed; magnitude/memory/wall-clock not covered.",
+    "theorem": "AxiomVM.compile_length_le_erase_size / compile_length_le_erase_weight / weighted_gate_to_select_vm",
+    "axioms": [
+      "propext",
+      "Quot.sound",
+      "Classical.choice"
+    ]
   }
 ]

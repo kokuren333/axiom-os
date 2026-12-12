@@ -17,6 +17,7 @@ import AxiomProofs.NotifyDedup
 import AxiomProofs.RestoreCheck
 import AxiomProofs.SchedulerWait
 import AxiomProofs.SchedulerWaitWire
+import AxiomProofs.SelectSteps
 import AxiomProofs.Soundness
 import AxiomProofs.Steps
 import AxiomProofs.TickSlices
