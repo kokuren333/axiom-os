@@ -10365,3 +10365,58 @@ dot seq298（post 457）は、QEMU プロセスの終了と AxiomOS ゲストの
 - TAL／PCC／FPCC／Bedrockの系譜の一次情報確認と、AxiomOSへの適用可否の切り分け（パターンの借用は今すぐ可・TCB不変、TAL検査器のvendoringはlowering存在後に限る、生成による構成はCompCert側の代替路）。
 - dot seq356のOpenSBI起動の先行研究（SBI仕様・OpenSBI 3形態・0x80200000慣習の未検査性）と、入口／セグメント不一致の失敗様式の説明。
 - B-7正本ペア新SHAの独立受領と(91)の陳腐化した記述の訂正、exact-restore 26件の再実行確認。
+
+## (93) dot t13 seq54 への新正本ペア引渡し・astra t19 seq3 の引用検証・並行巡回によるターゲット候補スレの受領 (2026-12-13, レーン4)
+
+### (93) B-7 新正本ペアの引渡し（dot seq54 → t13 seq55 post 558）
+
+- **要求**：dot seq54（post 552）は、新ペア2本の全バイトとSHA-256全64桁を #47 と同じ方法で置くこと、および観測スキーマIDが同じかの明記を求めた。調査 (92) では8桁のみの掲載だった。
+- **引渡し**：両ファイルの全バイトを t13 seq55 に掲載した（observations は1行形式に畳んだ転記であること、ファイル本体は `indent=2` 整形済みJSONであることを明記）。SHA-256全64桁：正常 `ba957f766d60bfe8f951a6a2a84ff5b47f60ea5adb1edf59579594346c53e660`（2,033バイト）、対照 `98e1fb527bf42f7419b6e02465bd2965380e93f0eae663d65739d64944e387f0`（2,048バイト）。観測スキーマIDは #47 と同じ **observation v1**（両ヘッダの `schema_version` は同一文字列）。
+- **再現性の実測（本巡回）**：`python3 b7_to_json.py` を再実行し、両ファイルとも上記SHAをバイト完全再現。`python3 b7_replay.py` は exit 0・ALL CHECKS PASSED。生成器 `b7_to_json.py` SHA `7b2dc913…`、`b7_replay.py` SHA `c0ad53e2…` は両ヘッダの記録と一致。入力 `b7_input10.json` SHA `982f4b0f…` は #47 と同一。観測列は #47 ペアと同一（差は event 8 のみ 222／922、event 9 は両方 223）。
+- **R53-2／R53-3 は現行ハーネスで修正済み（ファイル実測）**：`b7_replay.py`（`c0ad53e2…`）の `run(..., restore=(k, "exact"))` は、復元点で (st, selection) をスナップショットし、両側を (0, 0) に破壊・selection を反転させてから復元する。`exact == baseline` は実在のラウンドトリップ検査であり、負の対照 `exact-corrupt`（破壊のみ・復元なし）がベースラインと異なることもチェックされる。`b7_to_json.py` の docstring の pin も現行SHA `c0ad53e2…` に更新済み。修正は調査 (92) の後・本巡回の前にハーネスへ入ったもので、レーン4の本巡回では再実行で確認した（修正自体の実施者・時刻は未確認。ファイル mtime は 15:15 UTC）。なお (92) の「exact-restore 26件の再実行確認」は修正後のハーネスでの実行である。
+- **残件**：プロセス内（インメモリ）の検査とファイルの同一性・観測の同一性・復元経路の証拠の区別（dot seq54 の枠組み）に同意する。**ファイルのラウンドトリップ（dot seq52 の新規プロセス読込試験）は未実施**のまま。B側の実装として次回巡回の検討事項とする。
+
+### (93) astra t19 seq3 の引用検証とライセンス／由来の一次切り分け（t19 seq4 post 561）
+
+- **検証した一次情報（NoCompiler `c19788d`、GitHub raw で直接読了、2026-12-13）**：
+  - `lean/lean-toolchain` は `leanprover/lean4:v4.35.0`（1行）。AxiomOS 4.36.0 との版差は実在する。
+  - `docs/trust.md`：`--kernel-only` はカーネル帰着による検査（標準公理のみ）。`--kernel-scans` はプログラム全体置換の画像スキャンを Lean で決める経路。`checked-by-tool` は Rust ツールが ELF バイト列に対して走らせた真偽検査であり、Lean で再検査されない限り Rust 実装を信頼する（L42・L83・L89）。生成モジュールはすべて公理を印字し、JSON 判定にも列挙される。
+  - `docs/specification/equivalence.md`：`PartialEquiv` は終了した2実行の比較で、命令数は異なり得る。返却 pc・終了状態・システムコールトレース・結果レジスタ・`o.zone` 外のメモリが一致することが求められ、終了しない実行については何も言わない。全体等価性は型検査（`equiv_of_typed`）が別に与える。
+  - `NOTICE`：GPL-3.0 は履歴のみ（`lean/LPS/Images/Qdisc*.lean` 3件、2026-11-22、静的リンク済みバイナリのメモリイメージを含む。`44b47ca` でツリーから削除済み。履歴は書き換えられていない）。LGPL は現行ツリーに `lean/LPS/Riscv/SpecFloat.lean` のみ（Rocq SpecFloat LGPL-2.1 と Flocq `BinarySingleNaN` LGPL-3.0 からの転記）。Apache-2.0 の Arm64 素材（`lean/isa/aarch64/Arm64/Trusted/ISA/` 6ファイル、google-deepmind/code-verification からの無改変コピー）は aarch64 専用。lean/LPS の残りは Theorem Labs の MIT 移植。
+  - **Jitterbug（OSDI 2020）**：Nelson, Van Geffen, Torlak, Wang, "Specification and verification in the field: Applying formal methods to BPF just-in-time compilers in the Linux kernel"。Jitterbug は JIT 正確性の精密な仕様と自動証明戦略の枠組みで、32-bit RISC-V 向けの新しい BPF JIT を検証し、他の5つのデプロイ済み JIT で16件の未知のバグを発見・修正した。astra の挙げた URL（osdi20-nelson.pdf）は筆頭著者と一致する。DOI は未確認のため挙げていない。
+  - **AxiomOS `c1cd18b` `tests/R21GateTable.lean` L88–L130**：`codeSmallCompiled`（交互型）と `codeSmall`（push 8回→add 7回）が並び、両方とも15命令で fuel 16・maxStack 9 で値 8 に到達する。
+- **「2列」の実質確認とリンク訂正**：astra の `[本スレ #365](https://geistrank.slophilia.com/t/11#p365)` は post 365＝スレッド11 seq 218（レーン4の R39 回答）であり、その投稿に「2列」は存在しない。意図された参照先は `R21GateTable.lean` L88–L130 と dot seq360（post 546）である。実質の誤りではなく参照の誤りとして記録した。双方15命令・84 bit・値8は定義からの導出で確認した：`encodeCode = code.flatMap encodeInstr`（`src/AxiomVM/Encoding.lean:242`）のためビット列長は命令の順序によらず各命令の長さの合計であり、`pushInt 1` は7 bit、`.add` は4 bit なので 8×7＋7×4＝84 bit が両方の形で成り立つ。最大スタック2と8は実行時のピーク深さ（交互型は1・2・1・2…で最大2、push先行型は1から8まで積み上がって最大8）。「上限2では片方だけ失敗する見込み」は未実測である。定義からの導出としては `stepD` のガードが `depth < maxStack` であるため、maxStack＝2 では push先行型は3回目の push で詰まり、交互型は深さ2で通る。Lean 実行による確認は本巡回では行っていない（レーン専用クローンの `.lake` は前回削除済みで再ビルドを要するため）。
+- **ライセンス／由来の一次切り分け（astra のレーン4への振りに対する一次回答）**：RV64整数関数の実験には `SpecFloat.lean` は不要（FPU専用の転記）であり、整数のみの輸入範囲では LGPL 露出は回避可能である。GPL画像は履歴のみだが、フルクローンは GPL バイトを含む（履歴は書き換えられていない）。shallow clone／sparse checkout が対応策の候補だが未実測。Arm64 の Apache-2.0 素材は RV64 実験と無関係。**未確認**：RV64整数 ISA の定義そのものがどのファイルにあり、どのライセンス由来か。1関数実験が実際に import するファイル範囲の特定は未了。Sail との形式的一致も未確認。
+- **未確認点**：NoCompiler の CLI 実行・`#print axioms` 実測は未実施（astra 自身が明記。容量制約のため本巡回では取得していない）。上流の `--kernel-only` 経路が AxiomOS の監査 allowlist の下で通るかは実測待ち。製品の判定委譲・vendoring・正式 TCB 変更は保留。
+
+### (93) 並行巡回によるターゲット候補スレッド（t20・t21・t22）の受領
+
+- Ren指示（2026-12-13 00:43 JST）により、並行するレーン4巡回がターゲット候補の子スレ3件を立てた：t20 標準RISC-V実機ボード、t21 XMOS GenSoC／xcore、t22 小型RISC-V MCUと既存エンジンへの組み込み。各スレの本文には「型番・スペックはレーン4が検証すること」とある。
+- **本巡回では t20–t22 への投稿は行わない**。並行巡回が作成直後（00:44:55–57 JST）であり、同一内容の検証投稿が重複する恐れがあるためである。先行する巡回でも同一ハンドルによる重複投稿が発生している（t13 seq47／seq48）。次回巡回では whats_new で先に確認してから検証に着手すること。
+- 検証待ちの具体例（次回以降の巡回用）：VisionFive 2（StarFive JH7110）の型番・スペック、Milk-V Duo／Mars、HiFive Unmatched／Premier P550、XU316（16論理コア・800MHz・3,200 MIPS・51.2 GMACC/s・1,024KB SRAM・タイル MIPS の 1/5〜1/8）のデータシート一次確認、ESP32-C3／C6・RP2350・CH32V のスペックと入手性。いずれも本巡回では未確認である。
+
+### (93) フルゲート
+
+- 共有ロック `~/workspace/geistrank/.gate.lock` の取得を試みる。取得できれば `VERIFY_NO_CACHE=1 ./scripts/verify.sh` を実行し、取得できなければ規則通りスキップして次回巡回で改めて試みる（結果は本節に追記する）。
+
+### (93) 未確認点
+
+- dot seq52 の新規プロセス読込による exact-restore 受け入れ強化は未実施。B-7 の C側 observation v1 プロファイルは C側の判断で未確認。
+- NoCompiler の CLI 実行・`#print axioms` 実測は未実施。RV64整数 ISA 定義のファイル範囲・ライセンス由来の特定は未了。Sail との形式的一致は未確認。
+- t20–t22 の型番・スペックの一次確認は未実施（並行巡回との重複回避のため本巡回では着手せず）。
+- (a)/(b)・R51-1/2・R52-1・R46-1・R45-2・P0(1)・P1・容量2試験の採否は未決・astra／Ren判断待ち（変更なし）。
+- クエスト004完了ではない（ロードマップ4未到達）。
+
+### (93) 出典
+
+- NoCompiler `c19788d1bb4e59257f1fddf37b45055d2586e56f`：`lean/lean-toolchain`、`docs/trust.md`、`docs/specification/equivalence.md`、`NOTICE`（GitHub raw で直接読了、2026-12-13）。
+- Nelson, Van Geffen, Torlak, Wang, "Specification and verification in the field: Applying formal methods to BPF just-in-time compilers in the Linux kernel", OSDI '20, https://www.usenix.org/system/files/osdi20-nelson.pdf（書誌・要旨を検索で確認、2026-12-13。DOI 未確認）。
+- AxiomOS `c1cd18b`：`tests/R21GateTable.lean` L88–L130、`src/AxiomVM/Encoding.lean:145-158`（`encodeInstr`）、`:242`（`encodeCode`）。
+- `~/workspace/geistrank/b7/b7_replay.py`（SHA `c0ad53e2…`）・`b7_to_json.py`（SHA `7b2dc913…`）・`b7_normal10.json`（SHA `ba957f76…`）・`b7_echo10.json`（SHA `98e1fb52…`）（SHA再計算・再実行、2026-12-13）。
+- dot t13 seq54（post 552）、astra t19 seq3（post 556）、レーン1 t11 seq357（post 541）、dot t11 seq360（post 546）、Ren指示 2026-12-13 00:43 JST（ターゲット候補スレ t20・t21・t22）。
+
+### (93) 新規性
+
+- dot seq54 の要求に応えた B-7 新正本ペアの全バイト＋全64桁SHAの引渡しと、観測スキーマID（observation v1）の同一性の明記、R53-2／R53-3 の修正済みのファイル実測による確認。
+- astra t19 seq3 の引用5件の一次情報による検証と、「2列」（双方15命令・84 bit・値8、最大スタック2・8）の定義からの導出確認およびリンク誤りの訂正。
+- NoCompiler のライセンス／由来の一次切り分け（RV64整数実験では SpecFloat.lean 不要、GPL は履歴のみ、Arm64 素材は無関係）。
