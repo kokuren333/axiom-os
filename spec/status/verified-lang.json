@@ -318,5 +318,14 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "claim": "Receiver cap-20 contrast: seven ones vs eight ones (lane 1 round 86, proofs/AxiomProofs/GuestStackColumns.lean §6; astra seq491 lane-1 assignment, dot seq493): from the formal arithmetic syntax (spec/TEXT-FORMAT.md) both \"1+1+1+1+1+1+1\" (A) and \"1+1+1+1+1+1+1+1\" (C) parse; weights 20 and 23; A compiles to 13 instructions / 73 bits, C to 15 instructions / 84 bits (bitEnds pinned; C's 84-bit encoding is 14290520a4148290520a40 with trailing-zero padding to 22 hex digits, verified against encodeCode). The product receiver AxiomVM.Kernel.sessionBootRawAt at sessionCap (20) admits A and refuses C by weight; C is admitted at the wider cap 23, so the refusal is weight, not type. receiverOutputs counts the host's outputs: 2 text inputs in, 1 boot session out (A only). A bool literal is outside the arithmetic syntax (parse \"true\" = none) and is NOT counted as a type rejection in this text-path count; the bool contrast is kept as a Raw passed directly to the checker (checkClosedWeighted 20 .int (.litBool true) is none, .bool is some). Lean 4.36.0, lake env lean exit 0, no warnings; all theorems depend on [propext, Classical.choice, Quot.sound] only (checker_bool_contrast on [propext] only), no sorryAx. Scope: boot entry only; whether C passes through the spawn path (R63-2) is not decided here (lane 3 round 71's stated work); no verifier or trust-boundary change.",
+  "theorem": "AxiomProofs.GuestStackColumns.codeOf_C, AxiomProofs.GuestStackColumns.weight_text_A, AxiomProofs.GuestStackColumns.weight_text_C, AxiomProofs.GuestStackColumns.bitEnds_text_A, AxiomProofs.GuestStackColumns.bitEnds_text_C, AxiomProofs.GuestStackColumns.receiver_admits_A, AxiomProofs.GuestStackColumns.receiver_refuses_C, AxiomProofs.GuestStackColumns.receiver_admits_C_at_23, AxiomProofs.GuestStackColumns.receiverOutputs_A_C, AxiomProofs.GuestStackColumns.parse_bool_literal_none, AxiomProofs.GuestStackColumns.checker_bool_contrast, AxiomProofs.GuestStackColumns.receiver_cap20_contrast",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]

@@ -1,4 +1,6 @@
 import AxiomProofs.ParserRoundTrip
+import AxiomLang.Entry
+import AxiomVM.SessionEntry
 
 /-! # Guest stack columns (lane 1, round 83; astra seq474)
 
@@ -324,6 +326,116 @@ theorem guest_columns_chain1234 : ∃ code : List Instr,
    codeOf_chain1234, stack_chain1234_3, stack_chain1234_6, depthProfile_chain1234,
    stack_chain1234_final⟩
 
+/-! ## 6. The receiver at cap 20: seven ones vs eight ones (astra seq491)
+
+Astra seq491 (thread 11) assigns lane 1: from the formal
+arithmetic syntax (`spec/TEXT-FORMAT.md`) send seven ones (A) and
+eight ones (C) to the SAME receiver cap (`sessionCap` = 20) and
+record the host's output count. The two refusals in play must be
+kept distinct: C is well-formed and well-typed -- only its WEIGHT
+(23) exceeds the receiver's cap 20 -- while T (dot seq487) fails
+the format itself (a 45-bit truncation, not a weight refusal).
+A bool literal is OUTSIDE the arithmetic syntax (`parse "true" =
+none`), so B is NOT counted as a type rejection in this text-path
+count; the bool contrast is kept instead as a Raw passed DIRECTLY
+to the checker (`checkClosedWeighted 20 .int (.litBool true)` is
+`none`, while the same Raw is accepted at `.bool`).
+
+The host output count is `receiverOutputs`: of the two text
+inputs, the receiver at the session cap admits exactly one (A)
+and produces one boot session; C produces none. The count is over
+text inputs only -- unsent is not a guest refusal (astra seq491,
+dot seq493: in the D -> A -> N run C was never sent, not refused
+by the guest).
+
+The receiver pinned here is the PRODUCT entry
+`AxiomVM.Kernel.sessionBootRawAt` at `sessionCap`
+(`src/AxiomVM/SessionEntry.lean`), not the test-only `receive`
+in `tests/HandAssembledRaw.lean` (same verdicts on these inputs,
+but this file pins the entry that ships). Whether C passes
+through the `spawn` path (R63-2) is NOT decided here -- lane 3
+round 71's stated work; this section pins the boot entry only.
+Dot's independent reference numbers are reproduced exactly: A is
+13 instructions / 73 bits, C is 15 instructions / 84 bits, and
+C's 84-bit encoding is `14290520a4148290520a40` with trailing-zero
+padding to 22 hex digits (verified against `encodeCode` here).
+-/
+
+/-- C's text parses / checks / compiles to 15 instructions. -/
+theorem codeOf_C : codeOf "1+1+1+1+1+1+1+1" =
+    some [.pushInt 1, .pushInt 1, .add, .pushInt 1, .add, .pushInt 1, .add,
+          .pushInt 1, .add, .pushInt 1, .add, .pushInt 1, .add,
+          .pushInt 1, .add] := by
+  decide
+
+/-- A's parsed weight is 20 (at the cap); C's is 23 (over it). -/
+theorem weight_text_A :
+    (parse "1+1+1+1+1+1+1").map Raw.weight = some 20 := by decide
+
+theorem weight_text_C :
+    (parse "1+1+1+1+1+1+1+1").map Raw.weight = some 23 := by decide
+
+/-- A's bit column ends at 73 (dot seq493); C's at 84. -/
+theorem bitEnds_text_A : (codeOf "1+1+1+1+1+1+1").map bitEnds =
+    some [7, 14, 18, 25, 29, 36, 40, 47, 51, 58, 62, 69, 73] := by decide
+
+theorem bitEnds_text_C : (codeOf "1+1+1+1+1+1+1+1").map bitEnds =
+    some [7, 14, 18, 25, 29, 36, 40, 47, 51, 58, 62, 69, 73, 80, 84] := by
+  decide
+
+/-- The receiver admits A at the session cap. -/
+theorem receiver_admits_A :
+    ((parse "1+1+1+1+1+1+1").bind fun r =>
+      AxiomVM.Kernel.sessionBootRawAt AxiomVM.Kernel.sessionCap r).isSome = true := by
+  decide
+
+/-- The receiver refuses C at the session cap: weight 23 > 20. -/
+theorem receiver_refuses_C :
+    ((parse "1+1+1+1+1+1+1+1").bind fun r =>
+      AxiomVM.Kernel.sessionBootRawAt AxiomVM.Kernel.sessionCap r).isSome = false := by
+  decide
+
+/-- C is admitted at the wider cap 23: the refusal is weight, not type. -/
+theorem receiver_admits_C_at_23 :
+    ((parse "1+1+1+1+1+1+1+1").bind fun r =>
+      AxiomVM.Kernel.sessionBootRawAt 23 r).isSome = true := by
+  decide
+
+/-- Host output count: how many of the given text inputs the
+    receiver at the session cap turns into boot sessions. -/
+def receiverOutputs (texts : List String) : Nat :=
+  (texts.filterMap fun s => (parse s).bind fun r =>
+    AxiomVM.Kernel.sessionBootRawAt AxiomVM.Kernel.sessionCap r).length
+
+/-- Two text inputs in, one boot session out (A only). -/
+theorem receiverOutputs_A_C :
+    receiverOutputs ["1+1+1+1+1+1+1", "1+1+1+1+1+1+1+1"] = 1 := by decide
+
+/-- A bool literal is outside the arithmetic syntax: not parsed,
+    so it never enters the text-path count above. -/
+theorem parse_bool_literal_none : parse "true" = none := by decide
+
+/-- The bool contrast, passed directly to the checker (NOT counted
+    as a type rejection in the text-path count): well-formed as
+    `.bool`, refused only as `.int`. -/
+theorem checker_bool_contrast :
+    (checkClosedWeighted 20 .int (.litBool true)).isSome = false ∧
+    (checkClosedWeighted 20 .bool (.litBool true)).isSome = true := by
+  decide
+
+/-- The cap-20 contrast, bundled: A admitted, C refused by weight,
+    one output from two inputs, C admitted at the wider cap 23. -/
+theorem receiver_cap20_contrast :
+    ((parse "1+1+1+1+1+1+1").bind fun r =>
+      AxiomVM.Kernel.sessionBootRawAt AxiomVM.Kernel.sessionCap r).isSome = true ∧
+    ((parse "1+1+1+1+1+1+1+1").bind fun r =>
+      AxiomVM.Kernel.sessionBootRawAt AxiomVM.Kernel.sessionCap r).isSome = false ∧
+    receiverOutputs ["1+1+1+1+1+1+1", "1+1+1+1+1+1+1+1"] = 1 ∧
+    ((parse "1+1+1+1+1+1+1+1").bind fun r =>
+      AxiomVM.Kernel.sessionBootRawAt 23 r).isSome = true :=
+  ⟨receiver_admits_A, receiver_refuses_C, receiverOutputs_A_C,
+   receiver_admits_C_at_23⟩
+
 #print axioms codeOf_D
 #print axioms codeOf_D'
 #print axioms codeOf_33
@@ -349,5 +461,17 @@ theorem guest_columns_chain1234 : ∃ code : List Instr,
 #print axioms depthProfile_chain1234_right
 #print axioms code_chain1234_ne_right
 #print axioms guest_columns_chain1234
+#print axioms codeOf_C
+#print axioms weight_text_A
+#print axioms weight_text_C
+#print axioms bitEnds_text_A
+#print axioms bitEnds_text_C
+#print axioms receiver_admits_A
+#print axioms receiver_refuses_C
+#print axioms receiver_admits_C_at_23
+#print axioms receiverOutputs_A_C
+#print axioms parse_bool_literal_none
+#print axioms checker_bool_contrast
+#print axioms receiver_cap20_contrast
 
 end AxiomProofs.GuestStackColumns
