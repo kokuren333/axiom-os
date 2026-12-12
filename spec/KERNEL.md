@@ -459,12 +459,12 @@ Capability が不変であること、増幅 spawn の拒否と減衰 spawn の�
       `spawn_no_amplify`（`src/AxiomVM/Kernel.lean:765`・797・804）で、
       子の pid は履歴に対して新鮮、子の権限は親の部分集合で増幅
       しない。spawn は状態を再受理しない。
-    - 復元: `restoreState`（`src/AxiomVM/Restore.lean:139`）が全件検査
+    - 復元: `restoreState`（`src/AxiomVM/Restore.lean:153`）が全件検査
       し、`Restored` の証拠を型に残した `RestoredState` を作る。
       最初の tick まで保持されるのは起動設定・状態・検査済み証拠の
-      3点で、`runRestored`（:178）がそのまま消費する。
+      3点で、`runRestored`（:192）がそのまま消費する。
       `runRestored_restored` により実行後も `Restored` は保たれる。
-      ただし `admitRestored`（:168）は `RestoredState` を生の
+      ただし `admitRestored`（:182）は `RestoredState` を生の
       `KernelState` にほどくため、ほどいた後の値に検査済みであること
       は残らない。
     - 生の `KernelState` を受ける関数（`src/AxiomVM/Kernel.lean`
