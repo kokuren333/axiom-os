@@ -328,6 +328,8 @@ Kernel の定義、`checkBoot` / `admitBoot`、検証器は変えていない。
 
 対象外: 実時間、待つ間に他プロセスが実行する命令数（各 `tick` の量子に依存）、主体単位の公平性（spawn による希釈）、`revokeCap` / `grantCap`、比例配分。
 
+**送信を sendWire に移しても対象は狭まらない（`proofs/AxiomProofs/SchedulerWaitWire.lean`、スレッド11の93番の項目2）。** `Event` と `applyAll` は変えず、生の送信と `sendWire` の両方を持つ `EventW` を別に置いた。`bounded_waitW`: tick・spawn・生送信・`sendWire`・受信を任意に混ぜても、位置 `k` のプロセスは tick がちょうど `k` 回で先頭に来て、記録は同じ。`applyAllW_toW` / `ticksW_toW`: 旧 `Event` は同じ結果・同じ tick 数で埋め込めるので、旧定理は `sendWire` を含まない特別な場合（`bounded_wait_via_W`）。移行が「置き換え」でも「並置」でも有界待ちの範囲は保たれる。対象外は従来どおり、準備列の権能リストを書き換える `grantCap` / `revokeCap` と公開層の `grantDelegated` / `revokeHeldCap`（位置は変わらないが記録が変わる）。
+
 ### 機械可読な停止理由（`src/AxiomVM/StopReason.lean`）
 
 | 停止理由 | コード | 名前 |

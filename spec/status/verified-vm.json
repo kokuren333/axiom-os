@@ -336,5 +336,14 @@
   "axioms": [
    "propext"
   ]
+ },
+ {
+  "claim": "bounded waiting with both send paths (proofs/AxiomProofs/SchedulerWaitWire.lean, lane 5; thread 11 seq 93 item 2; Event, applyAll and Kernel unchanged): EventW has tick, spawn, raw send, sendWire and receive; for any interleaving, a ready process at position k is at the head with its record unchanged after exactly k ticks (bounded_waitW, applyAllW_position). The old Event embeds with the same result and tick count (applyAllW_toW, ticksW_toW), so the existing bounded_wait is the special case without sendWire (bounded_wait_via_W): moving the send event to sendWire, or keeping both, does not narrow the theorem. Not covered: grantCap / revokeCap / grantDelegated / revokeHeldCap, which rewrite ready records' capability lists",
+  "theorem": "AxiomVM.Kernel.sendWire_ready / EventW / applyAllW / ticksW / Event.toW / applyAllW_toW / ticksW_toW / nonTickW_ready / applyAllW_position / bounded_waitW / bounded_wait_via_W",
+  "axioms": [
+   "propext",
+   "Quot.sound",
+   "Classical.choice (applyAllW_position and its corollaries, through a case split on whether an event is a tick)"
+  ]
  }
 ]

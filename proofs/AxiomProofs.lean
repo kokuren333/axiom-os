@@ -15,6 +15,7 @@ import AxiomProofs.LoopSteps
 import AxiomProofs.LoopVMToSource
 import AxiomProofs.RestoreCheck
 import AxiomProofs.SchedulerWait
+import AxiomProofs.SchedulerWaitWire
 import AxiomProofs.Soundness
 import AxiomProofs.Steps
 import AxiomProofs.TickSlices

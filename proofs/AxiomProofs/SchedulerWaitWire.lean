@@ -1,0 +1,151 @@
+import AxiomProofs.SchedulerWait
+
+/-!
+# Bounded waiting with both send paths (lane 5, thread 11 seq 93 item 2)
+
+The migration under discussion (seq 91, seq 93) would move the send
+event of `SchedulerWait.lean` from raw `sendMsg` to the public `sendWire`.
+The question raised in seq 93 is whether that narrows what the existing
+bounded-waiting theorem covers.
+
+This file answers it without touching `Event`, `applyAll` or any Kernel
+definition.  `EventW` has *both* send paths next to tick, spawn and
+receive.  `applyAllW_position` / `bounded_waitW` hold for any interleaving
+of them, and `Event.toW` embeds the old event type with the same result
+and the same tick count (`applyAllW_toW`, `ticksW_toW`), so the old
+theorem is the special case with no `sendWire` events.  Whichever way
+the migration goes (replace, or keep raw send beside `sendWire`), the
+bounded-waiting statement keeps its full scope.
+
+Still not covered, as before: `grantCap` / `revokeCap` and the public
+`grantDelegated` / `revokeHeldCap`, which rewrite capability lists of
+ready records (positions do not change, records do).
+-/
+
+namespace AxiomVM.Kernel
+
+open AxiomVM
+
+theorem sendWire_ready {st st' : KernelState} {pid chan : Nat} {v : Value}
+    (h : sendWire st pid chan v = some st') : st'.ready = st.ready := by
+  unfold sendWire at h
+  cases hp : packValue v with
+  | none => simp [hp] at h
+  | some w =>
+      simp only [hp, Option.bind_some] at h
+      exact sendMsg_ready h
+
+/-- `Event` plus the public wire-checked send. -/
+inductive EventW where
+  | tick
+  | spawn (parent child : Process)
+  | send (pid chan : Nat) (v : Value)
+  | sendWire (pid chan : Nat) (v : Value)
+  | recv (pid chan : Nat)
+
+def EventW.apply (quantum : Nat) (st : KernelState) : EventW → KernelState
+  | .tick => Kernel.tick quantum st
+  | .spawn parent child => (Kernel.spawn parent child st).getD st
+  | .send pid chan v => (sendMsg st pid chan v).getD st
+  | .sendWire pid chan v => (Kernel.sendWire st pid chan v).getD st
+  | .recv pid chan => ((recvMsg st pid chan).map Prod.snd).getD st
+
+def applyAllW (quantum : Nat) : List EventW → KernelState → KernelState
+  | [], st => st
+  | e :: es, st => applyAllW quantum es (e.apply quantum st)
+
+def ticksW : List EventW → Nat
+  | [] => 0
+  | .tick :: es => ticksW es + 1
+  | _ :: es => ticksW es
+
+def Event.toW : Event → EventW
+  | .tick => .tick
+  | .spawn parent child => .spawn parent child
+  | .send pid chan v => .send pid chan v
+  | .recv pid chan => .recv pid chan
+
+theorem applyAllW_toW (quantum : Nat) :
+    ∀ (es : List Event) (st : KernelState),
+      applyAllW quantum (es.map Event.toW) st = applyAll quantum es st
+  | [], _ => rfl
+  | e :: es, st => by
+      cases e <;> simp only [List.map_cons, applyAllW, applyAll, Event.toW,
+        EventW.apply, Event.apply] <;> exact applyAllW_toW quantum es _
+
+theorem ticksW_toW : ∀ es : List Event, ticksW (es.map Event.toW) = ticks es
+  | [] => rfl
+  | e :: es => by
+      cases e <;> simp only [List.map_cons, Event.toW, ticksW, ticks, ticksW_toW es]
+
+theorem nonTickW_ready (quantum : Nat) (st : KernelState) (e : EventW)
+    (he : e ≠ .tick) :
+    ∃ extra, (e.apply quantum st).ready = st.ready ++ extra := by
+  cases e with
+  | tick => exact (he rfl).elim
+  | spawn parent child =>
+      cases hs : spawn parent child st with
+      | none => exact ⟨[], by simp [EventW.apply, hs]⟩
+      | some st' => exact ⟨[child], by simp [EventW.apply, hs, spawn_ready hs]⟩
+  | send pid chan v =>
+      cases hs : sendMsg st pid chan v with
+      | none => exact ⟨[], by simp [EventW.apply, hs]⟩
+      | some st' => exact ⟨[], by simp [EventW.apply, hs, sendMsg_ready hs]⟩
+  | sendWire pid chan v =>
+      cases hs : sendWire st pid chan v with
+      | none => exact ⟨[], by simp [EventW.apply, hs]⟩
+      | some st' => exact ⟨[], by simp [EventW.apply, hs, sendWire_ready hs]⟩
+  | recv pid chan =>
+      cases hs : recvMsg st pid chan with
+      | none => exact ⟨[], by simp [EventW.apply, hs]⟩
+      | some r =>
+          obtain ⟨v, st'⟩ := r
+          exact ⟨[], by simp [EventW.apply, hs, recvMsg_ready hs]⟩
+
+theorem applyAllW_position (quantum : Nat) :
+    ∀ (es : List EventW) (st : KernelState) (pre post : List Process) (q : Process),
+      st.ready = pre ++ q :: post → ticksW es ≤ pre.length →
+      ∃ pre' post', (applyAllW quantum es st).ready = pre' ++ q :: post' ∧
+        pre'.length = pre.length - ticksW es
+  | [], st, pre, post, q, h, _ => ⟨pre, post, h, by simp [ticksW]⟩
+  | e :: es, st, pre, post, q, h, hk => by
+      by_cases he : e = .tick
+      · subst he
+        simp only [ticksW] at hk
+        cases pre with
+        | nil => simp at hk
+        | cons p pre₀ =>
+            obtain ⟨post', h'⟩ := tick_shift quantum st p q pre₀ post (by simpa using h)
+            obtain ⟨pre', post'', h'', hl⟩ :=
+              applyAllW_position quantum es (tick quantum st) pre₀ post' q h'
+                (by simp at hk; omega)
+            refine ⟨pre', post'', h'', ?_⟩
+            simp [ticksW] at hl ⊢
+            omega
+      · obtain ⟨extra, hx⟩ := nonTickW_ready quantum st e he
+        have hk' : ticksW (e :: es) = ticksW es := by
+          cases e <;> first | exact (he rfl).elim | rfl
+        obtain ⟨pre', post', h', hl⟩ :=
+          applyAllW_position quantum es _ pre (post ++ extra) q (by rw [hx, h]; simp)
+            (by rw [hk'] at hk; exact hk)
+        exact ⟨pre', post', h', by rw [hk']; exact hl⟩
+
+/-- Bounded waiting with raw and wire-checked sends interleaved. -/
+theorem bounded_waitW (quantum : Nat) (es : List EventW) (st : KernelState)
+    (pre post : List Process) (q : Process) (h : st.ready = pre ++ q :: post)
+    (hk : ticksW es = pre.length) :
+    ∃ post', (applyAllW quantum es st).ready = q :: post' := by
+  obtain ⟨pre', post', h', hl⟩ := applyAllW_position quantum es st pre post q h (by omega)
+  have : pre' = [] := List.eq_nil_of_length_eq_zero (by omega)
+  subst this
+  exact ⟨post', by simpa using h'⟩
+
+/-- The old theorem, recovered through the embedding. -/
+theorem bounded_wait_via_W (quantum : Nat) (es : List Event) (st : KernelState)
+    (pre post : List Process) (q : Process) (h : st.ready = pre ++ q :: post)
+    (hk : ticks es = pre.length) :
+    ∃ post', (applyAll quantum es st).ready = q :: post' := by
+  rw [← applyAllW_toW]
+  exact bounded_waitW quantum _ st pre post q h (by rw [ticksW_toW]; exact hk)
+
+end AxiomVM.Kernel
