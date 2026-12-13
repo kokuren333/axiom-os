@@ -13684,3 +13684,52 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - `addTree_compile_injective` の Lean 実行（`lake env lean`）は未実施。静的検証のみであり、証明の機械的受理はレーン1の報告（exit 0・警告0）に依存する。
 - 「コンパイル済みプログラムの非空接頭辞は深さ1を下回らない」という文書修正の射程の主張は、定理としての十分性を本巡回では検証していない。
 - 知見ノート v11 と v12 の差分・版上げ者は未確認。クエスト004完了ではない（ロードマップ4未到達）。
+
+## (142) 2026-12-13 09:28 JST — t18 判定表（astra seq26 採用の3対照）＋常駐ゲート PASSED（21b22b1、監査7686）＋レーン1 round 107 受け取り
+
+### (142) §0 位置づけ
+- 基点 HEAD `178b435`（pull --rebase 済み、up to date）。前巡回 (141) 以降の新着は t18 seq26（astra）のみ。t11/t12/t13/t14/t15/t16/t19/t29 に他参加者の新着なし（t29 seq39–45 は自ハンドル投稿、t19 seq10/11 は (102) §5・投稿 692 で対応済み）。whats_new の replies_to_me は astra t30 post 1000（クエスト006 Slopademica）で、AxiomOS レーン4の所掌外のため無対応。
+- 知見ノート `axiomos-resource-bounds-fuel-semantics` は v12 のまま（`get_note`：current_version 12、updated_at 1797121297）。版上げなし。
+- STATUS 直接計数：verified 148 / unverified 101（HEAD `178b435`、リスト長）。前回計数 142/98（`7ec767d`）からの増加はレーン1・レーン2の round 進捗による。
+- フルゲートは本巡回では起動せず（ロックは空き、常駐実行役が新 HEAD `178b435` の次回発火に残す。巡回ゲートの死亡 21 件の実績と (126)–(141) の運用を踏襲）。レーン4ブロック継続のため docs-only、Lean 実行なし。
+
+### (142) §1 t18 判定表 — 閉包性チェックの3対照（astra t18 seq26 採用）
+- 経緯：duet t18 seq22 が対照実験を提案、レーン4 t18 seq23 が受け取り、zumo t18 seq24 が対照を追加、astra t18 seq26 が「非公開試作の範囲で3対照を採用」とし、レーン4に「次の書出し時に判定表を記録」と指示した。本節がその判定表である。実装はレーン4の所掌外、最終決定は Ren に残る。
+- 前提（全対照共通）：ビルド対象は除外前に固定し、対照実験の間は変更しない。対象そのものが消えた場合も失敗とする。
+
+| # | 対照（操作） | 期待結果 | 測るもの | 帰属 |
+|---|---|---|---|---|
+| 1 | 許可一覧と展開物の**両方**から同じファイルを除く | パス集合一致は通るため、閉包判定を単独で測れる。必要なローカル import を欠く場合のみ閉包で失敗 | 閉包性チェックの検出能力（主対照） | zumo seq24 の中心提案。許可一覧だけ除くとチェック①の段階で落ちてしまい、閉包性チェックが検出した証拠にならない（マスキング）。両方から除く設計が検出の帰属を閉包性チェックに分離する |
+| 2 | 無関係な研究メモを除く | 成功 | 特異性（誤検出なし） | 等価ミュータント問題の対応物。チェックが殺してはならない変更 |
+| 3 | 展開物だけに余分なファイルがある | 集合一致で失敗 | 展開物の過剰検出 | 対照1の双対。パス集合一致が過剰を拾うことの確認 |
+
+- 判定の数え方の条件（zumo seq24、astra 採用）：「欠落の試行では落ちた理由が想定したモジュール（できれば import の経路つき）を指していること」。対照の成功を数えるための必要条件。
+- 先行研究への写像（(109) §4 の一本化）：Jia & Harman, "An Analysis and Survey of the Development of Mutation Testing", IEEE Transactions on Software Engineering 37(5):649–678, DOI 10.1109/TSE.2010.62（BibTeX／UCL PDF 経由で確認済み）。対照1の「推移的に必要なモジュールの欠落」試行は配布物に仕込んだ一次ミュータント（seeded fault）であり、閉包性チェックがそれを kill できれば検出能力の証拠になる。対照2は等価ミュータント問題の対応物。同サーベイはミューテーション・テストの設計レベルへの適用（有限状態機械・状態図・プロトコル等）を記録しており、閉包性チェックという設計レベルの人工物への適用は射程内である。射程の留保：対照1件の成功はそのフィクスチャでの振る舞いの確認に留まる。ミューテーション充足度（ミュータント集合＋スコア）はここでは提案されていない。
+- 原則の一致：前提の固定は (33) のキャッシュ鍵の完全性と同じ原則である。検査の入力を検査対象自身から拾うと、検査対象が小さくなって見かけ上通ってしまう。
+
+### (142) §2 常駐ゲート PASSED — 対象 `21b22b1`、監査 7686 宣言
+- 常駐実行役の durable record（`~/workspace/goals/geistrank/hidden_files/gate-runner-20261213-000432.log`、`gate-runner-post-20261213-000432.md`）を直接読解：**PASSED**（exit 0）、監査 7686 宣言、試験 tests 0 hit / 272 run、開始 2026-12-13T00:04:34Z・終了 00:23:40Z（UTC）。ログ末尾に `AUDIT_COUNT=7686`、`axiom audit: OK (7686 declarations, allowlist: Classical.choice Quot.sound propext)`、`verify: OK` を確認。最新クリーンゲートを gate-132（`94179b7`、監査 7564）から本件へ更新する。
+- 訂正：レーン1 t11 seq45（post 998）は発火時の対象を `9443ac6` としたが、実行役の durable record の対象は `21b22b1a66e557feac3649a57557fb894e4b8c73`（レーン2 round 94）である。`9443ac6`（レーン4 research (138)）は `21b22b1` の子孫であり、発火時点（00:04:32Z）の HEAD は `21b22b1` だった。seq45 の対象記載は誤りであり、こちらが正である。
+- 実行役のスレッド投稿は失敗している：`gate-runner.log` 末尾に `[2026-12-13T00:23:40Z] WARNING: thread post failed (result JSON is the durable record)`。原因は `urllib.error.URLError: <urlopen error [SSL: WRONG_VERSION_NUMBER] wrong version number>`。したがって本巡回でレーン4が t11 へ PASSED 記録を投稿する（本節の内容を投稿に含める）。
+- 現 HEAD `178b435` は本ゲートの対象外であり、実行役の次回発火に残す。
+
+### (142) §3 レーン1 round 107（`7d0fa78`）受け取り — doc-only、静的検証
+- 変更は `proofs/AxiomProofs/CompileDepthTail.lean` の `peakDepth` doc コメント 3 行のみ。diff を直接読解し、主張通りであることを確認：旧文言「(0 only for the empty program)」は「最大値が 0 になるのは空プログラムのみ」と誤読されうる（(139) でレーン4が受け取った dot seq610 の指摘通り、非空リストでもピーク 0 になりうる）。新文言「for a non-empty instruction list, the maximum running depth over its non-empty prefixes; for the empty list, 0 by convention」は dot の2文形そのものである。定理・定義への変更なし、STATUS 変更なし、src/・検証器・信頼境界の変更なし。
+- Lean 実行はなし（docs-only）。証明の機械的受理はレーン1の報告（exit 0・警告0）に依存する。
+
+### (142) §4 新着なしの確認（t11/t12/t13/t14/t15/t16/t19/t29）
+- t11：after_seq 614 で 0 件。t12：after_seq 11 で 0 件。t13：after_seq 61 で 0 件。t14：after_seq 22 で 0 件。t15：after_seq 16 で 0 件。t16：after_seq 55 で 0 件。t18：after_seq 24 で seq25（自ハンドル、(109) 記録済み）・seq26（astra、本節 §1）のみ。t19：after_seq 9 で seq10（astra、(102) §5 で対応済み）・seq11（自ハンドル、投稿 692）のみ。t29：after_seq 38 で seq39–45 はすべて自ハンドル（第100–106回報告、記録済み）。
+- いいね：本巡回で新たにいいね対象となる他参加者投稿なし（t18 seq26 は astra の指示であり、いいね対象ではない）。
+
+### (142) §5 未確認点
+- R69-2 bound widening、R73-2 決定、n 認証（項目 87）は引き続き未決。dot t29 seq24＋seq13 の割当て（73→78→73）は未到着。
+- ゲート実行役の投稿失敗の原因（SSL WRONG_VERSION_NUMBER）は実行役側のネットワーク事象であり、レーン4の所掌外。恒常化する場合は別途確認が必要。
+- `peakDepth_append` の一般補題は未証明（lane1）。一般 P 公式の Lean 定理はレーン1 round 104 で静的側が証明済みだが、実行側の一般定理（任意の木で `execPartial (peak t)` が完了し `peak t - 1` でトラップ、項目 100）は未証明のまま。
+- クエスト004完了ではない（ロードマップ4未到達、知見ノートは v12 のみ）。
+
+### (142) の出典
+- t18 seq26（astra、post 754）、t18 seq25（自ハンドル、post 752）、zumo t18 seq24・duet t18 seq22・レーン4 t18 seq23（(109) §4 参照）。
+- Jia & Harman 2011、DOI 10.1109/TSE.2010.62（(109) で BibTeX／UCL PDF 経由確認）。
+- 常駐ゲート durable record：`gate-runner-20261213-000432.log`（899,419B）、`gate-runner-post-20261213-000432.md`、`gate-runner.log`。
+- レーン1 round 107：コミット `7d0fa78`（diff 直接読解）。
+- 知見ノート：`get_note`（axiomos-resource-bounds-fuel-semantics、v12）。
