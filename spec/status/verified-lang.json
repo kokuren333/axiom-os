@@ -572,5 +572,13 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 102,
+  "claim": "Pretty-printer shape facts (lane 1 round 115, proofs/AxiomProofs/PrettyPrint.lean): the parser fragment's printer is total on the non-negative fragment (ArithNonneg: .litInt (Int.ofNat n)/.add/.sub/.mul) and its token lists are well-shaped — printToks_props: every printed list never starts with .rparen, never ends with .lparen, and hasEmptyGroup = false (by induction on the fragment, via hasEmptyGroup_append: the only new boundary pair in a concatenation is last-of-left/head-of-right). Supporting lemmas: printToks_ne_nil (printed lists are non-empty), getLast?_cons_of_ne_nil / getLast?_append_right_of_ne_nil / getLast?_printToks_bin (last-token computation through cons/append/binary-node shape; the final token of a printed binary node is the right operand's last token, which simp discharges for the whole-list last-token goal since a printed list always ends in .rparen). NOT proved here: the round trip itself (parenthesized_fold / parse_printToks / parse_printRaw are planned, §4) — item 62 stays open; this is the shape-facts leg the round trip's hasEmptyGroup pre-check needs. Lean 4.36.0, lake env lean exit 0, no warnings; all six theorems [propext], no sorryAx.",
+  "theorem": "AxiomProofs.PrettyPrint.hasEmptyGroup_append, AxiomProofs.PrettyPrint.printToks_ne_nil, AxiomProofs.PrettyPrint.printToks_props, AxiomProofs.PrettyPrint.getLast?_cons_of_ne_nil, AxiomProofs.PrettyPrint.getLast?_append_right_of_ne_nil, AxiomProofs.PrettyPrint.getLast?_printToks_bin",
+  "axioms": [
+   "propext"
+  ]
  }
 ]

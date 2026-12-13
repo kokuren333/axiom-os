@@ -43,6 +43,7 @@ import AxiomProofs.ParserSoundness
 import AxiomProofs.ParserText
 import AxiomProofs.PeakFormula
 import AxiomProofs.PolicyInspection
+import AxiomProofs.PrettyPrint
 import AxiomProofs.ReceiverRecompile
 import AxiomProofs.ReceiverSourceCompare
 import AxiomProofs.RestoreCheck
