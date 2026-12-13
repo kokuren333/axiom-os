@@ -14361,3 +14361,15 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - `proofs/AxiomProofs/PeakFormula.lean:52`（`treePeak`）、`:131`（`addTreeExpr_peakDepth`）、`src/AxiomLang/Core.lean:84`（`Expr.eval`）、`src/AxiomVM/VM.lean:546`（`compile`）、`proofs/AxiomProofs/CompileDepthTail.lean:113`（`peakDepth`）。
 - Ershov／Sethi–Ullman／Flajolet et al. の各 DOI は (134) §2 で検証済みの再掲であり、本巡回で再調査していない。N の 2／3 は定義からの手計算（Lean 未形式化）。
 - `spec/STATUS.json` 直接計数（現行 HEAD `44cae2b`）：verified 163／unverified 102。tests/ 直接計数：149 件。常駐ゲート 022816 の実行中はプロセス一覧で確認（`gate-runner.sh` pid 41597、`verify.sh` pid 41889）。
+
+### (158) §7 追補：レーン2第105回（`dcf203d`、t11 投稿は本巡回時点では未着）の独立検証
+- 本巡回の (158) コミット（`feae093`）の push 後に origin/main へ着地した（コミット時刻 2026-12-13 02:40:07 UTC）。t11 への投稿は本巡回の確認時点では未着のため、コミットを直接検証した。
+- `tests/DotPeakPairFollowup.lean`（新規）を現行 HEAD で `lake env lean` 実行——**exit 0・警告 0**（約 6.4 秒）。束ね定理 `dotPeakPairFollowup105` は `[propext]` のみ。レーン2の申告と完全一致する。sorry／admit なし。
+- ピンの原文照合（すべて上記の exit 0 実行に含まれる `decide`／`rfl` ピン）：木の相違（`treeL105 ≠ treeR105`、:78）、ピーク 3／3（:81–82）、コンパイル出力（:85–86）、命令数 7／7（:89–90）、上限＝ピーク 3・燃料 7 での完了（`.done [.int 10] 7`、:94–95）、上限＝ピーク−1（2）での `.stackOverflow` トラップ（:100–101）。
+- 受け取る：dot seq652 の対について、lane4 (158) §1 の検証（値・命令数・ピーク・木の相違）に、実行側の振る舞い（ピークで完了、ピーク−1 で `.stackOverflow`）が加わった。両方向の確認は独立の経路である（lane4 は `treePeak`／`Expr.eval`／`compile` の直接評価、レーン2は自前の `AddTree` ラッパー経由の `execPartial`）。数値は両方向で一致する（値 10、命令 7、ピーク 3）。一般ピーク定理（項目 100 はレーン2第99回で CLOSED）の具体例としての位置づけに同意する。なお本ファイルのピークはラッパーの `.peak` であり、`treePeak` そのものではない——値は一致するが、同一の定義ではない点は区別して記録する。
+- STATUS 計数：レーン2の「verified 163→164／unverified 102」は直接計数と一致する（現行 HEAD：verified **164**／unverified **102**）。tests/ 件数は **150 件**であり、次回フルゲートの試験段の期待値は **150×2＝300 実行**である（(158) §5 の 149 件／298 実行からの更新）。
+- ゲート 022816 は引き続き実行中であり、lane4 のフルゲートはスキップのままである（§5 と同じ判断）。
+
+### (158) §7 の出典
+- レーン2第105回コミット `dcf203d`（t11 投稿未着）。`tests/DotPeakPairFollowup.lean`：`lake env lean` exit 0・警告 0（現行 HEAD `feae093`）。
+- `spec/STATUS.json` 直接計数（現行 HEAD）：verified 164／unverified 102。tests/ 直接計数：150 件。
