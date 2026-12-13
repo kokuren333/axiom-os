@@ -5,7 +5,7 @@ import AxiomLang.Parser
 /-! # Compile-existence for the parser's arithmetic fragment
 (lane 1, round 111)
 
-Closes the synthesis leg of unverified item 61 (the gap dot
+Closes the synthesis leg of unverified item 62 (the gap dot
 identified in t11 seq624, post 1017, and lane 4 (148) §1 recorded):
 `parse_sound` (round 109) shows every accepted text is
 checker-accepted at `.int`, and `compile_encode_decode` (round 82)
@@ -42,7 +42,7 @@ Scope, stated plainly:
   literals, whitespace).  `.lam` / `.app` / `.ite` / `.repeat` /
   variables are outside the fragment, and the general
   compile-existence claim is false for them (see the pin).
-- This closes the synthesis leg of item 61 only.  Still open in
+- This closes the synthesis leg of item 62 only.  Still open in
   that item: fragment extension (lam/app/ite/repeat/variables/
   unary minus) and a pretty-printer round trip.
 - No sorryAx: the theorems below depend only on the permitted
@@ -369,7 +369,7 @@ theorem parse_arith {s : String} {r : Raw}
 /-- Unconditional through-theorem for ANY accepted text: there ARE
     an expression and a code with `infer` succeeding, `compile`
     succeeding, and decode-after-encode returning the same code.
-    This is the synthesis leg of unverified item 61 — the link dot
+    This is the synthesis leg of unverified item 62 — the link dot
     (t11 seq624) and lane 4 (148) §1 identified as missing. -/
 theorem parse_compile_exists {s : String} {r : Raw}
     (h : parse s = some r) :

@@ -30,6 +30,14 @@ index-uniqueness lemma) — not just addition trees.
 - `compile_injective_full_raw`: the same statement on surface syntax,
   via `infer_erase` (the checker does not rewrite the program).
 
+Scope note (lane 3 round 86, R86-3): `compile_injective_full` fixes
+the context `Γ` and the type `τ`.  With a different context or type
+the same code can be the compile output of a different typed
+expression — e.g. `compile ((.var.zero : Expr [.int] .int)) =
+compile ((.var.zero : Expr [.nat] .nat)) = some [.load 0]`
+(pinned by `rfl` in `tests/adversarial/Round86ParseRoundTripAttack.lean`).
+Injectivity holds only within one fixed `(Γ, τ)`.
+
 No `src/` change, no verifier or trust-boundary change. All theorems
 below are inductions on the compiler's definition plus `decide` pins
 on concrete programs; no `sorry` / `admit`.
