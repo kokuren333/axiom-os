@@ -562,5 +562,15 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 100,
+  "claim": "General bitEnds agreement (lane 1 round 113, proofs/AxiomProofs/BitEndsGeneral.lean): closes the bitEnds leg of unverified item 62 in general — previously only D/D' instances (ParserBits.lean) and four decide samples (GuestStackColumns.lean decodePositions_agrees_bitEnds_A/D/D'/C). decodePositions_encodeCode: for EVERY code list, the decoder-side walk over encodeCode code returns exactly the code-derived cumulative bit ends bitEnds code (decodePositionsFuel_encodeCode, fuel-generalised over decodePositionsFuel, via decodeInstr_encodeInstr_append and the 4-bit tag lower bound). parse_decodePositions_bitEnds: the same agreement for any accepted text, via parse_compile_exists (round 111) — the compiled code of the parsed text has its bit positions read back by the decoder exactly as the code sizes them. Instances: D's column [7, 15, 19, 28, 38, 42, 46] and C's agreement as instances of the general theorem, not decide pins. NOT proved here: the pretty-printer round trip for the parser (the other open leg of item 62) — no pretty-printer exists in the repo yet. Lean 4.36.0, lake env lean exit 0, no warnings; general theorems [propext, Quot.sound], parse-level theorems at most [propext, Classical.choice, Quot.sound], no sorryAx.",
+  "theorem": "AxiomProofs.BitEndsGeneral.decodePositionsFuel_encodeCode, AxiomProofs.BitEndsGeneral.decodePositions_encodeCode, AxiomProofs.BitEndsGeneral.decodePositions_encodeCode_D, AxiomProofs.BitEndsGeneral.decodePositions_agrees_bitEnds_C_general, AxiomProofs.BitEndsGeneral.parse_decodePositions_bitEnds, AxiomProofs.BitEndsGeneral.parse_bitEnds_D",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]

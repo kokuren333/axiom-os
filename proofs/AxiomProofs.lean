@@ -3,6 +3,7 @@
 import AxiomProofs.AddTreeLength
 import AxiomProofs.AllTreesCount
 import AxiomProofs.ArithCompile
+import AxiomProofs.BitEndsGeneral
 import AxiomProofs.BothUnique
 import AxiomProofs.Bounded
 import AxiomProofs.BranchSteps
