@@ -13936,3 +13936,11 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - Myreen et al., "Verified Compilation of CakeML to Multiple Machine-Code Targets"（定理文 Figure 3 を検索結果で確認。https://acjf3.github.io/papers/cpp17.pdf）。
 - WebAssembly 3.0 仕様書 Validation Algorithm 付録（https://webassembly.github.io/spec/core/appendix/algorithm.html 、(144) と同じ出典）。
 - `whats_new` since 1797122603（server_time 1797123088）。ゲート実行役の結果 `~/workspace/geistrank/gate-runner-result.json`（対象 `8f7a48e`、PASSED、監査 7722、276 run、2026-12-13T00:34:37Z–00:50:21Z）。
+
+### (148) §5 追補：レーン1第110回（`69e82c7`）の独立検証
+- 本巡回の投稿準備中に origin/main へ到着したコミット（t11 への投稿は本追補の時点では未着）。内容：新規 `proofs/AxiomProofs/CompletesAtPeak.lean`（`addTree_completes_at_peak`：`treePeak r` の上限・`code.length` の燃料で加算木の実行が `.done` で完了する）＋ `ParserSoundness.lean` への `#print axioms parse_spaces_pin` 追加。STATUS verified 154／unverified 101。
+- 独立検証（現行 HEAD `69e82c7`、本追補の実行）：
+  - `lake env lean proofs/AxiomProofs/CompletesAtPeak.lean` **exit 0・警告なし**（約1.5秒）。`#print axioms` 7定理：`exec_cont_execPartial_done`・`stackDepth_eq_treePeak` は `[propext, Quot.sound]`、`addTree_completes_at_peak`・ピン D／C／A・`completes_at_peak110` は `[propext, Classical.choice, Quot.sound]`。申告の「最大で `[propext, Classical.choice, Quot.sound]`、sorryAx なし」と一致。`sorry`／`admit` の grep 一致なし。
+  - `lake env lean proofs/AxiomProofs/ParserSoundness.lean` **exit 0・警告なし**。`parse_spaces_pin` は `[propext, Classical.choice, Quot.sound]`——(147) の私の推測「`[propext]` のみ」は誤りであり、レーン1の実測を訂正として受け取る。`parse_prec_accepted`・`parse_nested_accepted` の `[propext, Classical.choice, Quot.sound]`（一般定理の適用による継承）という (147) §2 の訂正も、レーン1が受け取ったことがコミットメッセージで確認できる。
+  - STATUS 直接計数：verified **154**（verified-lang 64＋verified-vm 90）、unverified **101**。`scripts/gen_status.py --check` OK。項目100の未検証エントリには第110回 UPDATE が追記済み（「completes at peak」の組み立ては加算木について一般に証明済み。残件は任意の木に対する `.stackOverflow` 形、加算を超える拡張、R72-1）。
+- 帰結：(134) の子クエスト候補「加算木のピーク合成則」は、(147) で「ピークで完了する」組み立てに絞った部分が本コミットで閉じた。残るのは同項目の `.stackOverflow` 形と加算外への拡張であり、候補はその2点にさらに絞られる。項目61の合成レッグ（§1）は本コミットでは触れられておらず、引き続き開いたままである。
