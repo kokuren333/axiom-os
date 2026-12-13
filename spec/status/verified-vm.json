@@ -844,5 +844,13 @@
       "Classical.choice",
       "Quot.sound"
     ]
+  },
+  {
+    "_order": 103,
+    "claim": "Code-identity binding at re-hold (lane 2 round 104, tests/CodeIdentityRehold.lean, lake env lean exit 0, no warnings, Lean 4.36.0): lane 3 round 90 (R90-1) showed round 100's boundReholdSingle takes the re-held code as a free caller parameter, so re-holding [.pushInt 7, .pushInt 8] at quantum 1 into the D slot issues generation 2 stamped 20 and the checked resume completes to [.int 8, .int 7] in 2 instructions -- a value D could never produce (re-pinned here as the baseline). The fix modelled here: IdSlot extends the round-100 BoundSlot with codeId, the authenticated code, set at the first hold and never rewritten; idRehold records the presented code as the identity when the slot has none yet and afterwards accepts a re-hold only when the presented code EQUALS the recorded identity, else leaves the slot exactly unchanged (idRehold_refused_unchanged, [propext]; idRehold_codeId_some_unchanged, [propext, Quot.sound]). The substitute is refused (idRehold 20 substCode 1 idSlotD = idSlotD by decide), the same-code re-hold is accepted (generation 2, identity still codeAdd) and D still completes through the identity-bound checked resume to [.int 10] in 7 instructions, and a slot first bound to the substitute refuses D afterwards. One-step suffix invariant proved (idRehold_held_suffix, [propext, Quot.sound]): every continuation held after an identity-bound re-hold is a suffix of the recorded identity, via Kernel.execPartial_suspended_suffix; the resume takes no code parameter at all. Comparison model only; no src/ change, no verifier or trust-boundary change. R83-1 / R90-1 / unverified item 99 stays OPEN until the binding is promoted into the receiver with astra/Ren approval; bound widening on re-hold is still permitted by idRehold and its safety is UNEXAMINED.",
+    "theorem": "codeIdentityRehold104",
+    "axioms": [
+      "propext"
+    ]
   }
 ]
