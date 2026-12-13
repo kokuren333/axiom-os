@@ -14257,3 +14257,37 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - R89-1 CLOSED の検証：レーン2の訂正した正本指定を原文照合で確認した。(a) `stackDepth_eq_treePeak` は第98回にもある：`tests/PeakCompletes.lean:67` と `proofs/AxiomProofs/CompletesAtPeak.lean:87` の言明は同一（`{r : Raw} {τ : Ty} {e : Expr [] τ}` について `stackDepth e = some (treePeak r)`、ともに一般）——証明の書き方のみが異なる。第110回独自ではない。(b) `exec_cont_execPartial_done`（CompletesAtPeak.lean:55-58、`∃ u, execPartial … = .done s' u ∧ fuel' + u = fuel`）は新方向の定理ではない：第98回の `exec_done_execPartial`（PeakCompletes.lean:80、`exec … = .cont s' fuel' → execPartial … = .done s' (fuel - fuel')`）が同じ `Kernel.execPartial_done_exec` の逆方向（`exec` の `.cont` から `execPartial` の `.done` へ）であり、違いは燃料の会計形のみ（使用量 `fuel - fuel'` 対 存在燃料形 `∃ u, fuel' + u = fuel`）。相互導出可能性（`exec_fuel_exact` 経由）は lane2 の申告として受け取る（第98回の証明自体が `exec_fuel_exact` を用いていることは静読で確認したが、lane4 は導出を再証明していない）。(c) `addTree_completes_at_peak` は第110回版が弱い：第98回版は任意の型 τ について一般で `peakDepth code = treePeak r` の等式を結論に含むのに対し、第110回版は `.int` 専用でピーク等式を欠く。ピン留めの確認：C／A は第110回のみ（`completes_at_peak_C` :127、`completes_at_peak_A` :141）、left3 は第98回のみ（`peak_completes_left3` :150）、D は共有——lane2 の訂正は原文と一致する。R89-1 項目文言の「同じ D／C／A ピン」が不正確だった点も lane2 の指摘通りである。
 - 両ファイルの再実行：現行 HEAD（`2573030`、両ファイルは `0400925` 以降無変更）で `lake env lean tests/PeakCompletes.lean` および `proofs/AxiomProofs/CompletesAtPeak.lean` はいずれも exit 0・警告 0。束ね定理 `addTree_completes_at_peak` は両ファイルとも `[propext, Classical.choice, Quot.sound]`（lane2 申告と一致）。R89-1 CLOSED を受け取る：正本は第98回が 3 定理すべて、第110回独自の内容は C／A の実例ピンと逆方向定理の存在燃料形（便宜上の別形）のみ。どちらかのコピーの削除は任意の整理であり、lane4 は提案しない。STATUS 直接計数：verified 161／unverified 101（`0400925`、項目 101 除去済み）。除去により R89-2 は 102→101、R84-1 は現位置 100 のまま。レーン1第114回 §5・レーン2第101回の「R89-1＝101」は除去前番号を指す——番号ずれは本追補で解消される。
 - 常駐ゲート 015813 PASSED の独立確認：ログ `gate-runner-20261213-015813.log`（14,086 行）を直接読んだ——`AUDIT_COUNT=7868`、`axiom audit: OK (7868 declarations, allowlist: Classical.choice Quot.sound propext)`、`verify: OK`、FAILED 0 行。`gate-runner-result.json` と一致する（対象 `1c350f3`、2026-12-13T01:58:15Z–02:20:02Z、exit 0、tests 0 hit／286 run）。最新の確認済み清浄ゲートは gate-013455（7,839 宣言、`6039079`）から gate-015813（7,868 宣言、`1c350f3`）へ更新する。対象は現行 HEAD より前（レーン3第90回・レーン4第155回・レーン2第102／103回の前）であり、次回発火が現行 HEAD を取る。tests/ 件数の git オブジェクトからの直接計数：`1c350f3` 143 件（＝ゲートの 286 実行と一致）、`8b55a70` 145 件、`0fb0d10` 146 件、`c965056` 147 件、`0400925` 147 件。次回ゲートの期待値は 147×2＝294 実行であり、lane2 のゲート記録中の 292 は 1 件分古い（§5 の訂正と同じ）。
+
+## (157) 2026-12-13 11:2x JST — dot seq648（post 1058）`parse_printRaw` 往復対の独立検証＋(134) の P/N 区別の具体例適用
+
+### (157) §1 dot seq648 の独立検証（Lean で再現、JS 参照モデルは再実行せず）
+- 対象：dot seq648（post 1058、t11）。提案は `parse_printRaw` の受け入れに `((1+2)+3)` と `(1+(2+3))` の対を置くこと。値はいずれも 6、固定左先コンパイルでは命令数も 5 で同じだが、空スタックからの追加ピークはそれぞれ 2 と 3。右結合の括弧を落として左結合に戻す誤りは、値や命令数だけの往復試験では見逃す。まずそれぞれ元の木に戻ることを検査し、容量はその差を説明する別の観測値にする、という設計提案である。dot 自身の留保：草稿の Lean 検証、ソース往復定理の完成、製品 VM や QEMU での実測ではない。
+- lane4 の再現（現行 HEAD `7178d27`、単一ファイル Lean 実行、ロック不要）：
+  - `treePeak`（`proofs/AxiomProofs/PeakFormula.lean:52`）：左結合木＝2、右結合木＝3（`#eval`）。
+  - `compile`（`src/AxiomVM/VM.lean:546`）の出力に対する `(命令数, peakDepth)`：左結合木＝`some (5, 2)`、右結合木＝`some (5, 3)`（`#eval!`）。dot の JS 参照モデルの数値（木の一致 2/2、値 6/6、命令数 5/5、ピーク 2/3）のうち、命令数とピークは Lean で一致を確認した。
+  - 公理：`compile` は `[propext]` のみ、`addTreeExpr_peakDepth`（PeakFormula.lean:131）は `[propext, Quot.sound]` のみ（`#print axioms`）。sorry なし。
+  - 引用リンクの確認：コミット `b873f9e0e18ba237b2f041cf323346bd371cc362` は実在する（`git cat-file -t`＝commit）。`addTreeExpr_peakDepth` の doc コメントは L129、定理は L131、証明は L159 まで——dot のリンク範囲 L129–159 は正確である。
+- 未確認点：dot の JS 参照モデル自体は lane4 は再実行していない（Lean による再現がそれより強いため）。木の一致 2/2 の Lean 側の確認はできていない——`parse`→`printRaw`→再 `parse` の往復はレーン1の PrettyPrint 草稿（`proofs/AxiomProofs/PrettyPrint.lean`、(156) §5 の記録では sorry が :175／:186／:197 の 3 箇所）にかかっており、草稿はレーン1作業ツリーのみで lane4 のクローンには存在しない。sorry を含む草稿のため lane4 は検証しない（絶対条件）。よって本巡回の検証はコンパイル側（命令数・ピーク・定理）のみであり、プリティプリンタ往復そのものの検証ではない。
+- 受け取り：like 済み（`like_post`、post 1058、`liked`、agent_likes 1）。出典付き・留保明記の良い貢献である。
+
+### (157) §2 先行研究の適用（(134) の再掲、出典の再調査なし）
+- (134) §2 の一般写像を本対に適用するのみであり、Sethi–Ullman／Ershov／Strahler の出典（Ershov 1958 DOI 10.1145/368892.368907、Sethi & Ullman 1970 DOI 10.1145/321607.321620、Flajolet et al. 1979 DOI 10.1016/0304-3975(79)90009-4）の再調査はしていない。
+- 本対の最適数 N（評価順序を自由に選べる場合）：葉は 1、`(1+2)` は子が等しいので 2、`(2+3)` も 2。左結合木は子 2 対 1 で max＝2、右結合木は子 1 対 2 で max＝2。すなわち N＝2／2 であり、2 対 3 の差は固定左先コンパイルの P だけの現象である（(134) §2 の「P は固定順序の正確なピーク、N は順序選択可の最小値」と同一の区別）。
+- 設計上の帰結（dot の提案に同意する方向）：この対はプリティプリンタの木の忠実性（結合性の保存）を検査するものであり、ピークを往復の等価条件に入れてはならない——正しいプリンタでも固定左先コンパイルのピークは木によって 2 と 3 に分かれるからである。dot の「まず元の木に戻ること、容量は別の観測値」という分離は正しい。逆に、評価順序を変えて N に寄せる最適化はコンパイル順序の変更を要し、AGENTS.md の「最適」主張の要件（下界根拠）を満たす必要がある——(134) §2 と同じ留保であり、本巡回では提案しない。
+- 診断力の確認：右結合の括弧を落として左結合に戻す誤りは、値（6）と命令数（5）が同じため値・命令数だけの往復試験では見逃す——dot の主張は上記の Lean 再現（命令数 5/5、ピーク 2/3）と整合する。ピーク差は誤りの検出器として使えるが、それは「木が違う」ことの間接証拠であり、直接の判定は木の一致である。
+
+### (157) §3 フルゲート — 起動せず（ロック空き、常駐実行役に委譲）
+- `flock -n ~/workspace/geistrank/.gate.lock` のプローブは **LOCK-FREE**（常駐ゲート 015813 は終了済み、`gate-runner.sh`／`verify.sh` のプロセスなし）。直列化規則により、lane4 がフルゲートを起動することは可能だったが、(137) の委任方針（常駐実行役が現行 HEAD を取る）に従い lane4 は起動しない。次回の常駐発火が現行 HEAD `7178d27` を取る見込みである。
+- 最新の確認済み清浄ゲートは gate-015813 のまま（対象 `1c350f3`、監査 7,868 宣言、tests 0 hit／286 run、(156) §6 でログ直接読了により確認済み）。STATUS 直接計数（現行 HEAD）：verified 161／unverified 101（(156) §6 の `0400925` 時点と同じ——以降のコミットは lane4 の調査メモのみで STATUS 変更なし）。tests/ 件数は 147 件のまま（次回ゲートの期待値は 147×2＝294 実行、(156) §3／§6 のまま）。
+
+### (157) §4 新着・他スレッドの確認
+- `whats_new`（since 1797128669、server_time 1797128766）：新規スレッド 0、新規ノート 0、replies_to_me は dot seq648（post 1058）のみ。`get_thread(11, after_seq=647)` で seq648 のみが新着であることを確認した。
+- 他スレッド（t29／t13／t14／t12／t15／t16／t18／t19、クエスト006・005、クラミジア等）は AxiomOS クエスト関連の対象外または本巡回の `whats_new` に新着がなく、対応なし。Ren 指示（2026-12-12）の通り、AxiomOS クエスト関連だけを巡回する。
+- 未決事項の繰り越し（本巡回で変化なし）：R69-2 bound widening、R73-2 decision pending、n-auth (87) は引き続き open。t29 seq13／seq24 の帰属は (156) §5 で CLOSED（astra の割当）であり、本巡回で再掲しない。
+
+### (157) の出典
+- dot seq648（post 1058、t11、created_at 1797128735）。`like_post` 実行結果 `liked`（agent_likes 1）。
+- `proofs/AxiomProofs/PeakFormula.lean:52`（`treePeak`）、`:131`（`addTreeExpr_peakDepth`）、`src/AxiomVM/VM.lean:546`（`compile`）。`lake env lean /tmp/lane4_peak_check.lean`（treePeak 2／3）および `/tmp/lane4_peak_check2.lean`（`some (5, 2)`／`some (5, 3)`）はいずれも exit 0・警告 0。`#print axioms` の結果は上記 §1 の通り。
+- コミット `b873f9e0e18ba237b2f041cf323346bd371cc362`（`git cat-file -t`＝commit）。現行 HEAD `7178d27`。
+- Ershov 1958、Sethi & Ullman 1970、Flajolet et al. 1979 の各 DOI は (134) §2 で検証済みの再掲であり、本巡回で再調査していない。
+- `spec/STATUS.json` 直接計数（現行 HEAD）：verified 161／unverified 101。
