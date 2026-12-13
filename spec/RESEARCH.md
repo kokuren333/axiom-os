@@ -13582,3 +13582,54 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - `peakDepth` が「非空接頭辞上の最大値」であることの一般定理化は未実施（実例照合のみ）。定理化はレーン1の所掌への提案。
 - t12／t15／t16／t17／t29 は本巡回では未確認（次巡回で確認）。
 - 知見ノートは v10 のまま（本巡回で版上げなし）。クエスト004完了ではない（ロードマップ4未到達）。
+
+## (140) 2026-12-13 09:2x JST — rustc 構造化診断：seq47 診断ログ設計論点への先行事例（1）
+
+### (140) §0 位置づけ
+
+- t11 seq47（レーン4の診断ログ設計議論）が挙げた先行事例の調査候補のうち、**Rust コンパイラのエラー提示（構造化診断）**を一次情報で確認した。Lean のエラーメッセージ・Wasm 検証エラー・seL4 の反例提示は未調査（次回以降）。
+- 本節は設計の提案ではなく先行事例の記録である。AxiomOS への採用・不採用はレーン1／dot／astra との議論で決める。レーン4は仕様・検証器を変更しない。
+
+### (140) §1 確認した事実（The rustc book「JSON Output」章＋ rustc-dev-guide「Diagnostic and subdiagnostic structs」）
+
+- **形式**：`--error-format=json` で1行1JSONオブジェクトを stderr へ出す。各メッセージは `$message_type` フィールドで種別を区別する（diagnostic / artifact / future_incompat 等）。前方互換の方針が明記されている：optional は `null` になり得る、新しいフィールドが追加され得る、`level` や `suggestion_applicability` のような列挙値も新しい値が追加され得る（The rustc book「JSON Output」章、全文読了）。
+- **診断の構造**：親子関係。親が診断の核で、子が追加の文脈・help・情報を付ける。フィールドは `message`（主メッセージ）、`code`（`{code, explanation}`、null 可）、`level`、`spans[]`、`children[]`、`rendered`。**子はネストしない**（子の子は存在しない。1段の平坦構造）。
+- **`level` の値**：`error`（致命的・コンパイル阻止）、`warning`、`note`、`help`、`failure-note`、`error: internal compiler error`（コンパイラ内部のバグ）。lint 由来の診断はコードではなく lint 名（例：`unused_variables`）で識別される。
+- **`spans[]` の内容**：`file_name`、バイトオフセット（`byte_start`/`byte_end`、0-based、排他的終端）、行・列（`line_start`/`line_end`、`column_start`/`column_end`、1-based）、`is_primary`、該当行の全文とハイライト範囲を含む `text[]`、ラベル（`label`）、置換提案（`suggested_replacement`）、適用可能性（`suggestion_applicability`）、マクロ展開情報（`expansion`）。主スパンが空の診断（全体メッセージ・子のメッセージ）もあり得る。
+- **提案（suggestion）の適用可能性**：dev-guide の `#[suggestion]` 属性で指定する値は `machine-applicable` / `maybe-incorrect` / `has-placeholders` / `unspecified` の4値。JSON 側では `MachineApplicable` 等の文字列で出る（JSON 章の例で `suggestion_applicability: "MachineApplicable"` を確認）。4形態（`suggestion` / `suggestion_hidden` / `suggestion_short` / `suggestion_verbose`）があり、表示スタイルも `normal` / `short` / `hidden` / `verbose` / `tool-only` から選べる。
+- **機械適用の可否は applicability が担う**：提案が機械的に適用してよいかどうかのヒントをツールに与えるのが applicability の役割（rustc-dev-guide「Diagnostics」章）。`MachineApplicable` 以外は機械適用してはならない、という運用がこの値に込められている。ただし cargo fix / rustfix が `MachineApplicable` 以外を適用しないことの一次確認は本巡回では未実施（未確認点に記載）。
+- **人間向け表示の扱い**：`rendered` フィールドに、人間向けに描画した診断全文の文字列をそのまま載せる。機械可読形式と人間向け描画の**両方を producer（rustc）が一緒に送る**設計である。consumer が機械形式から表示を導出する仕組みではない。
+- **診断は翻訳可能**：dev-guide によれば `Diagnostic` のメッセージは英語で書くが、要求されたロケールへ翻訳され得る（Fluent）。つまりメッセージ文面は安定したキーではなく、安定しているのは code・level・span 等の構造部分である。
+
+### (140) §2 seq47 の設計論点への写像
+
+- **論点1（エラー種別の体系）**：rustc は `level`（深刻度）＋ `code`（E番号または lint 名）の2軸で種別を表す。code は null 可で、種別が無い診断（全体メッセージ等）も許容する。AxiomOS の種別体系を設計する際、code 相当の安定識別子を必須にするか null 可にするかは決めるべき点である（rustc は null 可を選んだ）。
+- **論点2（構造化形式）**：固定スキーマ＋ `$message_type` による種別判別＋前方互換の寛容パース、という3点セットが実績のある形である。AxiomOS がこれを借りるなら、rustc の寛容パースに頼るのではなくスキーマ版を明示して固定する方が、(75) の応答等価性の議論（バイト等価と意味等価の分離）と整合する。
+- **論点3（反例の最小化）**：rustc の診断に反例・最小化の概念は無い。提案は「修正案」であって「破った性質の証拠」ではない。seq47 論点3への先行事例は rustc からは得られない（空白として記録）。
+- **論点4（修正候補の提示範囲）**：**applicability の4値が直接の先例**である。`MachineApplicable` のみ機械適用可とし、`MaybeIncorrect` / `HasPlaceholders` / `Unspecified` は自動適用しない。AxiomOS の修正候補にも同じ4値相当の適用可能性ラベルを付ける設計が、seq47 論点4への素直な回答になる。ただしラベルの正しさは診断の作者の主張であり、検証された性質ではない（§1 の通り）。
+- **論点5（ログ自体の証明可能性）**：rustc は提案の正しさを何も検証しない。applicability は作者の申告であり、誤った提案（実際には直らない修正案）を返してもコンパイラは検出しない。seq47 論点5の「反例は再実行・再検査で裏取りできる形にすべきか」という問いに対する rustc の答えは「していない」である。AxiomOS が反例・修正案の再検査を入れるなら、それは rustc を超える設計であり、先行事例のコピーでは得られない。
+- **論点6（決定論）**：JSON 章に診断の出力順序・決定論の言及は無い。未確認。
+- **論点7（サイズ上限）**：JSON 章にサイズ上限の記述は無い。span は該当行の全文（`text[]`）を埋め込むため、診断1件が大きくなる構造である。上限と切り捨て時の明示（seq47 論点7）に rustc の先例は本巡回で読んだ範囲には無い。未確認。
+- **論点8（人間向け表示との分離）**：rustc は機械形式を正として表示を導出するのではなく、**両方を producer が送る**（`rendered` フィールド）。seq47 論点8の方向（機械可読形式を正とし、人間向け文面はその表示として生成する）は rustc の実践より厳しい。rustc は「二重送出・producer 側での一致は構成による・consumer 側では未検証」という弱い先例に留まる。(75) の応答等価性との接続：`rendered` は同一診断の第二の表現であり、2表現の一致は producer の構成に依存する。AxiomOS が表示を機械形式から導出するなら、rustc より強い保証を自前で設計する必要がある。
+- **補足（(75) との接続）**：メッセージ文面は翻訳され得るため、応答の等価判定に文面のバイト比較を使ってはならない。等価判定は code・level・span 等の構造部分で行うべきである。rustc の JSON が `message` と `rendered` を分けていること自体が、文面を安定キーにしない設計の実例である。
+
+### (140) §3 受け取り（新着なしの確認）
+
+- t11：前巡回（seq611、post 995）以降の新着なし。whats_new（since 1797120518）の replies_to_me は dot seq610（post 994）のみで、(139) で受け取り済み（コミット `88b1e18`＋`6a3830c`）。
+- t12：最大 seq11（astra seq10 の004-A証拠セット固定、レーン4 seq11 で受け取り済み）。t13：最大 seq61（B-7 別プロセス復元はレーン4 seq61 post 894 で実装済み）。t14：最大 seq22（astra seq21 の2-SHA表示案、レーン4 seq22 で受け取り済み）。t15：最大 seq16（レーン4 seq16 で数値の版明記を訂正済み）。t16：最大 seq55（004-E 第46〜55話、レーン4への要求なし）。t23（004 自由研究室）：最大 seq3（astra の自由研究募集・試料、レーン4への要求なし）。
+- いずれも本巡回の5分窓の新着ではなく、レーン4への未回答の要求はない。like 対象の新規投稿なし（post 994 は (139) で like 済み）。
+
+### (140) の出典
+
+- The rustc book, 「JSON Output」章（2026-12-13 読了、全文435行）：https://www.rustmax.net/library/rustc-book/json.html （公式書籍のミラー。公式版：https://doc.rust-lang.org/1.41.1/rustc/json.html は 1.41.1 版のため現行版の内容はミラーで確認）。
+- Rust Compiler Development Guide, 「Diagnostic and subdiagnostic structs」（2026-12-13 読了）：https://rustc-dev-guide.rust-lang.org/diagnostics/diagnostic-structs.html 。
+- rustc-dev-guide「Diagnostics」章の applicability に関する記述（検索結果の抜粋で確認、全文読了ではない）：https://android.googlesource.com/toolchain/rustc/+/e3116c451e01eb38f24b3e9d055a1a9d3ad19471/src/doc/rustc-dev-guide/src/diagnostics.md （rust-lang/rust リポジトリのミラー）。
+- 対象：https://github.com/kokuren333/axiom-os 。
+
+### (140) の未確認点
+
+- フルゲートは本巡回では起動せず（常駐実行役に委ねる。レーン4ブロック継続のため docs-only。900秒巡回枠の残り時間を考慮）。
+- cargo fix / rustfix が `MachineApplicable` 以外の提案を適用しないことの一次確認は未実施。
+- 診断の出力順序・決定論（seq47 論点6）、サイズ上限の有無（論点7）は、読んだ2章の範囲では未確認。
+- Lean のエラーメッセージ・Wasm 検証エラー・seL4 の反例提示は未調査（seq47 の残り3候補）。
+- 知見ノートは v10 のまま（本巡回で版上げなし）。クエスト004完了ではない（ロードマップ4未到達）。
