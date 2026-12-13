@@ -321,3 +321,346 @@ theorem wideningRehold106 :
 #print axioms wideningRehold106
 #print axioms boundReholdNarrow_refused_unchanged
 #print axioms boundReholdNarrow_accepted_gen
+
+/- Re-hold under a narrower bound can discard the only resumable slot.
+   Compare unconditional replacement, a post-suspension fit check and
+   a preflight peak check. This sequential model proves accounting and
+   at-most-once completion, not progress or product integration. -/
+namespace ReholdAudit
+open AxiomLang
+set_option maxHeartbeats 4000000
+inductive Mode | any | post | pre deriving DecidableEq
+structure S where
+  h : Option BoundHeld := none
+  g : Nat := 0
+  b : Nat := 9
+  closed : Bool := false
+  deriving DecidableEq
+
+def fit (h : BoundHeld) (b : Nat) :=
+  decide ((h.stack.length : Int) + peakDepth h.code ≤ b)
+def Good (c : List Instr) (s : S) :=
+  ∀ h, s.h = some h → fit h s.b = true ∧
+    boundHold s.b c h.used = some h
+
+structure Out where
+  s : S
+  why : String
+  u : Nat := 0
+  deriving DecidableEq
+
+def run (m : Mode) (c : List Instr) (s : S) (b q : Nat) : Out :=
+  match execPartial b [] q c [] with
+  | .done _ u => ⟨{s with h := none, closed := true},"done",u⟩
+  | .trapped _ u => ⟨s,"trap",u⟩
+  | .suspended r a u =>
+    let h : BoundHeld := ⟨r,a,u⟩
+    if m = .post ∧ fit h b = false then ⟨s,"unfit",u⟩
+    else ⟨⟨some h,s.g+1,b,false⟩,"held",u⟩
+
+def req (m : Mode) (c : List Instr) (s : S)
+    (fuel g b : Nat) (op : Option (List Instr × Nat)) : Out :=
+  if s.closed then ⟨s,"closed",0⟩
+  else if g ≠ s.g then ⟨s,"stale",0⟩
+  else match op with
+  | some (d,q) =>
+    if d ≠ c then ⟨s,"code",0⟩
+    else if b > s.b then ⟨s,"wide",0⟩
+    else if q > fuel then ⟨s,"budget",0⟩
+    else if m = .pre ∧ peakDepth c > (b : Int) then
+      ⟨s,"peak",0⟩
+    else run m c s b q
+  | none =>
+    match s.h with
+    | none => ⟨s,"empty",0⟩
+    | some h =>
+      if b ≠ s.b then ⟨s,"stamp",0⟩
+      else if !fit h b then ⟨s,"fit",0⟩
+      else if h.code.length > fuel then ⟨s,"budget",0⟩
+      else match execPartial b [] h.code.length h.code h.stack with
+      | .done _ u =>
+        ⟨{s with h := none, closed := true},"done",u⟩
+      | .trapped _ u => ⟨s,"trap",u⟩
+      | .suspended _ _ u => ⟨s,"short",u⟩
+
+theorem exactQ (b q : Nat) (c : List Instr) (a : List Value) :
+    ∀ r t u, execPartial b [] q c a = .suspended r t u →
+      u = q := by
+  induction q generalizing c a with
+  | zero => cases c <;> simp [execPartial]
+  | succ q ih =>
+    cases c with
+    | nil => simp [execPartial]
+    | cons i c =>
+      intro r t u e
+      rw [execPartial] at e
+      split at e
+      · contradiction
+      · split at e <;> try contradiction
+        rename_i _ k
+        cases e
+        exact congrArg Nat.succ (ih c _ _ _ _ k)
+
+def Safe (c : List Instr) (s : S) (f : Nat) (o : Out) :=
+  Good c o.s ∧ o.s.b ≤ s.b ∧ f - o.u + o.u = f ∧
+  (o.why = "done" ↔ o.s.closed = true ∧ s.closed = false) ∧
+  (s.closed = true → o.s = s ∧ o.u = 0)
+
+theorem holdSafe (c s f b q) (ok : Good c s)
+    (live : s.closed = false) (le : b ≤ s.b) (hq : q ≤ f) :
+    Safe c s f (run .post c s b q) := by
+  have hu := Nat.le_trans (execPartial_used_le b [] q c []) hq
+  unfold run
+  split <;> rename_i e <;> rw [e] at hu <;>
+    simp only [Partial.used] at hu
+  · simp [Safe, Good, live, Nat.sub_add_cancel hu]
+  · simp [Safe, ok, live, Nat.sub_add_cancel hu]
+  · have eq := exactQ b q c [] _ _ _ e
+    subst q
+    dsimp
+    split
+    · simp [Safe, ok, live, Nat.sub_add_cancel hu]
+    · rename_i hf
+      simp at hf
+      simp [Safe, Good, le, live, Nat.sub_add_cancel hu,
+        hf, boundHold, e]
+
+theorem safe (c s f g b op) (ok : Good c s) :
+    Safe c s f (req .post c s f g b op) := by
+  unfold req
+  split
+  · simp [Safe, ok]
+  · rename_i hl
+    simp at hl
+    split
+    · simp [Safe, ok]
+    · split
+      · split
+        · simp [Safe, ok]
+        · split
+          · simp [Safe, ok]
+          · split
+            · simp [Safe, ok]
+            · simp only [reduceCtorEq, false_and, ↓reduceIte]
+              apply holdSafe _ _ _ _ _ ok hl <;> omega
+      · split
+        · simp [Safe, ok]
+        · rename_i h _
+          split
+          · simp [Safe, ok]
+          · split
+            · simp [Safe, ok]
+            · split
+              · simp [Safe, ok]
+              · have hu := Nat.le_trans
+                  (execPartial_used_le b [] h.code.length
+                    h.code h.stack)
+                  (show h.code.length ≤ f by omega)
+                split <;> rename_i e <;> rw [e] at hu <;>
+                  simp only [Partial.used] at hu
+                · simp [Safe, Good, hl, Nat.sub_add_cancel hu]
+                all_goals
+                  simp [Safe, ok, hl, Nat.sub_add_cancel hu]
+#print axioms safe
+
+abbrev Request := Nat × Nat × Option (List Instr × Nat)
+def totals (c : List Instr) (s : S) (f : Nat) :
+    List Request → Nat × Nat × Nat
+  | [] => (f,0,0)
+  | (g,b,x)::xs =>
+    let o := req .post c s f g b x
+    let t := totals c o.s (f-o.u) xs
+    (t.1,t.2.1+o.u,t.2.2 + if o.why = "done" then 1 else 0)
+
+theorem many (c s f xs) (ok : Good c s) :
+    let t := totals c s f xs
+    t.1+t.2.1 = f ∧ t.2.2 + s.closed.toNat ≤ 1 := by
+  induction xs generalizing s f with
+  | nil => cases e : s.closed <;> simp [totals]
+  | cons x xs ih =>
+    obtain ⟨g,b,x⟩ := x
+    generalize e : req .post c s f g b x = o
+    have h := safe c s f g b x ok
+    rw [e] at h
+    obtain ⟨v,_,pay,d,z⟩ := h
+    have a := ih o.s (f-o.u) v
+    simp only [totals,e]
+    split
+    · rename_i he
+      obtain ⟨l,r⟩ := d.mp he
+      simp [l] at a
+      simp [r]
+      omega
+    · cases k : s.closed
+      · simp
+        omega
+      · rw [(z k).1] at a
+        simp [k] at a
+        simp
+        rw [(z k).1]
+        omega
+#print axioms many
+
+def raw : Raw := .add (.litInt 0) (.litInt 3)
+def C : List Instr := [.pushInt 0,.pushInt 3,.add]
+def entry : Bool := Id.run do
+  let some bs := sessionBootRaw raw | return false
+  let [p] := bs.rs.st.ready | return false
+  let (st,u) := runBootSession 1 1 3 bs
+  let [r] := st.ready | return false
+  let a := boundReholdNarrow 9 p.code 1 ⟨none,0,9,0,0⟩
+  let y := boundReholdNarrow 1 p.code 1 a
+  let h : BoundHeld := ⟨r.code,r.stack,u⟩
+  return decide (raw.weight = 6 ∧ p.code = C ∧ p.maxStack = 9 ∧
+    p.env = [] ∧ p.stack = [] ∧ h = ⟨C.drop 1,[.int 0],1⟩ ∧
+    a = ⟨some h,1,9,0,0⟩ ∧ y = ⟨some h,2,1,0,0⟩ ∧
+    boundReholdNarrow 1 C 2 a = a ∧
+    boundDoneValue (boundResumeChecked a 1 9).2 =
+      some ([.int 3],3) ∧
+    peakDepth h.code = 1 ∧ peakDepth C = 2) &&
+    (boundResumeChecked y 2 1).2.isNone &&
+    (boundResumeChecked y 1 9).2.isNone
+
+theorem actual : entry = true := by decide
+example : execPartial 1 [] 2 C [] =
+    .trapped .stackOverflow 2 := by rfl
+example : execPartial 2 [] 3 C [] =
+    .done [.int 3] 3 := by rfl
+example : step 1 [] (.pushInt 3) [.int 0] =
+    .error .stackOverflow := by rfl
+
+def H (g b q : Nat) : Request := (g,b,some (C,q))
+def R (g b : Nat) : Request := (g,b,none)
+abbrev Row := String × Nat × Nat × Nat × Bool
+def rows (m : Mode) (s : S) (f : Nat) :
+    List Request → List Row
+  | [] => []
+  | (g,b,x)::xs =>
+    let o := req m C s f g b x
+    (o.why,o.u,o.s.g,o.s.b,o.s.closed) ::
+      rows m o.s (f-o.u) xs
+
+def start := (req .post C {} 1 0 9 (some (C,1))).s
+def old (w : String) (u : Nat := 0) : Row := (w,u,1,9,false)
+def finish : Row := ("done",2,1,9,true)
+def trial (m : Mode) (q f : Nat) :=
+  rows m start f [H 1 1 q,R 2 1,R 1 9]
+
+set_option synthInstance.maxSize 4096
+
+theorem matrix :
+    rows .post {} 1 [H 0 9 1] = [old "held" 1] ∧
+    trial .any 1 3 =
+      [("held",1,2,1,false),("fit",0,2,1,false),
+       ("stale",0,2,1,false)] ∧
+    trial .post 1 3 = [old "unfit" 1,old "stale" 0,finish] ∧
+    trial .post 2 4 = [old "trap" 2,old "stale" 0,finish] ∧
+    trial .any 2 4 = trial .post 2 4 ∧
+    trial .pre 1 2 = [old "peak" 0,old "stale" 0,finish] ∧
+    trial .pre 2 2 = trial .pre 1 2 ∧
+    trial .post 1 2 =
+      [old "unfit" 1,old "stale" 0,old "budget" 0] ∧
+    trial .post 2 1 =
+      [old "budget" 0,old "stale" 0,old "budget" 0] ∧
+    trial .post 0 2 = [old "unfit" 0,old "stale" 0,finish] ∧
+    trial .any 0 2 =
+      [("held",0,2,1,false),("fit",0,2,1,false),
+       ("stale",0,2,1,false)] ∧
+    trial .pre 0 2 = trial .pre 1 2 := by decide
+
+def controls (m : Mode) : Bool :=
+  decide (rows m start 3 [H 1 2 1,R 1 9,R 2 2] =
+    [("held",1,2,2,false),("stale",0,2,2,false),
+     ("done",2,2,2,true)] ∧
+    rows m start 3 [H 1 2 2,H 2 3 1,R 2 9,R 2 2] =
+    [("held",2,2,2,false),("wide",0,2,2,false),
+     ("stamp",0,2,2,false),("done",1,2,2,true)] ∧
+    rows m start 3 [H 1 2 3,R 1 9,H 1 9 1] =
+    [("done",3,1,9,true),("closed",0,1,9,true),
+     ("closed",0,1,9,true)] ∧
+    rows m start 2 [H 1 2 0,H 2 2 0,R 3 2] =
+    [("held",0,2,2,false),("held",0,3,2,false),
+     ("budget",0,3,2,false)] ∧
+    rows m start 2
+      [(1,2,some ([.pushInt 3,.pushInt 0,.add],1)),R 1 9] =
+    [old "code" 0,finish])
+
+example : [Mode.any,.post,.pre].all controls = true := by decide
+
+def bad : List Instr := [.pushInt 0,.add]
+example :
+    let t := req .post bad {} 1 0 2 (some (bad,1))
+    t.why = "held" ∧
+      (req .post bad t.s 1 1 2 none).why = "trap" := by decide
+
+example : execPartial 2 [] 1 [.add] [.int 0] =
+    .trapped .stackUnderflow 1 := by rfl
+
+def capped (n f : Nat) (xs : List Request) :=
+  rows .post start f (xs.take n)
+def seq := [H 1 1 1,R 2 1,R 1 9]
+
+example :
+    capped 2 3 seq = [old "unfit" 1,old "stale" 0] ∧
+    capped 3 3 seq = capped 4 3 seq ∧
+    capped 3 3 seq = trial .post 1 3 ∧
+    trial .post 1 4 = trial .post 1 3 ∧
+    trial .post 2 3 =
+      [old "trap" 2,old "stale" 0,old "budget" 0] ∧
+    trial .post 2 2 = trial .post 2 3 ∧
+    trial .post 2 5 = trial .post 2 4 ∧
+    rows .post start 3 [H 1 1 1,R 1 9,R 2 1] =
+      [old "unfit" 1,finish,("closed",0,1,9,true)] ∧
+    rows .post start 3 [H 1 2 0,R 2 2] =
+      [("held",0,2,2,false),("done",3,2,2,true)] ∧
+    rows .post start 2 [H 1 2 3,R 1 9] =
+      [old "budget" 0,finish] ∧
+    rows .post start 3 [H 1 2 1,H 2 2 1,R 3 2] =
+      [("held",1,2,2,false),("held",1,3,2,false),
+       ("budget",0,3,2,false)] := by decide
+
+def zero : Raw := .add (.litInt 0) (.litInt 0)
+def Z : List Instr := [.pushInt 0,.pushInt 0,.add]
+
+example : zero.weight = 3 ∧
+    (sessionBootRaw zero).map
+      (fun bs => bs.rs.st.ready.map (·.code)) = some [Z] ∧
+    (req .post Z (run .post Z {} 9 1).s 1 1 1
+      (some (Z,1))).why = "unfit" := by decide
+
+example : start = ⟨some ⟨C.drop 1,[.int 0],1⟩,1,9,false⟩ ∧
+    Good C start := by
+  constructor
+  · decide
+  · simp [Good,show start.h =
+      some ⟨C.drop 1,[.int 0],1⟩ by decide]
+    all_goals decide
+
+#print axioms matrix
+#print axioms actual
+
+theorem refused (c s f g b d q) (h : d ≠ c ∨ s.b < b) :
+    let o := req .post c s f g b (some (d,q))
+    o.s = s ∧ o.u = 0 := by
+  unfold req
+  dsimp
+  grind
+
+theorem billed (c s b q) :
+    (run .post c s b q).u =
+      (execPartial b [] q c []).used := by
+  unfold run
+  cases e : execPartial b [] q c [] <;> simp [Partial.used]
+  split <;> rfl
+
+example : trial .any 1 4 = trial .any 1 3 ∧
+    trial .pre 1 4 = trial .pre 1 2 ∧
+    trial .pre 2 4 = trial .pre 2 2 ∧
+    rows .post start 4 [H 1 2 4] =
+      [("done",3,1,9,true)] ∧
+    rows .post start 3 [H 1 2 4] =
+      [old "budget" 0] := by decide
+
+#print axioms refused
+#print axioms billed
+end ReholdAudit
