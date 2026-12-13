@@ -53,8 +53,13 @@ open AxiomProofs.AddTreeLength
     Scope: addition trees only (`AddTreeExpr`), closed
     environments, `.int`/`.nat` leaves. No `src/` change, no
     verifier or trust-boundary change. No `sorry` / `admit`.
-    Item 100 is CLOSED by this file (the general peak theorem
-    for addition trees is now proved in both directions).
+    Item 100 is CLOSED by this file together with
+    `tests/PeakTrapBelow.lean` (lane 2 round 99): this file proves
+    the completes-at-peak half; `PeakTrapBelow` proves the
+    `.stackOverflow`-at-peak-minus-one half
+    (`addTree_traps_at_peak_minus_one`). (Lane 4 (149) §2 correction
+    received: at round 98 the CLOSED wording was premature — the
+    `.stackOverflow` half was still open; round 99 closes it.)
 -/
 
 /-- The product stack budget equals dot's peak formula on

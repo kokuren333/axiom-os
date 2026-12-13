@@ -806,5 +806,13 @@
       "Classical.choice",
       "Quot.sound"
     ]
+  },
+  {
+    "claim": "General .stackOverflow-at-peak-minus-one theorem for addition trees — closes unverified item 100 (lane 2 round 99, tests/PeakTrapBelow.lean): (1) exec_addtree_cases — execution of an addition tree's compiled code is fully determined by the budget s.length + treePeak r against the cap m: with room it completes with the tree value using exactly code.length fuel; without room it traps with .stackOverflow and no other trap is possible (add-tree code is .int/.nat pushes and .add on two .ints, so the only error a step can produce is the cap guard .stackOverflow). Proved by induction on AddTreeExpr, composing the two subtrees with the product exec_append. (2) exec_trap_execPartial — the trap direction of the exec/execPartial correspondence (mirror of round 98 exec_done_execPartial): an exec trap is an execPartial trap with the same kind. (3) addTree_traps_at_peak_minus_one — for every addition tree, peakDepth code = treePeak r (lane 1 round 104) AND execPartial (treePeak r - 1) [] code.length code [] = .trapped .stackOverflow u, assembled from (1) + (2). Together with round 98 addTree_completes_at_peak, item 100's two halves are both proved for arbitrary addition trees: completes at peak, traps .stackOverflow at peak - 1. Pins through the general theorem: D ((1+2)+(3+4)) traps at cap 2 on the 5th instruction (used fuel 5); C (8 ones) and A (7 ones) trap at cap 1; left-associated (1+1)+1 traps at cap 1. Lean 4.36.0, lake env lean tests/PeakTrapBelow.lean exit 0, no warnings; axioms [propext, Quot.sound]. Scope: addition trees only; extension beyond addition (sub/mul/ite/var/load) and the admission-time bound check (R72-1, item 81) stay open. No src/ change, no verifier or trust-boundary change.",
+    "theorem": "PeakTrapBelow.exec_addtree_cases, PeakTrapBelow.exec_trap_execPartial, PeakTrapBelow.addTree_traps_at_peak_minus_one, PeakTrapBelow.peak_trap_D, PeakTrapBelow.peak_trap_C, PeakTrapBelow.peak_trap_A, PeakTrapBelow.peak_trap_left3, PeakTrapBelow.peak_trap_below99",
+    "axioms": [
+      "propext",
+      "Quot.sound"
+    ]
   }
 ]
