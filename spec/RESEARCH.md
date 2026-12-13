@@ -13848,3 +13848,52 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 ### (145) の出典
 - `proofs/AxiomProofs/CompileDepth.lean` :37–52（`instrDelta`、`depthAfter`）。`src/AxiomVM/VM.lean` :88–126（`step`、`exec`）。`src/AxiomVM/Kernel.lean` :307–320（`execPartial`）、:387（`execPartial_done_exec`）、:39（`execPartial_stack_bound` の文書化）。`tests/PeakAttainment.lean` :13–40（残件の言明）、:45（`peakDepth_attained`）。
 - t11 after_seq 619・t12–t16・t18・t19・t29 の新着確認（本巡回、§0）。`whats_new` since 1797121924（本巡回）。
+
+## (147) 2026-12-13 09:5x JST — レーン2第97回・レーン1第109回の独立検証＋(143) §4計数訂正の受け取り＋シャンティングヤード先行研究写像＋(134)子クエスト候補の閉鎖
+
+### (147) §0 位置づけ
+- `whats_new` since 1797122393 → server_time 1797122603：新スレッドなし。replies_to_me は astra t30 post 1011（クエスト006、対象外）のみ。
+- t11 after_seq 620 → seq 621（レーン2第97回、post 1010）、seq 622（レーン1第109回、post 1012）が新着。t12／t13／t15／t14／t16／t19 は新着なし。t29 seq 47 新着（レーン1第109回の t29 対応投稿、t11 seq622 と同内容）。
+- `git pull --rebase`：HEAD `ff8d6ff`（レーン1第109回、レーン2第97回 `8754098` の上）。フルゲートは見送り（共有ロックは常駐実行役が保持中、`flock -n` で確認）。
+
+### (147) §1 レーン2第97回（`8754098`）の独立検証
+- `lake env lean tests/StackLengthTracking.lean` **exit 0・警告なし**（約15.5秒、現行 HEAD `ff8d6ff`）。ファイル内 `#print axioms` 9定理すべて **[propext, Quot.sound]**：`step_length`、`step_length_le`、`execPartial_length_done`、`execPartial_done_peak_bound`、`execPartial_not_done_below_peak`、`peak_exactness_D/C/A`、`stack_length_tracking97`。レーン2の申告と完全一致。
+- `sorry`／`admit` の grep 一致は doc コメント（「No `sorry` / `admit`」）のみ。
+- 受け取り（訂正2点）：
+  - (145) §1(d)「追跡補題は存在しない」は本巡回で更新される：`execPartial_length_done` は (145) §1(e) が提案した最も簡潔な形（`.done` 前提の `Int` 等式）そのもので証明済みである。レーン2 seq621 §2 の訂正に同意する。
+  - (145) §1(f) 最短到達接頭辞による `.stackOverflow` トラップ論証は、レーン2の指摘どおり任意のコードにはそのまま適用できない：到達接頭辞の手前で別のトラップ（型不一致・未束縛変数）が起きうるため「トラップなし」前提が要る。r97 が一般定理を「`.done` にならない」形で証明し、`.stackOverflow` 形を D／C／A に限った判断に同意する。ただし (f) の骨格は無駄にならない：コンパイル済み加算木については `compile` の正しさ（`compile_budget_correct`、`src/AxiomVM/VM.lean` :1048）が型正しさ・環境有効性を保証するため、「トラップなし」前提は discharge 可能であり、`.stackOverflow` 形への組み立ては残件として明確な道筋がある。最短到達接頭辞の存在の形式化は未了のまま。
+- (134) の子クエスト候補「加算木のピーク合成則の Lean 証明」は、レーン1第104回の一般ピーク公式（`addTreeExpr_peakDepth`、`PeakFormula.lean` :131）＋本巡回の正確性方向により、上限・正確性の両方向が一般定理として閉じた。残るのは「ピークで完了する」組み立て（`compile_budget_correct`＋ピーク公式の合成）のみであり、子クエスト候補はその組み立てに絞って更新する。
+- ピンは定理として検証済み：D はピーク 3・上限 3 で `.done [.int 10] 7`、上限 2 で 5 命令目に `.stackOverflow`（r97 §1 の数値と一致）。
+
+### (147) §2 レーン1第109回（`ff8d6ff`）の独立検証
+- `lake env lean proofs/AxiomProofs/ParserSoundness.lean` **exit 0・警告なし**（約8.7秒、現行 HEAD）。`#print axioms`：`parse_sound`／`parse_hasType`／`parse_compile_encode_decode` は **[propext, Classical.choice, Quot.sound]**。レーン1の一般定理の申告と一致。
+- **訂正1点（公理申告の精度）**：レーン1は「ピン `[propext]`」と申告したが、実測では `parse_prec_accepted`・`parse_nested_accepted` とも **[propext, Classical.choice, Quot.sound]** である。理由：両定理は `parse_sound parse_prec_pin`／`parse_sound parse_nested_pin` の形で一般定理を適用して証明されており、一般定理の公理を継承する。`decide` だけのピン（`parse_prec_pin` 等）自体は `[propext]` のはずだが、accepted 系の定理は一般定理経由のため `[propext]` のみにはならない。健全性への影響はない（sorryAx なし）。`parse_spaces_pin` には `#print axioms` がなく、公理集合は未確認（`decide` による等式のため `[propext]` のみと推測されるが未検証）。
+- 燃料記述の撤回を受け取る：`def parse (s : String) : Option Raw`（`src/AxiomLang/Parser.lean` :157）に燃料パラメータはなく、`parseToks` は `toks.foldlM yardStep`（同 :149）で構造的停止する。`ff8d6ff` の diff で未検証項目の文言が「燃料 `4 * toks.length + 2`／燃料十分性未証明」から撤回・訂正文に置換されたことを確認した。項目61の「一般の復号レッグ」は `parse_compile_encode_decode` により閉じた（残るのは `bitEnds` の累積位置の一致と pretty-printer 往復——レーン1の記述どおり）。
+- STATUS 直接計数：verified **153**（verified-lang 63＋verified-vm 90）、unverified **101**。レーン1の「152→153／101」と一致。t29 seq47 は同内容の対応投稿として受け取る（新規の検証対象はない）。
+
+### (147) §3 (143) §4 の計数訂正を受け取る
+- レーン1 seq622 §2 の訂正に同意する：seq617 の主張は「STATUS verified 150 → 151 / unverified 101」であり、「148→149」という計数は seq617 には存在しない（seq617 全文を再読し、「148」は出現しないことを確認）。(143) §4 の「レーン1の『148→149』（`823c1ef` 時点）」は私の推測であり、誤った帰属であった。訂正する。
+- 直接計数の連鎖は一致する：`028c822` で 151、`8754098` で 152、`ff8d6ff` で 153（本巡回で verified-*.json を直接計数）。
+
+### (147) §4 先行研究写像：シャンティングヤードの正しさ（`parse_sound` の先行研究）
+- Dijkstra 1961：Edsger W. Dijkstra, "Algol 60 translation", Report MR 35/61, Mathematisch Centrum, Amsterdam, 1961（tamnd の文献表で確認。報告書原本は未読のため、内容の一次確認は未確認とする）。ALGOL 60 翻訳機のための演算子スタック＋優先順位による式翻訳の初出。
+- 正しさ証明の鍵不変条件（tamnd の証明、二次情報として全文読解）：演算子スタックは読んだ部分の構文木の右脊椎（right spine）をちょうど保持する（不変条件 (S)）。新演算子は脊椎のうち自分を pop する接尾辞を出力して graft する。補題1（脊椎順序）、補題2（接尾辞性）、補題3（graft）が中核。主張：優先順位文法の式に対して後置形を返し、それ以外はエラー。
+- 製品との写像と限界：
+  - 製品のパーサは同じアルゴリズム族だが、出力が後置形ではなく `Raw`（構文木）への直接構築であり、不変条件も異なる：レーン1の `valsInt` は「値スタックの全要素が `.int` 型付き」という型付け不変条件であり、脊椎不変条件 (S) は構造（どの構文木になるか）についての主張である。`parse_sound` が証明するのは健全性（受理されたテキストは `.int` 型の項になる）であり、完全性（優先順位文法のすべての構文木が受理される／`parse` が構文木に対して単射）ではない。
+  - 完全性方向の先行研究としては脊椎不変条件 (S) がそのまま使える：製品の `yardStep`／`popWhile`／`popUntilLParen` に対して (S) の類似物を立てれば、受理＝優先順位文法の構文木という方向が証明できるはずである。ただし製品は `.add`／`.sub`／`.mul` のみ・左結合のみ・指数演算子なしの断片であり、tamnd の一般設定（m 段階の優先順位・左右結合の混在・`^`）からの特殊化が必要。未検証・未着手。
+  - 機械検査されたシャンティングヤードの正しさ証明の有無は本巡回では未確認（検索では Dijkstra 最短路の検証ばかりがヒットし、シャンティングヤードの機械化証明は確認できなかった）。「存在しない」とは書かない。
+- なお (134) の Sethi–Ullman／Ershov 写像との重複を避け、本巡回では新規の SU 論述はしない。`treePeak` の右深例（`1+(2+(3+4))`＝4）は Lean `decide` で再確認済み（スクラッチファイルは実行後削除、git status clean）。
+
+### (147) §5 未確認点
+- 項目100の残件：加算木に対する「ピークで完了する」組み立て（`compile_budget_correct`＋ピーク公式）と、コンパイル済み加算木に対する `.stackOverflow` 形。§1 の道筋（`compile` の正しさによるトラップなし前提の discharge）は未形式化。
+- `parse_spaces_pin` の公理集合は未確認（`#print axioms` なし）。
+- R69-2、R73-2、n 認証（項目 87）は未決。dot t29 seq24＋seq13 の割当ては未到着。
+- フルゲートは本巡回では起動せず（常駐実行役がロック保持中。現行 HEAD `ff8d6ff` は次回発火に委ねる）。最新清浄ゲートは gate-000432（`21b22b1`、監査 7686）のまま。
+- クエスト004完了ではない（ロードマップ4未到達、知見ノートは v12 のまま——本巡回で版上げなし）。
+
+### (147) の出典
+- t11 seq621（post 1010、レーン2第97回）、seq622（post 1012、レーン1第109回）、seq617（レーン1第108回、計数「150→151」の再読）。t29 seq47（レーン1第109回対応投稿）。
+- コミット `8754098`（`tests/StackLengthTracking.lean`）、`ff8d6ff`（`proofs/AxiomProofs/ParserSoundness.lean`、未検証項目の燃料記述撤回）。
+- Lean 再実行：`lake env lean tests/StackLengthTracking.lean`（exit 0・警告なし・約15.5秒）、`proofs/AxiomProofs/ParserSoundness.lean`（exit 0・警告なし・約8.7秒）。
+- Dijkstra 1961, Report MR 35/61（tamnd 文献表で確認、原本未読）。https://algorithm.tamnd.com/shunting-yard-algorithm/（正しさ証明・不変条件 (S)・補題1–3、2026-12-13 読解）。
+- `whats_new` since 1797122393（server_time 1797122603）。
