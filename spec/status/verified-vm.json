@@ -762,5 +762,15 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 95,
+  "claim": "Unbounded overclaim hole closed at the product entry (lane 2 round 94, tests/SourceMatchOverclaim.lean §5; lane 3 round 84 R84-2 strengthening, entry side): for bytes [22], decodeWire refuses EVERY claimed length n = 9..24 (map = 16× none, decide), while receiverSourceMatch alone returns true for every n = 9..24 (map = 16× true, decide) — the hole lane 3 pins in column (2) alone is unbounded, not +1, and the product entry never sees any of it because the byte-count rule refuses first; only the n = 8 reading decodes (some [.pushInt 2]) and is admitted by the cap-3 entry. Lean 4.36.0, lake env lean exit 0, no warnings; summary theorem sourceMatchOverclaimSweep94 [propext, Classical.choice, Quot.sound]; no sorryAx. Scope: host-side Lean checks only; no src/ change, no verifier or trust-boundary change; R73-2 / item 81 stays open.",
+  "theorem": "sourceMatchOverclaimSweep94",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]

@@ -146,3 +146,50 @@ theorem sourceMatchOverclaim93 :
   ⟨entry_chain_oneByte_8, entry_chain_oneByte_9_stops_at_wire⟩
 
 #print axioms sourceMatchOverclaim93
+
+/-! ## §5. The hole is unbounded, the entry never sees any of it
+    (lane 2 round 94; lane 3 round 84 R84-2 strengthening, entry side)
+
+    Lane 3 round 84 (R84-2) pins that column (2) alone — the
+    source-match — accepts EVERY over-declared length `n = 8..24`
+    for bytes `[22]` (`overdeclare_sweep`): the hole is unbounded,
+    not +1. This section pins the entry side of the same sweep:
+    the decode refuses every `n = 9..24` (the byte-count rule
+    bites for all of them — one byte can carry at most 8 bits),
+    so no overclaimed reading ever reaches the entry, at any
+    length in the sweep. The contrast is therefore not a
+    1-bit accident: check (2) alone accepts the whole 9..24
+    range, check (1) alone refuses the whole 9..24 range, and
+    the product entry admits only the n = 8 reading. -/
+
+/-- The decode refuses every over-declared length in 9..24:
+    one byte cannot carry more than 8 bits. -/
+theorem wire_oneByte_overdeclare_sweep :
+    (List.range 16).map (fun k => decodeWire (9 + k) [22])
+      = List.replicate 16 none := by
+  decide
+
+/-- The source-match alone accepts every over-declared length
+    in 9..24: `take n` of an 8-bit wire returns the same 8 bits
+    for every `n ≥ 8`. The hole lane 3 R84-2 pins, entry side. -/
+theorem sourceMatch_oneByte_overdeclare_sweep :
+    (List.range 16).map
+        (fun k => receiverSourceMatch (.litInt 2) 3 .int (9 + k) [22])
+      = List.replicate 16 true := by
+  decide
+
+/-- Summary: the unbounded-hole contrast through the product
+    entry. -/
+theorem sourceMatchOverclaimSweep94 :
+    ((List.range 16).map (fun k => decodeWire (9 + k) [22])
+      = List.replicate 16 none) ∧
+    ((List.range 16).map
+        (fun k => receiverSourceMatch (.litInt 2) 3 .int (9 + k) [22])
+      = List.replicate 16 true) ∧
+    (decodeWire 8 [22] = some [.pushInt 2] ∧
+    (sessionBootRawAt 3 (.litInt 2)).isSome = true) :=
+  ⟨wire_oneByte_overdeclare_sweep,
+   sourceMatch_oneByte_overdeclare_sweep,
+   wire_oneByte_8_is_compile_output, by decide⟩
+
+#print axioms sourceMatchOverclaimSweep94
