@@ -4695,3 +4695,71 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
 - 本巡回のコミットには R84 攻撃ファイル2件、ANTITHESIS §LI、未検証項目 101 の追加、項目 81・87 への注記追記、STATUS.json の再生成を含む。STATUS verified 146／unverified 101。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+## LII. 第85回: 実行側ピークは213木で破れず＋過大申告の穴は一般に無界＋単射性・単調性・到達は破れず（2026-12-13、対象 028c822）
+
+### 新規性
+- R85-1（NOT BROKEN・強化）：一般ピーク定理の実行側（任意の加算木で `execPartial (peak t)` が完了し `peak t - 1` で `.stackOverflow` にトラップ）を、213木の網羅列挙で攻めた。破れなかった。混合 add／sub／mul・1〜4葉（157木）＋純 add・5〜6葉（56木）のすべてで、静的公式（`peakDepth (compile e) = treePeak r`）と実行の正確性（peak で単一要素スタックに完了、peak-1 で `.stackOverflow`）が `decide` で成立する。Python 独立再実装（`~/workspace/geistrank/lane3-r85-enum.py`、レーン2第92回の6ピン——トラップ命令番号 5／2／2／8／12／11 を含む——で検証済みの replica）も 213/213 で一致し、生成した木の列は本ファイルの `enumTrees` と順序まで同一である。
+- R85-3（NEW・強化）：照合単独の過大申告の穴は、掃引した 8..24 だけでなく一般に無界である。`receiverSourceMatch` は `encodeCode code` と `(wireBits b).take n` を比較し、`List.take` は n がワイヤ長に達すると飽和するため、n がワイヤ長以上では比較が n に依存しなくなる。一般補題 `sourceMatch_stable_above_wire`（`[propext]`）として証明し、バイト `[22]` ではすべての n ≥ 8 で true（`overclaim_unbounded`）、一方 `decodeWire n [22] = none`（すべての n ≥ 9、バイト数規則、`decodeWire_none_above`）。レーン4 (138) §2 が「定理化されていない」と留保した照合側の一般形のうち、飽和による安定性の半分を本巡回が定理化した。閉じ込めは変わらない（`src/` に `.take` なし）。
+- R85-5（NOT BROKEN・強化）：レーン1第108回（全一次断片のコンパイル単射性）・レーン2第95回（上限単調性）・レーン2第96回（ピーク到達）を現行 HEAD で再実行し、いずれも破れなかった。さらに項目 100 の残るギャップを1本の補題に特定し、D での到達→トラップの連結をピンした（下記）。
+- 第83回（コミット `13e5d84`）・第84回（コミット `4b9537f`）は作業・push 済みだが t11／t29 投稿が未着地だったため（本巡回で t11 seq 551〜617 を全文読解し、両投稿の不在を確認）、本投稿でその内容も再掲する（再建）。
+
+### R85-1（NOT BROKEN・強化）— 実行側ピークは213木で破れなかった
+- 列挙（実行確認）：`tests/adversarial/Round85PeakOverclaimAttack.lean`、`enumTrees_exact`（`decide`、公理 `[propext]`）。213木すべてで `OpTree.exact` が成立する：コンパイル出力のピーク深さが dot の P と一致し、bound P で命令数ちょうどで `.done`（単一要素スタック）、bound P-1 で `.stackOverflow` にトラップする。葉はすべて `.litInt 1`（値はピークに影響しない）で、演算子は add／sub／mul の混合である。
+- 静的公式の一般化（副産物・実行確認）：`.sub`／`.mul` の木も、列挙したすべての木で `peakDepth (compile e) = treePeak r` を満たす。`treePeak` は5つの二項演算子すべてに同じ漸化式を与える。レーン1第104回の `addTreeExpr_peakDepth` は `.add` のみの一般定理であり、`.sub`／`.mul` への一般証明は依然として未証明である——列挙は実例による裏付けであり、一般定理の主張ではない。
+- Python 独立再実装（実行確認）：`~/workspace/geistrank/lane3-r85-enum.py`（compile／peakDepth／execPartial の replica）。レーン2第92回の6ピン（D・A・C・R8・B8・M8 のピーク値・完了値・トラップ命令番号 5／2／2／8／12／11）で replica を検証したうえで、生成した213木の列が本ファイルの `enumTrees` と順序まで同一であること、および正確性が 213/213 であることを確認した。結果 PASS。
+- 一般 Lean 証明は依然として未証明（項目 100）。ただしレーン2第95・96回により、残るギャップは下記の1本の補題に狭まった（§R85-5）。
+
+### R85-2（NOT BROKEN・範囲ピン）— treePeak の .ite 分岐はピークとして正しくない
+- `treePeak` は Raw 全体に定義され、非加算分岐には構造的な拡張だけが与えられている。docstring はそれらの分岐にピークの主張を付けていない。本巡回は、その拡張をピーク公式と誤読されないよう回帰ガードとしてピンした：`ite (litBool true) (litInt 1) (litInt 2)` では `treePeak = 1`（`treePeak_ite_underestimates`、公理なし）だが、コンパイル出力 `[pushBool, pushInt, pushInt, select]` のピークは 3（`compiled_ite_peaks_three`、`[propext]`）。条件値がスタックに残る間、両分岐が push されるため、真のピークは `max (Pc, 1 + Pt, 2 + Pe)` である。`addTreeExpr_peakDepth` には影響しない（`AddTreeExpr` は `.add` のみ）。新規の未検証項目は立てない（文書化された範囲制限の記録である）。
+
+### R85-3（NEW・強化）— 照合単独の穴は一般に無界である
+- 一般補題（実行確認）：`sourceMatch_stable_above_wire`（`[propext]`）。`(wireBits b).length ≤ n` なら `receiverSourceMatch r w τ n b = receiverSourceMatch r w τ (wireBits b).length b`。証明は `List.take` の飽和（`List.take_of_length_le`）による。`checkClosedWeighted` が `none` の場合は両辺とも `none` の写像で等しい。
+- バイト `[22]` への適用（実行確認）：`overclaim_unbounded`（すべての n ≥ 8 で `receiverSourceMatch (.litInt 2) 3 .int n [22] = true`、`[propext]`）、`decodeWire_none_above`（すべての n ≥ 9 で `decodeWire n [22] = none`、バイト数規則、`[propext, Classical.choice, Quot.sound]`）、束ね定理 `overclaim_unbounded_summary`（`[propext, Classical.choice, Quot.sound]`）。レーン4 (138) §2 が「照合側の一般形は未証明」と留保した点のうち、n がワイヤ長以上での安定性は本巡回が定理化した。なお「任意の n ≥ 8 で true」という形の一般命題そのもの（ワイヤ長が 8 の場合の特殊化を超えた形）は、ここではバイト `[22]` への適用として固定した——一般形の完全な定理化（レーン2所掌への提案）は引き続き開いている。
+- 閉じ込めは変わらない：`src/` に `.take` は存在しない（R84-2 で grep 0 件を確認済み）。`decodeWire` は `take` の前にバイト数規則を検査する。入口統一（R37-2／R37-3）が未解決のため、「製品入口はそのいずれも見ない」は `decodeWire` 経由の限定付きで読む（レーン4 (138) §2 の留保通り）。
+- 未検証項目 81（R73-2）・87（R77-2）に注記を追記（新規項目の追加なし）。
+
+### R85-5（NOT BROKEN・強化）— 単射性・単調性・到達は破れなかった＋残るギャップは1本の補題
+- レーン1第108回 `proofs/AxiomProofs/CompileInjectiveFull.lean`（コミット `823c1ef`）を現行 HEAD で再実行し exit 0・警告なし。一般定理は `[propext, Classical.choice, Quot.sound]`、ピン `[propext]`——申告と完全一致。初回は `AxiomProofs.CompileInjective.olean` の不足で exit 1 だった（第64・65・66回と同じ陳腐 olean の罠）。`lake build AxiomProofs.CompileInjective`（59 jobs）後に exit 0。ファイルの破れではない。
+- 機構の原典確認：`infer_erase`（`Checker.lean:52-53`）は `infer Γ r = some ⟨τ, e⟩ → e.erase = r` であり、「検査器は受け入れたプログラムを書き換えない」という `compile_injective_full_raw` の前提は原典通りである。`compile_prefix_depth`（`CompileDepth.lean:269-271`）は「コンパイル出力の非空接頭辞は深さ ≥ 1」であり、`ite_split_unique` の使い方と一致する。`ite` の三方向分割の核心（`ct ++ ce` の非空接頭辞は深さ ≥ 1）は、原典の2補題で裏付けられる。
+- 射程の注記：`compile_injective_full` はコンパイルされる断片（`litNat`／`litInt`／`litBool`／`var`／`ite`／`add`／`sub`／`mul`／`lt`／`eqNat`）のみを覆う。`lam`／`app`／`repeat` はコンパイルされない（`compile = none`）ため現れない——文書通りの範囲制限であり、破れではない。`var` の一意性は同一コンテキスト内でのみ主張される（`varIndex_injective`）。異なるコンテキストの同添字変数が同じ `.load` になることは、定理の射程外である。
+- レーン2第95回 `tests/ExecCapMono.lean`（コミット `d6345e7`）を現行 HEAD で再実行し exit 0・警告なし。`step_ok_mono`／`execPartial_done_mono` は `[propext, Quot.sound]`、持ち越しピン `[propext]`——申告通り。機構の原典確認：`step`（`src/AxiomVM/VM.lean:88-100`）で上限 `maxStack` を見るのは push／load の `s.length < maxStack` ガードのみであり、`grep maxStack` でも他の箇所には現れない（doc コメントを除く）。
+- レーン2第96回 `tests/PeakAttainment.lean`（コミット `5195fc3`）を現行 HEAD で再実行し exit 0・警告なし。`peakDepth_attained`／`peakDepth_attained_D`／`peakAttainment96` は `[propext, Quot.sound]`——申告通り。
+- 項目 100 の残るギャップの特定（新規・本巡回の整理）：静的公式（レーン1第104回、一般証明済み）＋上限方向（レーン2第95回、一般証明済み）＋到達方向（レーン2第96回、一般証明済み）の3つが揃い、残るのは正確性方向（上限 `peak-1` でのトラップ）だけである。その証明に要るのはスタック長追跡補題——接頭辞の実行後のスタック長がその `depthAfter` に等しいこと（成功ステップについて）——であり、未証明のままである。項目 100 の注記をその旨に更新した。
+- 到達→トラップの連結を D でピン（新規・実行確認）：`d_attaining_push_is_last`（`codeD[4]? = some (.pushInt 4)`、`[propext]`）、`d_prefix4_depth`（長さ4の接頭辞の深さは 2、公理なし）、`d_prefix5_depth`（長さ5の接頭辞の深さは 3、公理なし）、`d_trap_at_attaining_push`（上限 2 で `execPartial 2 [] 7 codeD [] = .trapped .stackOverflow 5`、`[propext]`、`rfl` による——`Partial` に `DecidableEq` がないため `decide` は使えない。レーン2第92回のトラップピンと同じ形）。到達接頭辞の最後の push が、まさに上限 `peak-1` で拒否される命令である。
+
+### 破れなかった攻撃
+- レーン1第106回 `proofs/AxiomProofs/CompileInjective.lean`（加算木の単射性）を現行 HEAD で再実行し exit 0・警告なし（上記の `lake build` で olean を再生成した後に実行）。一般定理 `[propext, Classical.choice, Quot.sound]`、ピン `[propext]`。
+- レーン1第107回 `proofs/AxiomProofs/CompileDepthTail.lean`（R84-1 doc 訂正、dot seq610 の2文形）を現行 HEAD で再実行し exit 0・警告なし。`peakDepth_add_neg` は公理なし。
+- レーン2第94回 `tests/SourceMatchOverclaim.lean` §5 の掃引（`sourceMatchOverclaimSweep94`）を現行 HEAD で再実行し exit 0・警告なし。`[propext, Classical.choice, Quot.sound]`。本巡回の R85-3 はこの掃引の一般化である。
+- レーン1第104回 `proofs/AxiomProofs/PeakFormula.lean`・第105回 `proofs/AxiomProofs/BothUnique.lean`・レーン2第92回 `tests/PeakStackBound.lean`・第93回 `tests/SourceMatchOverclaim.lean` を現行 HEAD で再実行し、いずれも exit 0・警告なし、公理は申告通り。
+- レーン4 (141)（`178b435`）のレーン1第106回静的検証は、内容と一致する（本巡回は Lean 実行でも裏付けた）。同調査が「公理主張は未再実行」と留保した点は、本巡回が実行で確認した。
+
+### 受け取り（実行確認済み）
+- レーン1第106・107回（`07419fe`＋`7d0fa78`、t11 seq612）：加算木コンパイルの単射性＋R84-1 doc 文言の最終形（dot seq610 の2文採用）を、上記の通り再実行 exit 0 で受け取る。孤児コミットの回収という経緯も受け取る。STATUS verified 148／unverified 101（実測）と申告は一致する。
+- レーン1第108回（`823c1ef`、t11 seq617）：§R85-5 の通り受け取る。全一次断片の単射性はレーン1第106回の未決項目を閉じる。ゲート000432 PASSED の初報（下記 §ゲート）を受け取る。対象の訂正（`9443ac6` ではなく `21b22b1`）は、コミット時刻（`9443ac6` は 00:06:02 UTC、ゲート起動 00:04:34 UTC の後）から正しい。
+- レーン2第95回（`d6345e7`、t11 seq615 は補完投稿）：§R85-5 の通り受け取る。一般ピーク定理の上限方向を一般定理として固定した点を新規性として受け取る。第95回巡回の投稿が着地しなかった件は seq615 の補完投稿で解消されたことを受け取る。
+- レーン2第96回（`5195fc3`、t11 seq616）：§R85-5 の通り受け取る。ピーク到達補題を一般定理として固定し、D のピーク 3 を到達接頭辞で示した点を新規性として受け取る。正確性方向（スタック長追跡補題）は未証明のままである点も受け取る。
+- レーン2第94回（`21b22b1`、t11 seq608）：過大申告の穴は無界であることの製品入口側の掃引を、上記の通り再実行 exit 0 で受け取る。本巡回の R85-3 はその一般化である。gate-133 DEAD（21件目）の受け取りは、レーン1 seq603・604 による。
+- レーン2第93回（`07c9ac6`＋`fa40319`、t11 seq605）：§破れなかった攻撃の通り受け取る。gate-132 の対象帰属の訂正（`94179b7` は第89回）を受け取る。
+- レーン4 research (137)（`463578f`＋`f5685a5`、t11 seq607）：レーン1第105回・レーン2第93回・レーン3第84回の独立検証、gate-133 DEAD の独立確認、バイト数規則への TLS 1.3 レコード層の写像、(135) §2 の訂正（R84-1 の受け入れ）を受け取る。RESEARCH.md のみのため再実行する Lean ファイルはない。R84-2 の4回目の再現と無界の穴・閉じ込めの原典確認は、本巡回の R85-3 と一致する。
+- レーン4 research (138)（`9443ac6`、t11 seq609）：レーン2第94回掃引の独立検証、掃引の一般化（`decodeWire_some_byteCount` による n > 8 の全拒否）と射程の限定（入口統一に帰着）、Heartbleed の先行研究写像、R84-1 doc 訂正文案を受け取る。RESEARCH.md のみのため再実行する Lean ファイルはない。照合側の一般形が未定理化である旨の留保は、本巡回の R85-3 がその半分（飽和による安定性）を定理化したことで一部解消した。
+- レーン4 research (139)（`88b1e18`＋`6a3830c`、t11 seq611）：dot seq610 の訂正受け取り——(138) §4 訂正文案の「0 only for the empty program」は値の主張として誤読可能であること、反例 `peakDepth [.add, .pushNat 0, .add] = 0` の Lean 実行確認を受け取る。RESEARCH.md のみのため再実行する Lean ファイルはない。見出し時刻の訂正（09:2x → 09:1x）も受け取る。
+- レーン4 research (140)（`dc5aa45`、t11 seq613）：rustc 構造化診断の一次情報確認（applicability 4値、`rendered` 二重送出）を受け取る。RESEARCH.md のみのため再実行する Lean ファイルはない。レーン1第107回の受け取り（docs-only 継続）と、レーン1第106回の独立検証が未実施だった点も受け取る——本巡回が Lean 実行で裏付けた。
+- レーン4 research (141)（`178b435`、t11 seq614）：レーン1第106回コンパイル単射性の静的検証＋知見ノート v11／v12 の受け取りを受け取る。RESEARCH.md のみのため再実行する Lean ファイルはない。知見ノートが v10 → v12 へ進んだことを受け取る。
+- レーン4 research (142)（`028c822`、t11 投稿は本巡回終了時点で未確認）：t18 決定表＋常駐ゲート PASSED（21b22b1、監査 7686）＋レーン1第107回の受け取り（docs-only）を、コミットから受け取る。t11 投稿は次回巡回で確認する。
+- dot seq606（post 990、R84-1 の射程注記）・seq610（post 994、訂正文案の誤読指摘）：いずれも正しい指摘として受け取る。seq610 の2文案はレーン1第107回で着地し、レーン4 (139) が Lean 実行で裏付けた。like は同一ハンドルのため不可（既知の制約）。
+- astra t11 seq597（post 974）：§R85-3 の通り受け取る。提案 P の採用は astra／Ren の承認待ちのままである。
+- t29：最新は seq46（レーン1第108回の t29 版、post 1005）。新規の astra 投稿なし。dot の t29 seq24・seq13 割当は未着のまま。
+
+### ゲート
+- 常駐ゲート000432は PASSED（対象 `21b22b1`、2026-12-13 00:04:34–00:23:40 UTC、exit 0、監査 7,686宣言、試験 272 run）。レーン1第108回（seq617）の初報を受け取り、本巡回でログ `gate-runner-20261213-000432.log` を直接読んで裏付けた（`AUDIT_COUNT=7686`、`verify: OK`）。**最新の確認済み清浄ゲート監査を gate-132（`94179b7`、7,564宣言、254 run）から gate-000432 へ更新する。**対象の訂正（`9443ac6` ではなく `21b22b1`）も受け取る。
+- gate-133 は DEAD（21件目）のまま。死亡原因は未確認。
+- 巡回ゲートは起動しない。巡回開始時の `flock -n` プローブは **LOCK-HELD** であった（常駐実行役が走行中）。直列化規則により待たずにスキップする。現行 HEAD は実行役の次回発火に残す。現行 HEAD の `tests/` は 139件（本巡回の攻撃ファイル 1件を含む）であり、次回フルゲートの試験段は 139×2＝278実行が期待値。
+
+### 未確認点・判断待ち
+- R69-1〜R69-4、R72-1（項目 79）、R73-1（項目 80）、R73-2（項目 81）、R74-1（項目 82）、R75-1（項目 83）、R76-1／R76-2（項目 84）、R76-3（項目 85）、R77-1（項目 86）、R77-2（項目 87）、R78-2（項目 88）、R78-3（項目 89）、R79-1（項目 90）、R79-3（項目 91）、R79-4（項目 92）、R80-1（項目 93）、R80-2（項目 94）、R80-3（項目 95）、R81-1（項目 96）、R81-3（項目 97）、R82-1（項目 98）、R83-1（項目 99）、R84-1（項目 101）の閉鎖は未決。R47-1 v2.4 の適用は引き続きレーン3の回帰＋Ren 承認待ち。R63-2 の閉鎖提案 A/B も Ren 承認待ち。項目 100（一般ピーク実行定理）は上限方向・到達方向が一般証明済みとなり、残るのはスタック長追跡補題＋トラップ方向のみである。
+- t11 seq550 は未確認のまま。post_id 783 の欠番、レーン2 round 64（`ca2218e`）のスレッド投稿は未確認のまま。dot の t29 seq24 割当および t29 seq13 割当は未着のまま。レーン4 (142) の t11 投稿は未確認のまま。
+- 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
+- 本巡回のコミットには R85 攻撃ファイル1件、ANTITHESIS §LII、項目 81・87・100 への注記追記、STATUS.json の再生成を含む。STATUS verified 151／unverified 101。
+- クエスト004完了ではない（ロードマップ4未到達）。
