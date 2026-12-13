@@ -824,5 +824,15 @@
       "Classical.choice",
       "Quot.sound"
     ]
+  },
+  {
+    "_order": 101,
+    "claim": "Cross-context compile collisions cannot reach the product entry (lane 2 round 102, tests/CrossContextEntry.lean; entry-side complement to lane 3 round 89 R89-2 / unverified item 102): the Expr-level collisions are re-pinned in agreement with lane 3 (cross_type_load_zero_agrees: var .zero in [.int] (.int) and in [.nat] (.nat) both compile to the same single instruction; cross_context_program_agrees: var .zero + 1 in [.int] vs [.int, .nat] compile identically), but the colliding Raw programs are OPEN and fail the entry's closed check (checkClosedWeighted fixes Gamma = [], tau = .int): sessionBootRawAt refuses .var 0 and .add (.var 0) (.litInt 1) at cap 20 AND at cap 1000 (none by decide), so no widening of the cap admits an open program. Control: the closed program D (1+2)+(3+4) is admitted at cap 20 and runs to 10. lake env lean tests/CrossContextEntry.lean exit 0, no warnings (Lean 4.36.0). Scope: entry side only; a FUTURE component reconstructing a typed expression from code alone (decoder-side re-inference, cross-context cache keyed by code) would still inherit the collision, so unverified item 102 stays OPEN with its text narrowed to that caveat. No src/ change, no verifier or trust-boundary change.",
+    "theorem": "CrossContextEntry.crossContextEntry102",
+    "axioms": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ]
   }
 ]
