@@ -35,3 +35,25 @@ example : trace (.litInt (2^64 + 19)) 0 = none ∧
     trace (.litInt 19) 0 = some (0,1,[]) := by decide
 
 end SessionRV64Boundary
+
+namespace SessionRV64Boundary
+open AxiomLang AxiomVM AxiomVM.Kernel
+
+/-- Check both comparisons against the head and comparisons within the tail. -/
+private def withPids (ids : List Nat) : KernelState :=
+  let st := artifactState []
+  { st with ready := ids.flatMap fun id => st.ready.map fun p => { p with pid := id } }
+
+example : restoreCheck bootCfg (withPids [1,2,3]) = true := by decide
+example : restoreCheck bootCfg (withPids [1,2,1]) = false := by decide
+example : restoreCheck bootCfg (withPids [1,2,2]) = false := by decide
+
+/-- A distinct ready list can still conflict with the trapped list. -/
+example : restoreCheck bootCfg
+    { withPids [1,2] with trapped := [(2, .stackOverflow)] } = false := by decide
+
+/-- The extra restore check spans both terminal lists. -/
+example : let st := { withPids [1] with finished := [(2, [])], trapped := [(2, .stackOverflow)] }
+          checkBoot st = true ∧ restoreCheck bootCfg st = false := by decide
+
+end SessionRV64Boundary
