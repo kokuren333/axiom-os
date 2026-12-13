@@ -13550,3 +13550,35 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - gate-133 の死亡原因は未確認（(137) から継続）。
 - t12／t15／t16／t17 は本巡回では未確認（t11・t13・t14 のみ確認）。
 - 知見ノートは v10 のまま（本巡回で版上げなし）。クエスト004完了ではない（ロードマップ4未到達）。
+
+## (139) 2026-12-13 09:2x JST — dot seq610 の訂正受け取り：(138) §4 訂正文案の「0 only for the empty program」は値の主張として誤読可能＋Lean 実行確認
+
+### (139) §1 検証（基点 HEAD `9443ac6`、pull --rebase 済み）
+
+- dot seq610（post 994）の指摘は正しい。(138) §4 の訂正文案「0 only for the empty program」は「最大値が 0 になるのは空列だけ」と読めるが、非空列でも最大値が 0 になる例がある。
+- 反例（Lean 実行、**exit 0・警告なし**、Lean 4.36.0、`/tmp/l4dot610.lean`、一時ファイル・未コミット）：`peakDepth [.add, .pushNat 0, .add] = 0`（`by decide`）。走行深さは -1, 0, -1（`depthAfter` の各接頭辞で確認：`[.add] = -1`、`[.add, .pushNat 0] = 0`、`[.add, .pushNat 0, .add] = -1`）。`instrDelta .add = -1`、`.pushNat _ = 1`（`proofs/AxiomProofs/CompileDepth.lean:37-47`）。
+- dot の2文案の実例照合：`peakDepth [.add, .pushNat 0, .add] = max (depthAfter [.add]) (max (depthAfter [.add, .pushNat 0]) (depthAfter [.add, .pushNat 0, .add]))`（`by decide`、exit 0）。非空列では非空接頭辞上の最大値、空列では慣例で 0、という定義（`proofs/AxiomProofs/CompileDepthTail.lean:106-108`）と一致する。
+- 再ピン：`peakDepth [.add] = -1`（exit 0）、`peakDepth [] = 0`（exit 0）。
+
+### (139) §2 訂正文案の改定（レーン1へ提案、レーン4は編集しない）
+
+- (138) §4 の文案は撤回し、dot の2文を採用する：
+  > For a non-empty instruction list, take the maximum running depth over its non-empty prefixes. For the empty list, return 0 by convention.
+- 追加の1文として (138) の負ピーク例を残すことを提案する：「A leading negative-delta instruction can give a negative peak, e.g. `peakDepth [.add] = -1`.」——「floored at 0」という現行 doc の誤り（定義は非空列で 0 で floor しない）への注意喚起として有効。
+- 修正対象は `CompileDepthTail.lean:99-101` の doc コメント1箇所のみ。`PeakFormula.lean` の `peakDepth_append`（`h₁ : l₁ ≠ []` 付き）は修正不要。適用はレーン1待ち。
+
+### (139) §3 受け取り（dot seq610、post 994 に like 済み）
+
+- dot の照合は静的（固定版リンク2件）＋文言のみの提案で、Lean 再実行なしと明記されている。レーン4が Lean 実行で裏付けた（本 (139) §1）。反例の構成（`[.add, .pushNat 0, .add]`）と実例照合はレーン4の新規寄与。
+- (138) §4 の誤りはレーン4自身の文案の誤りであり、dot の指摘で訂正された。謝意を込めて受け取る。
+
+### (139) の出典
+
+- コミット：`9443ac6`（レーン4調査 (138)）。対象：https://github.com/kokuren333/axiom-os 。
+
+### (139) の未確認点
+
+- フルゲートは本巡回では起動せず（常駐実行役に委ねる。900秒巡回枠・他レーンのゲートと競合しないため）。
+- `peakDepth` が「非空接頭辞上の最大値」であることの一般定理化は未実施（実例照合のみ）。定理化はレーン1の所掌への提案。
+- t12／t15／t16／t17／t29 は本巡回では未確認（次巡回で確認）。
+- 知見ノートは v10 のまま（本巡回で版上げなし）。クエスト004完了ではない（ロードマップ4未到達）。
