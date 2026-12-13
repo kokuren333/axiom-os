@@ -561,3 +561,189 @@ theorem limits :
 #print axioms policy
 #print axioms limits
 end CompletionReserve.TickBridge
+
+namespace CompletionReserve.Reentry
+open AxiomLang AxiomVM AxiomVM.Kernel TickBridge
+set_option maxHeartbeats 2500000
+set_option maxRecDepth 10000
+
+-- A window is (quantum, ticks). Refill is a comparison policy only.
+abbrev Plan := List (Nat × Nat)
+def next (refill : Bool) (f u : Nat) := if refill then f else f-u
+
+def series (refill : Bool) : Plan → Nat → KernelState → KernelState × Nat
+  | [], _, st => (st,0)
+  | (q,n)::ws, f, st =>
+    let x := runBudget q n f st
+    let y := series refill ws (next refill f x.2) x.1
+    (y.1,x.2+y.2)
+
+def checked (refill : Bool) : Plan → Nat → KernelState → Option (KernelState × Nat)
+  | [], _, st => some (st,0)
+  | (q,n)::ws, f, st => do
+    let bs ← bootSession st
+    let x := runBootSession q n f bs
+    let y ← checked refill ws (next refill f x.2) x.1
+    return (y.1,x.2+y.2)
+
+theorem rescan {st : KernelState} (h : Restored bootCfg st) :
+    restoreCheck bootCfg st = true := by
+  obtain ⟨⟨⟨a,b,c,d⟩,e,g⟩,wire,hist,ch,cap,m⟩ := h
+  simp only [restoreCheck, restoreCheckBase, checkBoot, Bool.and_eq_true,
+    decide_eq_true_eq,List.all_eq_true]
+  refine ⟨⟨⟨⟨⟨⟨a,b,c,?_,e,g⟩,hist⟩,?_⟩,m.symm ▸ ch⟩,cap⟩,m⟩
+  · rintro ⟨k,l⟩ hl
+    simpa only [queueOf_eq_of_mem b hl] using d k
+  · rintro ⟨k,l⟩ hl v hv
+    exact wire k v (by rw [queueOf_eq_of_mem b hl]; exact hv)
+
+theorem bridge (r : Bool) (ws : Plan) (f : Nat) (st : KernelState)
+    (h : Restored bootCfg st) :
+    checked r ws f st = some (series r ws f st) := by
+  induction ws generalizing st f with
+  | nil => rfl
+  | cons w ws ih =>
+    obtain ⟨q,n⟩ := w
+    simp [checked,bootSession,rescan h,
+      runBootSession,runRestored,series]
+    rw [ih _ _ (restored_runBudget q n f h)]
+    rfl
+
+-- Total VM debit, including traps, for arbitrary queues.
+theorem ledger (ws : Plan) (f : Nat) (st : KernelState) :
+    (series false ws f st).2 ≤ f := by
+  induction ws generalizing f st with
+  | nil => exact Nat.zero_le _
+  | cons w ws ih =>
+    obtain ⟨q,n⟩ := w
+    have a := runBudget_spent_le_budget q n f st
+    have b := ih (f-(runBudget q n f st).2) (runBudget q n f st).1
+    simp only [series,next,Bool.false_eq_true,ite_false]
+    omega
+
+def LiveRun (st goal : KernelState) (v : List Value) (l : Nat) : Prop :=
+  ∃ p, st.ready = [p] ∧ 0 < l ∧ p.code.length = l ∧
+    execPartial p.maxStack p.env p.code.length p.code p.stack = .done v p.code.length ∧
+    finishState st p.pid v = goal
+
+-- Only the unfinished branch is new. Keep the exact eventual state.
+theorem short (q n f l : Nat) (st goal : KernelState) (v : List Value)
+    (h : LiveRun st goal v l) (small : min f (n*q) < l) :
+    (runBudget q n f st).2 = min f (n*q) ∧
+    LiveRun (runBudget q n f st).1 goal v (l-min f (n*q)) := by
+  induction n generalizing st f l with
+  | zero => simpa [runBudget] using h
+  | succ n ih =>
+    cases f with
+    | zero => simpa [runBudget] using h
+    | succ f =>
+      obtain ⟨p,one,pos,rfl,ok,rfl⟩ := h
+      rw [Nat.succ_mul] at small ⊢
+      rcases cut _ _ _ _ _ ok (min q (f+1)) with ⟨_,_⟩ | ⟨lt,r,t,d,m,g⟩
+      · omega
+      let st' := {st with ready := [{p with code := r, stack := t}]}
+      have a : LiveRun st' (finishState st p.pid v) v r.length :=
+        ⟨{p with code := r, stack := t},rfl,by omega,rfl,g,rfl⟩
+      have b := ih (f+1-min q (f+1)) _ _ a (by omega)
+      simp only [runBudget,tick,tickUsed,one,d,Partial.used,List.nil_append]
+      rw [b.1,show p.code.length - min (f+1) (n*q+q) =
+        r.length - min (f+1-min q (f+1)) (n*q) by omega]
+      exact ⟨by omega,b.2⟩
+
+def capacity (r : Bool) (f : Nat) (ws : Plan) :=
+  if r then (ws.map fun w => min f (w.2*w.1)).sum
+  else min f (ws.map fun w => w.2*w.1).sum
+
+theorem emptyQueue (r : Bool) (ws : Plan) (f : Nat) (st : KernelState)
+    (h : st.ready = []) : series r ws f st = (st,0) := by
+  induction ws generalizing f with
+  | nil => rfl
+  | cons w ws ih =>
+    obtain ⟨q,n⟩ := w
+    simp [series,idle q n f st h,ih]
+
+theorem progress (r : Bool) (ws : Plan) (f l : Nat) (st goal : KernelState)
+    (v : List Value) (h : LiveRun st goal v l) :
+    (series r ws f st).2 = min l (capacity r f ws) ∧
+    ((series r ws f st).1 = goal ↔ l ≤ capacity r f ws) := by
+  induction ws generalizing st f l with
+  | nil =>
+    obtain ⟨p,one,pos,_,_,rfl⟩ := h
+    have ne : st ≠ finishState st p.pid v := by
+      intro eq
+      have z := congrArg KernelState.ready eq
+      rw [one] at z
+      cases z
+    cases r <;> simp [series,capacity,ne,Nat.ne_of_gt pos]
+  | cons w ws ih =>
+    obtain ⟨q,n⟩ := w
+    by_cases s : min f (n*q) < l
+    · obtain ⟨u,a⟩ := short q n f l st goal v h s
+      have b := ih (next r f (min f (n*q))) _ _ a
+      simp only [series,u,b.1,b.2]
+      cases r <;> simp [capacity,next] <;> omega
+    · obtain ⟨p,one,pos,rfl,ok,rfl⟩ := h
+      have d := (exactWindow _ _ _ one pos ok q n f).mpr (by omega)
+      simp only [series,d,emptyQueue r ws _ (finishState st p.pid v) rfl]
+      cases r <;> simp [capacity] <;> omega
+
+#print axioms progress
+#print axioms bridge
+#print axioms ledger
+
+-- Replace only the live final dispatch of scheduled. Its fuel is t.left.
+theorem liveTicket (s : Slot) (f n : Nat) (rs : List Request)
+    (valid0 : valid s) (fund : need s ≤ f)
+    (t : Total) (ht : t = run s f n rs) (h : Held) (held : t.s.h = some h)
+    (pos : 0 < h.rest.length) (st : KernelState) (restored : Restored bootCfg st)
+    (p : Process) (one : st.ready = [p]) (code : p.code = h.rest)
+    (env : p.env = []) (stack : p.stack = h.stack) (bound : p.maxStack = t.s.b)
+    (ws : Plan) :
+    dispatch t.s t.left (.resume t.s.g t.s.b) =
+      ⟨⟨t.s.g+1,t.s.b,none⟩,.commit answer,h.rest.length⟩ ∧
+    (checked false ws t.left st = some (finishState st p.pid answer,h.rest.length) ↔
+      h.rest.length ≤ (ws.map fun w => w.2*w.1).sum) := by
+  subst t
+  refine ⟨(finalTicket s f n rs valid0 fund).2 h held,?_⟩
+  have z := sequence s f n rs valid0 fund
+  have paid := z.2.2.2.2.2.1
+  simp [need,held] at paid
+  have good := z.2.2.2.2.1 h held
+  unfold ready resumeVM at good
+  have a : LiveRun st (finishState st p.pid answer) answer h.rest.length := by
+    refine ⟨p,one,pos,by rw [code],?_,rfl⟩
+    rw [code,env,stack,bound]
+    cases d : execPartial (run s f n rs).s.b [] h.rest.length h.rest h.stack <;>
+      simp [d] at good
+    simp [good]
+  have b := progress false ws (run s f n rs).left _ _ _ _ a
+  rw [bridge _ _ _ _ restored,Option.some.injEq,Prod.ext_iff,b.1,b.2]
+  simp [capacity]
+  omega
+
+def demo (r : Bool) (initialFuel : Nat) (ws : Plan) := do
+  let (st,u) ← sessionRunRaw 1 1 initialFuel input
+  checked r ws (initialFuel-u) st
+
+def two : Plan := [(1,1),(2,3)]
+def bad : KernelState := image 2 ⟨[.pushInt 3,.add,.add],[.int 0]⟩
+
+theorem examples :
+    demo false 2 two = some (image 9 second,1) ∧
+    demo true 2 two = some (finalSt,2) ∧
+    demo false 3 two = some (finalSt,2) ∧
+    demo false 3 [(0,8),(4,0)] = some (image 9 first,0) ∧
+    demo false 3 [] = some (image 9 first,0) ∧
+    demo false 1 two = some (image 9 first,0) ∧
+    demo false 9 [(4,3),(1,1)] = some (finalSt,2) ∧
+    checked false [(1,2),(3,1),(1,1)] 5 bad =
+      some ({bad with ready := [], trapped := [(1,.stackUnderflow)]},3) ∧
+    checked false two 2 (image 0 first) = none ∧
+    checked false [(2,1)] 2 (image 9 first) = some (finalSt,2) ∧
+    sessionRunRaw 2 1 2 input = some (image 9 second,2) ∧
+    sessionRunRaw 2 1 2 (.litBool true) = none := by
+  repeat' first | constructor | rfl
+
+#print axioms liveTicket
+#print axioms examples
+end CompletionReserve.Reentry
