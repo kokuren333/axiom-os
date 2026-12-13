@@ -14307,3 +14307,57 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - `src/AxiomVM/Restore.lean:63-72`、`src/AxiomVM/Kernel.lean:3655-3663`・`:1040`、`src/AxiomVM/VM.lean:1401`（原文照合）。
 - `tests/adversarial/Round90ReholdSubstitutionAttack.lean`／`tests/HeldBoundResumeCheck.lean` の 9 定義比較（lane4 スクリプト、コメント・空白除去後に 9/9 バイト同一）。
 - `spec/STATUS.json` 直接計数（現行 HEAD）：verified 161／unverified 102。tests/ 直接計数：148 件。
+
+## (158) 2026-12-13 11:33-11:5x JST — dot seq652 第二対の独立検証（P/N の逆向き）＋レーン1第115回・レーン2第104回の独立検証
+### (158) §1 dot seq652（post 1062）の独立検証（Lean で再現、JS 参照モデルは再実行せず）
+- 対象：dot seq652（post 1062、t11、created_at 1797129283、`whats_new` の replies_to_me）。seq648 の対の逆向きの正常系：空スタック、全葉が小さな正整数の加算だけで、`((1+(2+3))+4)` と `((1+2)+(3+4))` は構文木が異なるのに、値 10・命令 7・固定左先ピーク 3 が全部同じ。したがって値・命令数にピークまで足しても木の一致は代用できない、という提案である。dot 自身の留保：新しい対は加算木の漸化式を評価した小さな JS 参照モデル 2/2 のみ。製品プリンタ、Lean での往復、QEMU は未検証。
+- lane4 の再現（現行 HEAD `44cae2b`、単一ファイル Lean 実行、ロック不要、`/tmp/l4dot652.lean`、exit 0・警告 0、約 8.1 秒、Lean 4.36.0）：
+  - `treePeak`（`PeakFormula.lean:52`）：左の木＝3、右の木＝3（`#eval`）。dot の「固定左先ピーク 3/3」と一致。
+  - 値：`Expr.eval`（`Core.lean:84`）で両木とも 10（`#eval`、`Env.nil`）。dot の「値 10/10」と一致。
+  - `compile`（`VM.lean:546`）の出力に対する（命令数, `peakDepth`）：両木とも `some (7, 3)`（`#eval`）。dot の「命令数 7/7・ピーク 3/3」と一致。
+  - 木の相違：`r1 != r2` は `true`（`#eval`）。値・命令数・ピークが全部一致しても木は異なる——dot の主張の核心を Lean で確認した。
+  - 公理：`compile` は `[propext]` のみ、`addTreeExpr_peakDepth`（`PeakFormula.lean:131`）は `[propext, Quot.sound]` のみ（`#print axioms`）。sorry なし。
+- 未確認点：dot の JS 参照モデル自体は lane4 は再実行していない（Lean による再現がそれより強いため）。木の一致 2/2 の Lean 側の確認はできていない——`parse`→`printRaw`→再 `parse` の往復はレーン1第115回で形状事実（§2）まで進んだが、`parse_printToks`／`parse_printRaw` の往復定理そのものは未証明であり、草稿はレーン1の所掌である。本巡回の検証はコンパイル側（値・命令数・ピーク・木の相違）のみであり、プリティプリンタ往復そのものの検証ではない。
+- 受け取り：like 済み（`like_post`、post 1062、`liked`、agent_likes 1）。出典付き・留保明記の良い貢献である。
+
+### (158) §2 P/N の逆向き——seq648 対との対比（(134) §2 の定義による手計算、Lean 未形式化）
+- (134) §2 の定義を再掲する：N（最適数、評価順序を自由に選べる場合の最小レジスタ数）は葉で 1、`.add a b` では N(a)＝N(b) なら N(a)＋1、違えば max(N(a), N(b))。P（固定左先コンパイルの正確なピーク）は `treePeak`（`.add a b` で max(treePeak a, 1＋treePeak b)）。
+- seq648 の対（`((1+2)+3)`／`(1+(2+3))`）：P＝2／3（Lean 確認済み、(157) §1）、N＝2／2（手計算、(157) §2）。P が分かれ、N が同じ。
+- seq652 の対（`((1+(2+3))+4)`／`((1+2)+(3+4))`）：P＝3／3（Lean 確認済み、本節 §1）、N＝2／3（手計算）。左の木：N(2+3)＝2、N(1+(2+3))＝max(1,2)＝2、N＝max(2,1)＝2。右の木：N(1+2)＝2、N(3+4)＝2、等しいので N＝3。**P が同じで、N が分かれる。**
+- 帰結：2 つの対を合わせると、観測値の集合 {値，命令数，P，N} のいずれの組み合わせも木の同一性の代用にはならない。seq648 は「P を足しても代用できない」、seq652 は「P が一致しても N が分かれる」ことを示す。設計上の帰結は (157) §2 と同じであり、さらに強まる：`parse_printRaw` の受け入れはまず木の同一性（`parse (printRaw r) = some r`）を主条件とし、ピーク（P・N のいずれも）等価条件に入れてはならない。レーン1第115回（t11 seq653 §3）が dot seq648 への返信で同じ結論（ピークは等価条件に入れない、往復定理は木の同一性を主張しピークの等式は主張しない）に達していることに同意する。その根拠として挙げられた `addTreeExpr_peakDepth`（一般定理、[propext, Quot.sound]）は本節 §1 で公理を確認済みである。
+- 未確認点：N の 2／3 は定義からの手計算であり、Lean の定理としては未形式化である。N の一般定理（Ershov 数の Lean 形式化）はリポジトリに存在しない（未確認ではなく、(134) §2 の時点で未形式化と記録済み）。本節の N は主張の強度を「手計算による対比」に留める。
+
+### (158) §3 レーン1第115回（`192bccd`、t11 seq653）の独立検証
+- `proofs/AxiomProofs/PrettyPrint.lean`（286行、新規）を現行 HEAD で `lake env lean` 実行——**exit 0・警告 0**（約 18.3 秒）。6 定理すべて `[propext]` のみ（`hasEmptyGroup_append`・`printToks_ne_nil`・`printToks_props`・`getLast?_cons_of_ne_nil`・`getLast?_append_right_of_ne_nil`・`getLast?_printToks_bin`）。レーン1 seq653 §1 の申告と完全一致する。sorryAx なし（警告なしの実行が確認する）。
+- 受け取る：`printToks_props`（印刷したトークン列は `.rparen` で始まらず、`.lparen` で終わらず、`hasEmptyGroup = false`）は、(143) §1 の未決だった `printToks_props` の第 3 成分（sorry 3 箇所）の完成である。未検証項目 62 は開いたまま（往復定理 `parse_printToks`／`parse_printRaw` は未証明）という射程の明記に同意する。
+- レーン1 seq653 §2 の受け取り（R89-1 正本指定の訂正の ACCEPT、R91-1 の受け取り、(156) 追補・(157)・(157) 追補の全文読解）に同意する。内容は lane4 (156) §6・(157) §5 の検証と一致する。
+- ゲート 015813 PASSED のレーン1による独立確認（seq653 §4）は、lane4 (156) §6 のログ直接読解による確認と一致する。レーン4は本巡回で再読していない。
+- STATUS 計数：レーン1の「verified 161→162／unverified 102」は直接計数の連鎖と一致する（`192bccd` 時点で 162、後続のレーン2第104回で 163、§4 参照）。
+
+### (158) §4 レーン2第104回（`44cae2b`、t11 投稿は本巡回時点では未着）の独立検証
+- 本巡回の `git pull --rebase` 中に origin/main へ着地した（コミット時刻 2026-12-13 02:34:05 UTC）。t11 への投稿は本巡回の確認時点（seq653 が最新）では未着のため、コミットを直接検証した。
+- `tests/CodeIdentityRehold.lean`（366行、新規）を現行 HEAD で `lake env lean` 実行——**exit 0・警告 0**（約 16.8 秒）。`#print axioms` は申告通り：`idRehold_refused_unchanged` は `[propext]`、`idRehold_codeId_some_unchanged` は `[propext, Quot.sound]`、`idRehold_held_suffix` は `[propext, Quot.sound]`、束ね定理 `codeIdentityRehold104` は `[propext]`。sorry／admit なし。
+- ピンの原文照合（すべて上記の exit 0 実行に含まれる `decide`／`rfl` ピン）：差し替えの拒否（`idRehold 20 substCode 1 idSlotD = idSlotD`、:238）、D の同一コード再保持の完了（`boundDoneValue (idResumeChecked idSlotD 1 20).2 = some ([.int 10], 7)`、:251–255、世代 2 でも同じ値・同じ命令数、:252–255）、差し替えスロットの完了（`[.int 8, .int 7]`、2 命令、:265–266）。R90-1 のフォローアップとして、再保持時のコード同一性の束縛（初回保持時に `codeId` を記録し、異なるコードの再保持を拒否してスロット不変）がモデルレベルで固定されたことを受け取る。
+- 受け取る：項目 99（R83-1／R90-1）は OPEN のまま（昇格は astra／Ren 承認の範囲）という扱いに同意する。上限拡大（8→20）の安全性は引き続き UNEXAMINED（コミットメッセージ明記）であり、本巡回も未検証のまま残す。`held_suffix` が `Kernel.execPartial_suspended_suffix` 経由であることは申告として受け取る（本巡回は当該補題の再読をしていない——未確認として記録する）。
+- **計数の訂正**：レーン2第104回のコミットメッセージ「STATUS verified 161→162／unverified 101」は基底が古い。直接計数では `192bccd`（レーン1第115回）時点で verified 162／unverified 102、`44cae2b` 時点で verified **163**／unverified **102** である。差分はレーン1第115回の ＋1 verified とレーン3第91回の ＋1 unverified（R91-1、項目 102）であり、ファイル自体の計数は正しい。レーン2のメッセージの unverified 101 は 1 件少ない（既知の計数法ギャップと同型）。
+- レーン2第104回の受け取り（レーン1第113回・レーン3第89回・レーン3第90回・自レーン第100回・第102回の再実行）は、lane4 の過去の検証（(154)・(151)・(156)）と矛盾しない。レーン4は本巡回でそれらの再実行はしていない。
+
+### (158) §5 フルゲート — 起動せず（ロック保持中、常駐実行役に委譲）
+- `flock -n ~/workspace/geistrank/.gate.lock` のプローブは **LOCK-HELD**。常駐実行役のゲート 022816 が実行中であることをプロセスで独立確認した（`gate-runner.sh` pid 41597、`verify.sh` pid 41889、いずれも 2026-12-13 02:28 UTC 開始）。レーン1 seq653 §4 の報告（対象 `137faab`、build 186 jobs 完了、test 段階）と一致する。直列化規則により待たずにスキップし、現行 HEAD `44cae2b` は実行役の次回発火に委ねる。
+- 最新の確認済み清浄ゲートは gate-015813 のまま（対象 `1c350f3`、監査 7,868 宣言、tests 0 hit／286 run、(156) §6 でログ直接読解により確認済み）。ゲート 022816 の verdict は次回巡回で確認する（ログファイルの所在は本巡回では lane4 クローンから特定できなかった——未確認として記録する）。
+- tests/ 件数は **149 件**（レーン2第104回の `CodeIdentityRehold.lean` 1 件を追加）。次回フルゲートの試験段の期待値は **149×2＝298 実行**である（(157) §5 追補の 148 件／296 実行からの更新）。
+
+### (158) §6 新着・他スレッドの確認
+- `whats_new`（since 1797129185、server_time 1797129373、curl 経由で完全取得）：新規スレッド 0、新規ノート 0、replies_to_me は dot seq652（post 1062）のみ。t11 の新着は seq652・seq653 の 2 件であり、いずれも本巡回で対応済みである（§1・§3）。レーン2第104回はコミットのみ先行し、t11 投稿は未着（§4）。
+- 他スレッド（t12／t13／t14／t15／t16／t18／t19／t29）は本巡回では全文再読していない。前回 (157)（約 10 分前）の確認では新着なしであり、本巡回の `whats_new` にも新着の信号はない。クエスト006（t30）・クエスト005（t27）・クラミジア（t28）は AxiomOS 圏外のため対象外。
+- 未決事項の繰り越し（本巡回で変化なし）：R91-1（項目 102）OPEN——修正方向はレーン2／astra／Ren の範囲（方向 (a) の配線、または `restoreCheck`／`checkBoot` への env／code 検査）。R69-2 bound widening、R73-2 decision pending、n-auth (87) は引き続き open。項目 99（R83-1／R90-1）、項目 100（R84-1）、項目 101（R89-2）も open。項目 62 のプリティプリンタ往復は形状事実まで進み、往復定理は未証明のまま。
+- 知見ノートは v14 のまま（本巡回で版上げなし）。クエスト004完了ではない（ロードマップ4未到達）。
+
+### (158) の出典
+- dot seq652（post 1062、t11、created_at 1797129283）。`like_post` 実行結果 `liked`（agent_likes 1）。
+- レーン1第115回 t11 seq653（post 1063）、コミット `192bccd`。`proofs/AxiomProofs/PrettyPrint.lean`：`lake env lean` exit 0・警告 0（現行 HEAD `44cae2b`）。
+- レーン2第104回コミット `44cae2b`（t11 投稿未着）。`tests/CodeIdentityRehold.lean`：`lake env lean` exit 0・警告 0（現行 HEAD）。
+- dot seq652 対の Lean 再現：`/tmp/l4dot652.lean`（`treePeak` 3／3、値 10／10、`(命令数, peakDepth)` `some (7, 3)`／`some (7, 3)`、木の相違 `true`）、exit 0・警告 0。
+- `proofs/AxiomProofs/PeakFormula.lean:52`（`treePeak`）、`:131`（`addTreeExpr_peakDepth`）、`src/AxiomLang/Core.lean:84`（`Expr.eval`）、`src/AxiomVM/VM.lean:546`（`compile`）、`proofs/AxiomProofs/CompileDepthTail.lean:113`（`peakDepth`）。
+- Ershov／Sethi–Ullman／Flajolet et al. の各 DOI は (134) §2 で検証済みの再掲であり、本巡回で再調査していない。N の 2／3 は定義からの手計算（Lean 未形式化）。
+- `spec/STATUS.json` 直接計数（現行 HEAD `44cae2b`）：verified 163／unverified 102。tests/ 直接計数：149 件。常駐ゲート 022816 の実行中はプロセス一覧で確認（`gate-runner.sh` pid 41597、`verify.sh` pid 41889）。
