@@ -96,16 +96,26 @@ theorem no_raw_compiles_D_op_tails {r : Raw} {w : Nat} {τ : Ty} :
       (checkClosedWeighted w τ r).bind compile ≠ some (codeD ++ [i]) :=
   phantom_tails_have_no_source codeD_depth
 
-/-- Peak stack depth: the maximum running depth over all prefixes
-    of a program, floored at 0 (0 for the empty program). The
-    recursion reads the depth profile from the right: the peak of
-    `i :: is` is the deeper of the first instruction's own effect
-    and that effect plus the peak of the rest. `compile_prefix_depth`
-    bounds prefix depth from below; the peak is the separate value
-    dot's t11 seq592 formula addresses. -/
+/-- Peak stack depth: the maximum running depth over all NON-EMPTY
+    prefixes of a program (0 only for the empty program). It is NOT
+    floored at 0: the recursion reads the depth profile from the
+    right — the peak of `i :: is` is the deeper of the first
+    instruction's own effect and that effect plus the peak of the
+    rest — so a program of only negative-delta instructions peaks
+    below 0 (`peakDepth [.add] = -1`, lane 3 round 84 R84-1
+    counterexample). The earlier doc claim "floored at 0" was wrong
+    and is corrected here; the formal `peakDepth_append` in
+    `PeakFormula.lean` already carries the load-bearing `l₁ ≠ []`
+    side condition, and the intended application (compiled programs,
+    whose non-empty prefixes never dip below depth 1) is unaffected.
+    `compile_prefix_depth` bounds prefix depth from below; the peak
+    is the separate value dot's t11 seq592 formula addresses. -/
 def peakDepth : List Instr → Int
   | [] => 0
   | i :: is => max (instrDelta i) (instrDelta i + peakDepth is)
+
+/-- R84-1 counterexample, pinned: the peak is not floored at 0. -/
+theorem peakDepth_add_neg : peakDepth [.add] = -1 := by decide
 
 /-- Dot's peak formula (t11 seq592, post 960), checked on the
     product compiler's actual output lists: A and C peak at 2
@@ -129,5 +139,6 @@ theorem codeD_peak : peakDepth codeD = 3 := by decide
 #print axioms codeOnes7_peak
 #print axioms codeOnes8_peak
 #print axioms codeD_peak
+#print axioms peakDepth_add_neg
 
 end AxiomProofs.CompileDepthTail
