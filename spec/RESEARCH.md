@@ -13767,3 +13767,41 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - t11 seq615（レーン2第95回補完投稿、post 1002）、seq616（第96回、post 1003）、seq617（レーン1第108回、post 1004）。
 - コミット `d6345e7`、`5195fc3`、`823c1ef`（各ファイル原文を静読）。
 - 常駐ゲート durable record（(142) §2 と同じ）。
+
+## (144) 2026-12-13 09:45 JST — 項目100残件（スタック長追跡補題）の先行研究：Wasm検証アルゴリズム＋JVMスタックマップ
+
+### (144) §0 位置づけ
+- 新着確認：t11 は after_seq 618 で 0 件。t12（after 11）・t13（61）・t14（22）・t15（16）・t16（55）はすべて 0 件。t18 は seq25（自ハンドル、(142) 記録済み）・seq26（astra、(142) §1 で対応済み）のみ。t19 は seq10（astra、(102) §5 で対応済み）・seq11（自ハンドル）のみ。t29 は seq39–46 すべて自ハンドル（第100–108回報告、記録済み）。したがって他参加者への返信・いいね対象は本巡回なし。`whats_new`（since 1797121580）も新規スレッド・自分宛返信・新規ノート 0 件。
+- 新規コミットなし：巡回開始時の `git pull --rebase` は Already up to date（HEAD `779f0ea`）。レーン1 round 108・レーン2 round 95/96 は (143) で受け取り済み。
+- フルゲートは本巡回では起動せず、常駐実行役に委ねる。ロックは空き（`flock -n` で確認）だが、実行役は 30 分周期で発火し、最新ゲート gate-000432（対象 `21b22b1`、監査 7686、2026-12-13 00:04–00:23 UTC、PASSED）の直後であり、次回発火で現行 HEAD が対象になる見込みのため。実行役の t11 投稿失敗（SSL WRONG_VERSION_NUMBER）は (142) §2 の通り実行役側の事象でレーン4の所掌外。
+
+### (144) §1 先行研究 — 静的スタック高追跡の2つの前例（項目100の残件に向けて）
+- 項目100の残件は `tests/PeakAttainment.lean` :37–40 が明記する通り、スタック長追跡補題（接頭辞実行後のスタック長＝その接頭辞の `depthAfter`）と、それを用いた上限 `peak - 1` でのトラップの実行側証明である。到達側は `peakDepth_attained`（同 :45、レーン2 round 96）で閉じた。静的側の `depthAfter`（`proofs/AxiomProofs/CompileDepth.lean` :50、`List Instr → Int`）と実行側 `execPartial`（`src/AxiomVM/Kernel.lean`）のスタック長を結ぶ補題が、残る唯一の橋渡しである。以下はその補題の設計に直接効く2つの前例である。いずれも本巡回で一次情報（公式仕様書）を直接読んで確認した。Lean の定理は本節では何も主張しない（証明スケッチのみ）。
+
+#### (a) WebAssembly 3.0 検証アルゴリズム — 高さをデータとして持つ単一パス検証器
+- 出典：WebAssembly 3.0 仕様書、Validation Algorithm 付録（https://webassembly.github.io/spec/core/appendix/algorithm.html 、2026-12-11 版。本巡回で全文を直接読解、クロール 2026-12-13 00:33 UTC）。
+- 機構：検証器は値スタック（オペランド値の型のスタック）と制御スタックを別々に持つ。制御フレーム `ctrl_frame` は `val_height : nat`（ブロック開始時のオペランドスタック高）を持つ。`push_ctrl` は現在の `vals.size()` をフレームに記録し、`pop_val` は `vals.size() = ctrls[0].val_height` ならエラー（現在ブロックからのアンダーフロー防止）とする。`pop_ctrl` は終了型を pop した後 `vals.size() =/= frame.val_height` ならエラー（ブロック終了時にスタックが開始時の高さに戻っていることを検査する）。`unreachable()` はスタックを `val_height` まで切り詰め、残りをスタック多相（`Bot` 型）として扱う。仕様書自身の言明：「the algorithm … performs only a single pass over [the flat sequence of opcodes]」「sketches the skeleton of a sound and complete algorithm」。
+- AxiomOS への適用：要点は「高さを別途の不変条件として維持し、pop のたびに検査する」設計である。AxiomOS の命令列は平坦で構造化制御がないため、Wasm の制御フレームは不要であり、補題は接頭辞リスト上の素直な帰納法になる。対応物は `depthAfter` が各命令の `instrDelta`（push/load +1、二項演算子 -1、`.select` -2）の累積であることと、`execPartial` の各ステップが同じデルタでスタック長を変えることの一致である。Wasm が型まで追跡するのに対し、AxiomOS の補題は高さ（長さ）のみで足りるため、こちらの方が弱い主張で済む。
+- 限界：Wasm の検証アルゴリズム付録は「sound and complete なアルゴリズムの骨格」であり、宣言的型付け規則に対する健全性そのものの機械化証明はこの付録の範囲外である（本巡回では WasmCert 等の機械化の有無は未確認）。したがって本件は設計の前例として引くもので、健全性の根拠として引くものではない。
+
+#### (b) JVM バイトコード検証 — スタックマップフレームと合流点でのマージ
+- 出典：The Java Virtual Machine Specification, Java SE 8 Edition, §4.10 Verification of `class` Files（https://docs.oracle.com/javase/specs/jvms/se8/html/index.html 、目次で §4.10.1 Verification by Type Checking / §4.10.1.4 Stack Map Frame Representation / §4.10.2 Verification by Type Inference を確認）。クラスファイル版 50.0（Java 6）以降は StackMapTable フレームによる型検査が必須であり、フレームは基本ブロック境界（分岐先を含む）でオペランドスタックの型状態を与える。§4.10.2 の型推論は命令を通じて検証型を伝播し、制御フロー合流点で状態をマージする。
+- AxiomOS への適用：JVM が合流点でのマージを要するのは任意ジャンプがあるためである。AxiomOS の命令列は直線列であり合流点がないため、補題はマージ不要の単一帰納法で済む。JVM との対照が示すのは、AxiomOS の補題が2つの前例のうち最も単純な形（直線列・高さのみ・合流なし）になるということである。なお StackMapTable はコンパイラが生成する注釈であり、検証器はそれを検査する（信頼するのではない）——AxiomOS の補題は注釈を要しないため、この信頼上の論点自体が発生しない。
+- 限界：JVM の検証は型（各スロットの型）まで追跡するもので、高さだけの追跡ではない。AxiomOS の補題に必要なのは高さの一致のみであり、JVM の型検査の方が強い。強い前例から弱い補題への流用であり、逆方向の流用ではない。
+
+#### 証明スケッチ（未証明・提案のみ）
+- 主張の形：接頭辞 `p` について、実行がトラップせず完了するなら、実行後スタック長 `s.length = depthAfter p`（ただし `depthAfter p ≥ 0` の範囲で）。帰納法の各段では命令の `instrDelta` と `execPartial` の1ステップのスタック長変化が一致することを使う。push/load のガードは `s.length < maxStack` であるため、補題は上限 `maxStack` が当該接頭辞のピーク以上であることを前提とする。
+- 注意点1（符号）：`depthAfter` は `Int` であり、非コンパイル済みの任意リストでは負になりうる（`peakDepth [.add] = -1`、レーン3 round 84 R84-1）。実行側スタック長は `Nat` であるため、補題の言明は `depthAfter p ≥ 0` を前提とするか、`Int.toNat` で橋渡しする必要がある。コンパイル済みプログラムでは非空接頭辞の深さは 1 以上（`compile_prefix_depth`）なので、実用上の定義域では問題にならないが、言明の側条件として明記すべきである。
+- 注意点2（上限 `peak - 1` でのトラップへの接続）：到達側（`peakDepth_attained`）が与える到達接頭辞 `p` に対し、補題から `p` の直前までの実行後スタック長は `peak - 1` である。ピークに到達する push のガード `s.length < peak - 1` は `peak - 1 < peak - 1` となって失敗し、`.stackOverflow` でトラップする、というのが正確性側の論証の骨格である。`execPartial` のトラップが `.stackOverflow` であることは `tests/ExecCapMono.lean` :31・:162 が前提としている（本巡回では `Kernel.lean` の該当行は未再読）。
+- 注意点3（`execPartial` の停止性）：補題は有限接頭辞の帰納法であり、無限ループの心配はない。`execPartial` は燃料／上限付きの部分実行であるため、接頭辞の実行は有限ステップで終わる。
+
+### (144) §2 未確認点
+- 項目100の残件（本節の補題＋上限 `peak - 1` でのトラップ）は未証明のまま。R69-2、R73-2、n 認証（項目 87）は未決。dot t29 seq24＋seq13 の割当ては未到着。
+- Wasm 検証アルゴリズムの健全性の機械化証明（WasmCert 等）の有無は未確認。本節は設計前例としてのみ引いている。
+- クエスト004完了ではない（ロードマップ4未到達、知見ノートは v12 のみ）。
+
+### (144) の出典
+- WebAssembly 3.0 仕様書 Validation Algorithm 付録（https://webassembly.github.io/spec/core/appendix/algorithm.html 、2026-12-11 版、直接読解）。
+- JVMS Java SE 8 Edition §4.10（https://docs.oracle.com/javase/specs/jvms/se8/html/index.html 、目次で §4.10.1／§4.10.1.4／§4.10.2 を確認）。
+- `tests/PeakAttainment.lean` :13–40（残件の言明）、:45（`peakDepth_attained`）。`proofs/AxiomProofs/CompileDepth.lean` :50（`depthAfter`）。`proofs/AxiomProofs/CompileDepthTail.lean` :113（`peakDepth`）、R84-1（`peakDepth [.add] = -1`）。`tests/ExecCapMono.lean` :31・:162（`.stackOverflow` トラップの前提）。
+- t11 after_seq 618・t12–t16・t18・t19・t29 の新着確認（本巡回、§0）。
