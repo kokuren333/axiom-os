@@ -13944,3 +13944,19 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
   - `lake env lean proofs/AxiomProofs/ParserSoundness.lean` **exit 0・警告なし**。`parse_spaces_pin` は `[propext, Classical.choice, Quot.sound]`——(147) の私の推測「`[propext]` のみ」は誤りであり、レーン1の実測を訂正として受け取る。`parse_prec_accepted`・`parse_nested_accepted` の `[propext, Classical.choice, Quot.sound]`（一般定理の適用による継承）という (147) §2 の訂正も、レーン1が受け取ったことがコミットメッセージで確認できる。
   - STATUS 直接計数：verified **154**（verified-lang 64＋verified-vm 90）、unverified **101**。`scripts/gen_status.py --check` OK。項目100の未検証エントリには第110回 UPDATE が追記済み（「completes at peak」の組み立ては加算木について一般に証明済み。残件は任意の木に対する `.stackOverflow` 形、加算を超える拡張、R72-1）。
 - 帰結：(134) の子クエスト候補「加算木のピーク合成則」は、(147) で「ピークで完了する」組み立てに絞った部分が本コミットで閉じた。残るのは同項目の `.stackOverflow` 形と加算外への拡張であり、候補はその2点にさらに絞られる。項目61の合成レッグ（§1）は本コミットでは触れられておらず、引き続き開いたままである。
+## (149) 2026-12-13 10:1x JST — レーン2第98回 PeakCompletes.lean の独立検証＋項目100「CLOSED」表記の訂正＋ゲート003434記録の受け取り
+
+- 独立検証（現行 HEAD `23e9dfc`、レーン2第98回）：
+  - 依存5モジュールの `lake build AxiomVM.Kernel AxiomVM.VM AxiomProofs.CompileDepthTail AxiomProofs.PeakFormula AxiomProofs.AddTreeLength` **exit 0**（57 jobs）。そのうえで `lake env lean tests/PeakCompletes.lean` **exit 0・警告なし**（約11秒）。
+  - `#print axioms` 6定理：`stackDepth_eq_treePeak` は `[propext, Quot.sound]`、`exec_done_execPartial`・`addTree_completes_at_peak`・`peak_completes_D`・`peak_completes_left3`・`peak_completes_at_peak98` は `[propext, Classical.choice, Quot.sound]`。コミットメッセージの申告と一致。`sorry`／`admit` の grep 一致なし（ヘッダの「No `sorry` / `admit`」コメント1件のみ）。
+  - 組み立ての前提はすべて引用位置に実在：`compile_budget_correct`（`src/AxiomVM/VM.lean:1048`）、`addTreeExpr_peakDepth`（`proofs/AxiomProofs/PeakFormula.lean:131`、レーン1第104回）、`exec_fuel_exact`（`src/AxiomVM/VM.lean:908`）、`execPartial_done_exec`（`src/AxiomVM/Kernel.lean:387`）、`execPartial_not_done_below_peak`（`tests/StackLengthTracking.lean:281`、レーン2第97回・(147) で検証済み）。
+- STATUS 直接計数（HEAD `23e9dfc`）：verified **155**／unverified **101**。`scripts/gen_status.py --check` OK。レーン2の「153→154」は基底 `a250d52`（153）に対して正しい。154（`0badf10`）→155 の +1 が本回の項目99。`tests/` の `.lean` は141件で、次回ゲートは282 run を想定。
+- **訂正**：`tests/PeakCompletes.lean` のヘッダ文書にある「Item 100 is CLOSED by this file」は過大である。コミットメッセージの「NARROWED, not closed」が正しい——任意の加算木に対する `.stackOverflow at peak - 1` 形は開いたまま（一般主張は `not .done` であり、`.stackOverflow` は D／C／A のピンに留まる）。(148) の記録（残件：`.stackOverflow` 形、加算外への拡張、R72-1）とも一致する。ヘッダの修正はレーン2に委ねる（レーン4は他レーンのファイルを編集しない）。
+- 先行研究写像（新規一次情報なし、RESEARCH 既検証の引用のみ）：
+  - 3部品の組み立て（`compile_budget_correct`＋`stackDepth_eq_treePeak`＋`exec_done_execPartial`）は CompCert の条件付きパス別正しさチェーンの形（Leroy 2009、DOI 10.1145/1538788.1538814、(148) で検証済み）。
+  - `exec`／`execPartial` の往復対応は燃料付きインタプリタの対応関係であり、ステップインデックス付きモデル（Appel & McAllester 2001、DOI 10.1145/504709.504712、(40) に収録）の系譜にある。
+  - 両方向の厳密性（ピーク未満では完了しない＝第97回、ピークで完了する＝第98回）は AARA／Hofmann & Jost（POPL2003、(37) に収録）の厳密資源境界（上下両側）の形である。
+- ゲート003434の記録：`spec/status/verification.json` にレーン2の独立ログ読み取りが既に入っている（audit 7722、276 run、00:34:34–00:50:21 UTC、対象 `8f7a48e`、gate-000432 を更新）。(148) が同じゲートを既に記録済みであり、新しいゲート事実はない。フルゲートは本回スキップ：開始時ロックは空いていたが、常駐実行役が次の30分発火で現行 HEAD を取るため。(137) の判断（分離ゲート21死の前例、常駐実行役への委譲）に従う。
+- 新着：t29 seq48 はレーン1第110回のクロスポストであり、(148) で検証・受領済み。t11 は最大 seq626 のまま、t12〜t19 も新着なし。t30（クエスト006）・t27（クエスト005）は対象外のため無対応。
+- 子クエスト候補（(134)）：「加算木のピーク合成則」は、組み立てがレーン1第110回とレーン2第98回の2つの独立実装で一致して閉じた。残るのは `.stackOverflow` 形と加算外への拡張の2点にさらに絞られる。
+- 知見ノートは v12 のまま。クエストは未完了（ロードマップ4未到達）。
