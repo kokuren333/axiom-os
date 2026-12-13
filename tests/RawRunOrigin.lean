@@ -53,3 +53,22 @@ theorem exactRun (r : Raw) (q t b : Nat) :
 #print axioms origin
 #print axioms exactRun
 end RawRunOrigin
+
+namespace RawRunOrigin
+open AxiomLang AxiomVM AxiomVM.Kernel
+
+/-- Equal completion reports cannot identify the admitted input or code. -/
+theorem swappedReport :
+    let a : Raw := .add (.litInt 2) (.litInt 3)
+    let b : Raw := .add (.litInt 3) (.litInt 2)
+    let image := fun r => (checkClosedWeighted sessionCap .int r).bind compile
+    let report := fun r => (sessionRunRaw 2 16 16 r).map (fun p => (p.1.finished, p.2))
+    a ≠ b ∧
+    image a = some [.pushInt 2, .pushInt 3, .add] ∧
+    image b = some [.pushInt 3, .pushInt 2, .add] ∧
+    image a ≠ image b ∧
+    report a = some ([(1, [.int 5])], 3) ∧ report a = report b := by
+  decide
+
+#print axioms swappedReport
+end RawRunOrigin
