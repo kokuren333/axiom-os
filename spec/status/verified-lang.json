@@ -532,5 +532,15 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 83,
+  "claim": "Parser soundness, general (lane 1 round 109, proofs/AxiomProofs/ParserSoundness.lean): every text the product parser accepts yields a checker-accepted .int term — parse_sound: parse s = some r implies exists e, infer [] r = some <.int, e>, hence parse_hasType: HasType [] r .int by infer_hasType. Proof is a shunting-yard invariant (valsInt: every value on the yard's value stack is .int-typed), preserved by applyOp (.add/.sub/.mul on .int operands stay .int via infer_add/sub/mul_of_int), popWhile, popUntilLParen, yardStep, and the foldlM driver; the final drain and single-value check hand the invariant to the result. Pins beyond D/D': precedence 1+2*3, nested ((10-3)*2), whitespace tolerance. Pipeline corollary parse_compile_encode_decode: for any parsed text, check -> compile -> encode -> decode returns the same code (closes the general decode leg of unverified item 61). Correction: the parser carries NO fuel parameter (List.foldlM over tokens, structural termination); the 'fuel 4 * toks.length + 2' in the old unverified item described a superseded design — fuel-sufficiency is withdrawn as vacuous. Axioms [propext, Classical.choice, Quot.sound], no sorryAx. lake env lean exit 0, no warnings.",
+  "theorem": "AxiomProofs.ParserSoundness.parse_sound",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]
