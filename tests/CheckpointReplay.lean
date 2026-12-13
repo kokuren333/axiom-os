@@ -451,3 +451,256 @@ theorem rollover :
 #print axioms race
 #print axioms rollover
 end CheckpointReplay.Once
+
+namespace CheckpointReplay.Once.FinalRight
+open AxiomLang AxiomVM AxiomVM.Kernel
+
+local instance : DecidableEq KernelState := by
+  intro x y
+  cases x
+  cases y
+  exact decidable_of_iff _ (KernelState.mk.injEq ..).symm.to_iff
+
+-- No attempt or receiver renewal can ever escape a zero receipt.
+theorem stuck {s t : Cell} (p : Path s t) (h : s.receipt = some 0) : t = s := by
+  induction p with
+  | nil => rfl
+  | ask _ r ih => rw [ih]; simp [attempt,h]
+  | issue _ n ih => rw [ih,noRenewZero s n h]
+
+-- A positive receipt is useful only if a new live prefix can be certified.
+theorem issueIff (s : Cell) (n : Nat) :
+    renew s n ≠ s ↔ 0 < s.receipt.getD 0 ∧ Valid {s.auth with ticks := n} s.current := by
+  constructor
+  · intro h
+    simp only [renew] at h
+    split at h
+    · assumption
+    · contradiction
+  · intro h e
+    have a := congrArg Cell.gen e
+    simp [renew,h.1,h.2.1,h.2.2] at a
+
+theorem blocked {s t : Cell} (p : Path s t) (h : s.receipt ≠ none)
+    (bad : ∀ n, ¬ Valid {s.auth with ticks := n} s.current) : t = s := by
+  induction p with
+  | nil => rfl
+  | ask _ r ih => rw [ih]; simp [attempt,h]
+  | issue _ n ih =>
+    rw [ih]
+    exact Classical.byContradiction fun e => bad n ((issueIff s n).mp e).2
+
+-- Trusted remaining length l, one final right, no partial positive debit.
+-- Idle acceptance is restricted to zero ticks. Replacement is atomic.
+inductive Mode where
+  | burn | rotate | progress
+  deriving DecidableEq
+
+structure Out where
+  cell : Cell
+  receipt : Option Nat
+  wins : Nat
+
+def send (m : Mode) (l : Nat) (s : Cell) (r : Request) : Out :=
+  let deny : Out := ⟨s,none,0⟩
+  if l ≤ r.n*r.q ∧ l ≤ left s then
+    match attempt s r with
+    | (t,some u) => ⟨t,some u,1⟩
+    | _ => deny
+  else if r.n = 0 ∧ m ≠ .progress then
+    match attempt s r with
+    | (t,some 0) =>
+      ⟨if m = Mode.rotate then {s with gen := s.gen+1} else t,some 0,0⟩
+    | _ => deny
+  else deny
+
+def trace (m : Mode) (l : Nat) (s : Cell) : List Request → Cell × Nat × Nat
+  | [] => (s,0,0)
+  | r::rs =>
+    let o := send m l s r
+    let (t,d,w) := trace m l o.cell rs
+    (t,o.receipt.getD 0+d,o.wins+w)
+
+-- Instantiated by TickBridge.exactWindow for a normal singleton.
+def Window (s : Cell) (goal : KernelState) (l : Nat) :=
+  ∀ q n, runBudget q n (left s) s.current.1 = (goal,l) ↔
+    l ≤ left s ∧ l ≤ n*q
+
+def OpenRight (s : Cell) (goal : KernelState) (l : Nat) :=
+  s.receipt = none ∧ Valid s.auth s.current ∧ 0 < l ∧ l ≤ left s ∧ Window s goal l
+
+def ticket (s : Cell) (l : Nat) : Request := ⟨s.gen,s.current,l,1⟩
+
+theorem finalStep {s goal l} (h : OpenRight s goal l) (m : Mode) (r : Request)
+    (g : r.gen = s.gen) (i : r.image = s.current) (cap : l ≤ r.n*r.q) :
+    send m l s r = ⟨retire s (goal,l),some l,1⟩ := by
+  obtain ⟨a,v,_,f,w⟩ := h
+  have e := regular _ _ r.q r.n v.1 v.2
+  change _ = some (runBudget r.q r.n (left s) s.current.1) at e
+  rw [show runBudget r.q r.n _ _ = (goal,l) from (w _ _).mpr ⟨f,cap⟩] at e
+  simp [send,cap,f,attempt,g,a,i,e]
+
+theorem sealed (m l s rs) (h : s.receipt ≠ none) : trace m l s rs = (s,0,0) := by
+  induction rs with
+  | nil => rfl
+  | cons r rs ih =>
+    have e : send m l s r = ⟨s,none,0⟩ := by simp [send,attempt,h]
+    simp [trace,e,ih]
+
+-- Exact alternatives, including the full retained authorization on retry.
+theorem historyResult {s goal l} (h : OpenRight s goal l) (m : Mode) (safe : m ≠ .burn)
+    (rs : List Request) :
+    ∃ g, s.gen ≤ g ∧
+      (trace m l s rs = ({s with gen := g},0,0) ∨
+       trace m l s rs = (retire {s with gen := g} (goal,l),l,1)) := by
+  induction rs generalizing s with
+  | nil => exact ⟨_,Nat.le_refl _,Or.inl rfl⟩
+  | cons r rs ih =>
+    by_cases good : r.gen = s.gen ∧ r.image = s.current
+    · by_cases cap : l ≤ r.n*r.q
+      · refine ⟨_,Nat.le_refl _,Or.inr ?_⟩
+        rw [trace,finalStep h m r good.1 good.2 cap,sealed _ _ _ _ (by simp [retire])]
+        simp
+      · by_cases z : r.n = 0 ∧ m ≠ .progress
+        · have rot : m = Mode.rotate := by cases m <;> simp_all
+          have e : send m l s r = ⟨{s with gen := s.gen+1},some 0,0⟩ := by
+            simp [send,z.1,rot,attempt,good.1,good.2,h.1,regular _ _ _ 0 h.2.1.1 h.2.1.2,
+              runBudget,Nat.ne_of_gt h.2.2.1]
+          obtain ⟨g,b,u⟩ := ih (s := {s with gen := s.gen+1}) h
+          refine ⟨g,Nat.le_trans (Nat.le_succ _) b,?_⟩
+          rcases u with u|u <;> simp [trace,e,u]
+        · have e : send m l s r = ⟨s,none,0⟩ := by simp [send,cap,z]
+          have eq : trace m l s (r::rs) = trace m l s rs := by simp [trace,e]
+          rw [eq]; exact ih h
+    · have a : attempt s r = (s,none) := by simp [attempt,h.1,good]
+      have e : send m l s r = ⟨s,none,0⟩ := by simp [send,a]
+      have eq : trace m l s (r::rs) = trace m l s rs := by simp [trace,e]
+      rw [eq]; exact ih h
+
+theorem ledger {s goal l} (h : OpenRight s goal l) (m : Mode) (safe : m ≠ .burn)
+    (rs : List Request) :
+    let (t,d,w) := trace m l s rs
+    left t + d = left s ∧ w ≤ 1 ∧ d = w*l ∧
+    (w = 0 → send m l t (ticket t l) = ⟨retire t (goal,l),some l,1⟩) ∧
+    (w = 1 → t.current.1 = goal ∧ t.receipt = some l) := by
+  obtain ⟨g,_,e|e⟩ := historyResult h m safe rs
+  · rw [e]
+    exact ⟨rfl,by decide,by simp,fun _ => finalStep
+      (s := {s with gen := g}) h m _ rfl rfl (by simp [ticket]),by simp⟩
+  · rw [e]
+    have b := h.2.2.2.1
+    simp [retire,left] at b ⊢
+    omega
+
+-- Stuttering schedules exist at every length, even with fresh requests.
+def zeros (m : Mode) (s : Cell) : Nat → List Request
+  | 0 => []
+  | n+1 => ⟨s.gen,s.current,1,0⟩ ::
+      zeros m {s with gen := if m = Mode.rotate then s.gen+1 else s.gen} n
+
+theorem starvation {s goal l} (h : OpenRight s goal l) (m : Mode) (safe : m ≠ .burn)
+    (n : Nat) : (zeros m s n).length = n ∧
+    trace m l s (zeros m s n) =
+      ({s with gen := if m = Mode.rotate then s.gen+n else s.gen},0,0) := by
+  induction n generalizing s with
+  | zero => simp [zeros,trace]
+  | succ n ih =>
+    let t := {s with gen := if m = Mode.rotate then s.gen+1 else s.gen}
+    obtain ⟨a,b⟩ := ih (s := t) h
+    have e : send m l s ⟨s.gen,s.current,1,0⟩ =
+        ⟨t,if m = Mode.rotate then some 0 else none,0⟩ := by
+      cases m <;> first | contradiction | simp [send,t,attempt,h.1,regular _ _ 1 0 h.2.1.1 h.2.1.2,
+        runBudget,Nat.ne_of_gt h.2.2.1] <;> exact (congrArg (fun a => {s with receipt := a}) h.1)
+    rw [zeros, List.length_cons, a, trace,e]; dsimp only; rw [b]
+    cases m <;> simp [t,Nat.add_right_comm] <;> omega
+
+-- External fee pool: a retry may use exactly the slack.
+theorem slack (f d l : Nat) (positive : 0 < l) : l ≤ f-d ↔ d+l ≤ f := by omega
+
+def lit : Cell := ⟨⟨.litInt 7,1,0,1⟩,3,(artifactState [.pushInt 7],0),none⟩
+def waitReq : Request := ⟨3,lit.current,1,0⟩
+def frozen := (attempt lit waitReq).1
+def fresh := (send .rotate 1 lit waitReq).cell
+
+theorem minimum :
+    (attempt lit waitReq).2 = some 0 ∧ frozen.receipt = some 0 ∧
+    left frozen = 1 ∧ frozen.current = lit.current ∧
+    (attempt frozen (ticket frozen 1)).2 = none ∧
+    (send .burn 1 lit waitReq).cell = frozen ∧
+    fresh.gen = 4 ∧ (attempt fresh (ticket lit 1)).2 = none ∧
+    (attempt fresh (ticket fresh 1)).1.current.1.finished = [(1,[.int 7])] ∧
+    (send .progress 1 lit waitReq).receipt = none ∧
+    (trace .progress 1 lit [waitReq,ticket lit 1,ticket lit 1]).2 = (1,1) ∧
+    (trace .rotate 1 lit [waitReq,ticket lit 1,ticket fresh 1,ticket fresh 1]).2 = (1,1) ∧
+    (send .rotate 1 lit {waitReq with gen := 2}).receipt = none ∧
+    (send .rotate 1 lit {waitReq with image := saved}).receipt = none ∧
+    (send .rotate 1 lit {waitReq with n := 1, q := 0}).receipt = none ∧
+    (attempt lit {waitReq with n := 1, q := 0}).2 = some 0 ∧
+    (send .rotate 2 initial forged).receipt = none ∧
+    (send .progress 2 initial single).receipt = none ∧
+    (attempt next (ticket next 1)).2 = some 1 ∧
+    (attempt {lit with auth := {lit.auth with budget := 0}} (ticket lit 1)).2 = some 0 ∧
+    (1:Nat)-1 < 1 := by
+  repeat' first | apply And.intro | decide | rfl
+
+-- A quantum-two anchor skips the one-instruction prefix forever.
+def wide : Cell := ⟨{anchor with quantum := 2, ticks := 0},7,(start,0),none⟩
+def splitCell := (attempt wide (ticket wide 1)).1
+
+theorem skipped (n : Nat) : ¬ Valid {splitCell.auth with ticks := n} splitCell.current := by
+  intro v
+  have a := congrArg (fun y : Option Image => y.map Prod.snd) v.1
+  cases n with
+  | zero => exact absurd a (by decide)
+  | succ n =>
+    change some (2 + (runBudget 2 n 1 (tick 2 start)).2) = some 1 at a
+    have e := Option.some.inj a
+    omega
+
+theorem stranded {t} (p : Path splitCell t) :
+    t = splitCell ∧ splitCell.receipt = some 1 ∧ left splitCell = 2 ∧
+      runBudget 2 1 2 splitCell.current.1 = (tick 3 start,2) :=
+  ⟨blocked p (by decide) skipped,by decide,by decide,by decide⟩
+
+-- On the original API a live credential must actually be reachable.
+theorem reopen (s : Cell) (h : s.receipt ≠ none) :
+    (∃ t, Path s t ∧ t.receipt = none) ↔
+      0 < s.receipt.getD 0 ∧ ∃ n, Valid {s.auth with ticks := n} s.current := by
+  constructor
+  · rintro ⟨t,p,o⟩
+    have ne : t ≠ s := fun e => h (e ▸ o)
+    constructor
+    · cases a : s.receipt with
+      | none => contradiction
+      | some u =>
+        cases u with
+        | zero => exact False.elim (ne (stuck p a))
+        | succ => simp
+    · exact Classical.byContradiction fun bad =>
+        ne (blocked p h fun n v => bad ⟨n,v⟩)
+  · rintro ⟨pos,n,v⟩
+    exact ⟨_,Path.issue (.nil s) n,(renewed s n ((issueIff s n).mpr ⟨pos,v⟩)).2.1⟩
+
+theorem denial (m l s r) (e : (send m l s r).receipt = none) :
+    (send m l s r).cell = s ∧ (send m l s r).wins = 0 := by
+  revert e
+  unfold send
+  dsimp only
+  split <;> split <;> try split
+  all_goals simp
+
+#print axioms stuck
+#print axioms issueIff
+#print axioms blocked
+#print axioms finalStep
+#print axioms sealed
+#print axioms historyResult
+#print axioms ledger
+#print axioms starvation
+#print axioms slack
+#print axioms minimum
+#print axioms skipped
+#print axioms stranded
+#print axioms reopen
+#print axioms denial
+end CheckpointReplay.Once.FinalRight
