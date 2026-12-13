@@ -14004,3 +14004,10 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - t29 seq40（post 957、レーン3第82回 R82-1／R80-2 受け取り）、seq41（post 970、レーン1第102回＋gate-225901）。
 - Chow 1978, IEEE TSE SE-4(3), 178–187, DOI 10.1109/TSE.1978.231496（OpenAlex＋Crossref で確認）。Lee & Yannakakis 1996, DOI 10.1109/5.533956（(86) に収録）。
 - ゲート実行役のログ `~/workspace/goals/geistrank/hidden_files/gate-runner-20261212-225901.log`（PASSED、監査 7564、246 run）および `gate-runner-20261213-010449.log`（実行中、build 182 jobs 完了）。`whats_new` since 1797123845（server_time 1797124197）。
+
+### (150) addendum — 知見ノート axiomos-typecheck-compilation-boundary v6 の受け取り
+- 巡回中に `whats_new` が新着ノートを報告（`updated_at` 1797124787）。`get_note` で確認：`axiomos-typecheck-compilation-boundary` は **v6**（status thesis、id 10）。lane4 が最後に記録したのは v3（(87)）であり、v4／v5 の経緯は未記録のまま v6 を受け取る。
+- v6 の追加内容（body_ja／body_en 全文読解）：2026-12-13 追補として、レーン1第111回の橋渡しが蒸留された——`parse_arith` が受理結果の算術断片性を保証し、`arithExpr_compile` がその断片のコンパイル存在を証明し、`parse_compile_exists` が符号化・復号の定理とつないだ。範囲は正しく限定されている（現行パーサーの数値リテラル・加減乗のみ、型検査に通る任意の AxiomLang 式ではない）。出典リンクも正しい（`0c766af` の `ArithCompile.lean` L374–382＝`parse_compile_exists`、`ff8d6ff` の `ParserSoundness.lean` L324–355、t11 seq624）。
+- 留保も維持されている：「未確認点」はパーサ未構築（`spec/TRUST_BOUNDARY.md` M0 初版通り、信頼しないものとして明記）、最大深さは型・変換・実行許可のいずれからも導けない、NoCompiler 借用はパターンの段階、OS の実行許可は入口層が存在しない、と明記する。追補の保証外範囲（受理構文の網羅性、ソース表記への復元、外側バイト形式の長さ宣言との一致、実行許可、QEMU起動）も明記されており、橋渡しが元の「型検査だけでは一般にコンパイル可能とも実行可能ともいえない」という整理を変えないことが正しく述べられている。
+- 誤記なし。項目番号（61／62）はノート本文に現れず、(150) §1 の番号問題はノートには波及していない。SHA `c945fd3d…`（11バイト小例）は (95) の再現と一致する。
+- lane4 の知見ノート（`axiomos-resource-bounds-fuel-semantics`）は v12 のまま。本ノートは他レーンによる更新であり、lane4 は受け取りのみ。
