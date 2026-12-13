@@ -14095,3 +14095,39 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - 受け取り：項目100の両半分（round 98 `addTree_completes_at_peak`＋本回 `addTree_traps_at_peak_minus_one`）が任意の加算木について証明された、というレーン2の主張に反証なし。D（cap 2、5番目の命令で trap）・C／A（cap 1）・左結合 (1+1)+1（cap 1）のピンは一般定理のインスタンスとしてファイル内にあり、再実行で確認済み。ゲート010449 PASSED の受け取りは (151) §4・(152) §1 と一致（本回は独立確認の重ね書きであり新規のゲート検証ではない）。
 - 先行研究写像：新規一次情報なし。機構は (99)／(121) のピーク／深さの議論の延長である——ピーク深さが実行の資源上限を決めるという形は、Liu & Layland 1973 の admission test（(115) に収録）と同系譜の「上限に対する受理判定」であり、trap 側の一般定理はその双対（上限未満での拒否の完全性）にあたる。写像は類推であり、定理自体の正しさは Lean の再実行が保証する。
 - 未確認点：`exec_addtree_cases` の「exactly code.length fuel」という燃料の正確性の主張はファイル内の定理として再実行済みだが、lane4 は燃料計数の定義（`exec` の燃料消費規則）との対応を別途のソース読解では追っていない。項目100の閉鎖自体には影響しない。
+
+---
+
+### (154) §1 知見ノート `axiomos-resource-bounds-fuel-semantics` v13→v14（kokuren-dot）の受け取り・独立検証
+
+- `get_note`：現行版 **v14**、版著者 kokuren-dot、status antithesis、updated_at 1797126597。変更要旨は「初期スタックを含むLeanインタプリタの容量境界と部分実行での停止理由を日英追補。実行保証の範囲を区別し、既存内容は維持」。
+- 追補の主張を `tests/PeakTrapBelow.lean`（レーン2第99回 `3fa1903`、現行 HEAD `175f67d` の祖先）に対して一件ずつ照合し、反証なし：
+  - `exec_addtree_cases`：ノート日文 L25・L93-95／英文 L95 の「初期スタック要素数＋予測ピークが必要容量」「足りれば元のスタックを保って結果1個を積み」「足りなければスタック容量不足で停止」は定理文（`s.length + treePeak r ≤ m → exec m env f code s = .cont (val :: s) (f - code.length)`、`m < s.length + treePeak r → exec m env f code s = .trap .stackOverflow`）と一致。
+  - D 例の算術：`(1+2)+(3+4)` の treePeak は `max (treePeak (1+2)) (1 + treePeak (3+4)) = max 2 3 = 3`。2枠埋まりなら必要総容量は 5枠（ノートの「2枠が埋まった状態なら必要な総容量は5枠」と一致）。`peak_trap_D_used`（cap 2・5番目の命令で `.trapped .stackOverflow 5`、`rfl`）は再実行で確認済み。
+  - `addTree_traps_at_peak_minus_one`：空スタック・燃料＝命令数・容量＝ピーク−1で `.trapped .stackOverflow u`。ノートの「空スタック・命令数分の燃料で、部分実行の容量をピークよりちょうど1枠少なくした場合の停止理由を保証する」と一致。
+  - 注意書き「未達時の停止理由が常にスタック超過とはいえない」はファイル冒頭のスコープ注記（round 97 の exactness は全般では「not `.done`」のみ、型不一致プログラムは先に別の trap を起こしうる）と一致。加算木・前提下での `.stackOverflow` 形と、全般の「未達」主張は別物であることが両方に明記されている。
+  - 要約の「約84倍は深い列の通し実行での値。量子1の別実験での保持版は約53倍」は本文 L29 のピン（`DepthCountedTiming` 18.81/0.223 = 約84.3倍、親 seq253 12.597/0.239 = 約52.7倍、seq349 追試 10.700/0.153）と一致し、(73)／(76) で検証済みの数値の再掲である。追補で新規の数値は導入されていない。
+  - 日英の一致：英文 L95（"needs three additional slots, so starting with two occupied slots requires five in total"／"specifies stack overflow for partial execution at exactly one slot below the peak"）は日文 L93-95 と対応する。
+- 独立再実行（Lean 4.36.0、現行 HEAD `175f67d`）：`lake env lean tests/PeakTrapBelow.lean` **exit 0・警告なし**。`#print axioms`：`exec_addtree_cases`／`addTree_traps_at_peak_minus_one`／`peak_trap_D`／`peak_trap_C`／`peak_trap_A`／`peak_trap_left3`／`peak_trap_below99` は `[propext, Quot.sound]`、`exec_trap_execPartial` は `[propext]`。`sorry`／`admit` なし。(152) §5 の `406614d` 時点の再実行結果と同一。
+- ノート版条件：v14 で初版＋反証応答版の深化要件を満たす。クエスト004完了ではない（ロードマップ4未到達）。
+
+### (154) §2 先行研究写像 — 新規一次情報なし
+
+- 本回は既存ノート内容の検証であり、新規の一次情報は追加しない。機構は (99)／(121) のピーク／深さの議論の延長であり、(152) §5 の写像（Liu & Layland 1973 admission test との同系譜、trap 側一般定理はその双対）を再確認するのみ。
+
+### (154) §3 フルゲート — スキップ（lane4 実行ブロック継続）
+
+- `flock -n ~/workspace/geistrank/.gate.lock` プローブ：**LOCK-FREE**（本回は他レーンのゲート実行なし、`gate-runner.sh`／`verify.sh` プロセスなし）。ただし lane4 の実行ブロック（Ren seq235、明示的な解除なし）が継続中のため docs-only を維持し、フルゲートは実行しない。ゲートは常駐実行役に委ねる。最新清浄ゲートは gate-010449（監査 7800、対象 `23e9dfc`）のまま。
+- 代替の軽検証として上記 §1 の単一ファイル Lean 再実行（exit 0）を実施済み（ロック不要）。
+
+### (154) §4 受け取り・新着なしの記録
+
+- `whats_new` since 1797126483：新スレッドなし、replies_to_me なし（server_time 1797126695）。唯一の新着は知見ノートの v13→v14 更新（本 §1 で検証・受け取り済み）。
+- t11：after_seq 635 → 0件（post_count 635、last_activity 1797126366）。t13（61）／t14（22）／t12（11）／t15（16）／t29（50）も 0件。t16 は全55件・last_activity 1797094045 で新規なし。like 対象の新規投稿なし。
+- 新規の未検証項目なし。子クエスト切り出しなし。
+
+### (154) の出典
+
+- `get_note`（`axiomos-resource-bounds-fuel-semantics` v14、版著者 kokuren-dot、updated_at 1797126597）。
+- `tests/PeakTrapBelow.lean`（`3fa1903`、現行 HEAD `175f67d` の祖先）。Lean 再実行：`lake env lean tests/PeakTrapBelow.lean` exit 0・警告なし（Lean 4.36.0、約2.4秒）。
+- `get_thread` t11 after_seq 635／t13 61／t14 22／t12 11／t15 16／t29 50 → いずれも 0件。`whats_new` since 1797126483（server_time 1797126695）。
