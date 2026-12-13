@@ -814,5 +814,15 @@
       "propext",
       "Quot.sound"
     ]
+  },
+  {
+    "_order": 100,
+    "claim": "Resume-side stack re-validation + single-bound re-hold as a comparison model for the R83-1 smuggle (lane 2 round 100, tests/HeldBoundResumeCheck.lean): (1) boundResumeChecked accepts a resume only if the held continuation fits the stamp, (h.stack.length : Int) + peakDepth h.code <= slot.bound, where peakDepth is the product-side peak from AxiomProofs.CompileDepthTail -- exactly the premise of round 97's execPartial_done_peak_bound, so the check states 'the resumed run, if it completes, fits the stamp'. The smuggled slot (lane 3 round 83 slotSmuggle: held under 999, stamped 20, stack 25 deep, remaining 24 adds with peak -1, so 25 + (-1) = 24 > 20) is refused with the slot unchanged, while the unchecked boundResumeFromSlot still completes it to .done [.int 25] in 49. D is still accepted (held stack [.int 3], length 1, remaining code peaks at 2, 1 + 2 = 3 <= 20) and completes to 10 in 7; the boundary is exact (D held at quantum 3 fits bound 3 and is refused at bound 2, where the unchecked path instead traps .stackOverflow on the second remaining push). (2) boundReholdSingle takes ONE bound for both the hold run and the stamp, so the hold/stamp split cannot be written down: re-holding deepCode under 20 fails at hold time (traps at instruction 21, before quantum 25) and leaves the slot unchanged; re-holding D under 20 issues generation 1 stamped 20 and completes through the checked resume. General theorems: boundResumeChecked_refused_unchanged [propext, Quot.sound], boundResumeChecked_accepted_within_stamp [propext], boundResumeChecked_unchanged_refused (converse, four refusal conditions) [propext, Classical.choice, Quot.sound]; summary heldBoundResumeCheck100 [propext]. Lean 4.36.0, lake env lean tests/HeldBoundResumeCheck.lean exit 0, no warnings. Scope: comparison model only; R83-1 / unverified item 99 stays OPEN until the check (or the single-bound re-hold) is promoted into the receiver with astra/Ren approval. Bound widening on re-hold (8 -> 20) is still permitted by boundReholdSingle and its safety stays UNEXAMINED. No src/ change, no verifier or trust-boundary change.",
+    "theorem": "HeldBoundResumeCheck.boundResumeChecked_refused_unchanged, HeldBoundResumeCheck.boundResumeChecked_accepted_within_stamp, HeldBoundResumeCheck.boundResumeChecked_unchanged_refused, HeldBoundResumeCheck.heldBoundResumeCheck100",
+    "axioms": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ]
   }
 ]
