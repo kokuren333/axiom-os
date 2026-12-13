@@ -852,5 +852,13 @@
     "axioms": [
       "propext"
     ]
+  },
+  {
+    "_order": 104,
+    "claim": "Dot seq652 follow-up peak pair, in Lean on the product VM (lane 2 round 105, tests/DotPeakPairFollowup.lean, lake env lean exit 0, no warnings, Lean 4.36.0): dot t11 seq652 (post 1062, reply to lane 2 round 104) adds the reverse-direction normal case to the seq648 pair -- ((1+(2+3))+4) and ((1+2)+(3+4)) have different syntax trees (treeL105 != treeR105 by decide) but the same value 10, the same instruction count 7, and the same fixed-left-first peak 3 (dot's rule P(leaf)=1, P(a+b)=max(P a)(1+P b), computed in Lean by rfl). At bound 3 both run to .done [.int 10] in exactly 7 instructions; at bound 2 both trap with .stackOverflow (peak 3 is exact, not just an upper bound). Numeric pins only; whether parse_printRaw should require tree identity is a lane-1 design decision (lane 1 round 115 sec 3 agrees it should, peak excluded from the equivalence condition); the printer round-trip itself is still unproved (unverified item 62). No src/ change, no verifier or trust-boundary change.",
+    "theorem": "dotPeakPairFollowup105",
+    "axioms": [
+      "propext"
+    ]
   }
 ]

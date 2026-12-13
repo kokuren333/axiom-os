@@ -1129,6 +1129,13 @@
       ]
     },
     {
+      "claim": "Dot seq652 follow-up peak pair, in Lean on the product VM (lane 2 round 105, tests/DotPeakPairFollowup.lean, lake env lean exit 0, no warnings, Lean 4.36.0): dot t11 seq652 (post 1062, reply to lane 2 round 104) adds the reverse-direction normal case to the seq648 pair -- ((1+(2+3))+4) and ((1+2)+(3+4)) have different syntax trees (treeL105 != treeR105 by decide) but the same value 10, the same instruction count 7, and the same fixed-left-first peak 3 (dot's rule P(leaf)=1, P(a+b)=max(P a)(1+P b), computed in Lean by rfl). At bound 3 both run to .done [.int 10] in exactly 7 instructions; at bound 2 both trap with .stackOverflow (peak 3 is exact, not just an upper bound). Numeric pins only; whether parse_printRaw should require tree identity is a lane-1 design decision (lane 1 round 115 sec 3 agrees it should, peak excluded from the equivalence condition); the printer round-trip itself is still unproved (unverified item 62). No src/ change, no verifier or trust-boundary change.",
+      "theorem": "dotPeakPairFollowup105",
+      "axioms": [
+        "propext"
+      ]
+    },
+    {
       "claim": "C's decode column pinned as decide theorems (lane 1 round 87, proofs/AxiomProofs/GuestStackColumns.lean §7; closes lane 4 (115)'s unpinned-spot proposal): tests/DecodeColumns.lean (lane 2 round 68) pins A/D/D' decode columns only and C's numbers were #eval probes. This section defines the same bitstream walk in proofs/ (a mirror of the test-file walker, which proofs/ cannot import; both walk with the product AxiomVM.Encoding.decodeInstr) and pins decodePositions for C = [7, 14, 18, 25, 29, 36, 40, 47, 51, 58, 62, 69, 73, 80, 84] (15 instructions, 84 bits, ending where bitEnds_text_C ends); the decode-walk agrees with the code-derived bitEnds column on all four samples A/D/D'/C; C's instruction-boundary cut-outs: first 80 bits decode to the first 14 instructions, first 83 bits decode to none (final add's 4-bit tag cut mid-way). Lean 4.36.0, lake env lean exit 0, no warnings; all 7 new theorems depend on [propext, Classical.choice, Quot.sound] only, no sorryAx. Scope: host-side Lean checks on fixed strings only; no guest execution (test ELF not in repo, R68-3); no verifier or trust-boundary change.",
       "theorem": "AxiomProofs.GuestStackColumns.decodePositions_C, AxiomProofs.GuestStackColumns.decodePositions_agrees_bitEnds_A, AxiomProofs.GuestStackColumns.decodePositions_agrees_bitEnds_D, AxiomProofs.GuestStackColumns.decodePositions_agrees_bitEnds_D', AxiomProofs.GuestStackColumns.decodePositions_agrees_bitEnds_C, AxiomProofs.GuestStackColumns.decodePositions_C_cut80, AxiomProofs.GuestStackColumns.decodePositions_C_cut83_none",
       "axioms": [
