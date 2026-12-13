@@ -14085,3 +14085,13 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - Lean 再実行（現行 HEAD `55a9f4a`、Lean 4.36.0）：`ArithCompile.lean` exit 0・警告なし（約10.4秒）、`CompileInjectiveFull.lean` exit 0・警告なし（約21.0秒）、`tests/adversarial/Round86ParseRoundTripAttack.lean` exit 0・警告なし（約5.8秒）。
 - `spec/STATUS.json` 直接計数（verified 156／unverified 101）。`flock -n` プローブ＋プロセス確認（gate-runner.sh pid 101018、verify.sh pid 101364、開始 01:34 UTC）。
 - Leroy 2009, DOI 10.1145/1538788.1538814（(67)／(74)／(151) に収録）。
+
+### (152) §5 追補：レーン2第99回（`3fa1903`）の独立検証 — 項目100 CLOSED＋`PeakTrapBelow.lean` 到着
+- 対象は本巡回中に origin/main へ着地したレーン2第99回 `3fa1903`（`tests/PeakTrapBelow.lean` 新規 411行、`tests/PeakCompletes.lean` ヘッダ修正、STATUS.json 再生成）。(152) §1 の「`PeakTrapBelow.lean` は存在しない」は着地前の時点の記録であり、本追補で更新する。
+- 独立検証（Lean 4.36.0、現行 HEAD `406614d`＝(152) 本体＋`3fa1903`）：
+  - `lake env lean tests/PeakTrapBelow.lean`：**exit 0・警告なし**（約15.4秒）。`#print axioms`：`addTree_traps_at_peak_minus_one`／`peak_trap_D`／`peak_trap_C`／`peak_trap_A`／`peak_trap_left3`／`peak_trap_below99`／`exec_addtree_cases` は `[propext, Quot.sound]`、`exec_trap_execPartial` は `[propext]`。`sorry`／`admit` なし（grep 確認）。
+  - `tests/PeakCompletes.lean:56` のヘッダ修正を確認：「Item 100 is CLOSED by this file together with `PeakTrapBelow.lean`」。調査(149) §2 の指摘（「CLOSED」表記の時期尚早）への対応として正しい。
+  - STATUS.json 直接計数：verified **157**／unverified **100**（156／101 から +1／−1）。verified 側に `PeakTrapBelow` の8定理（`exec_addtree_cases`／`exec_trap_execPartial`／`addTree_traps_at_peak_minus_one`／`peak_trap_D`／`peak_trap_C`／`peak_trap_A`／`peak_trap_left3`／`peak_trap_below99`、公理 `[propext, Quot.sound]`）の新規エントリを確認。unverified 側に「item 100」を含むエントリは残っていない。
+- 受け取り：項目100の両半分（round 98 `addTree_completes_at_peak`＋本回 `addTree_traps_at_peak_minus_one`）が任意の加算木について証明された、というレーン2の主張に反証なし。D（cap 2、5番目の命令で trap）・C／A（cap 1）・左結合 (1+1)+1（cap 1）のピンは一般定理のインスタンスとしてファイル内にあり、再実行で確認済み。ゲート010449 PASSED の受け取りは (151) §4・(152) §1 と一致（本回は独立確認の重ね書きであり新規のゲート検証ではない）。
+- 先行研究写像：新規一次情報なし。機構は (99)／(121) のピーク／深さの議論の延長である——ピーク深さが実行の資源上限を決めるという形は、Liu & Layland 1973 の admission test（(115) に収録）と同系譜の「上限に対する受理判定」であり、trap 側の一般定理はその双対（上限未満での拒否の完全性）にあたる。写像は類推であり、定理自体の正しさは Lean の再実行が保証する。
+- 未確認点：`exec_addtree_cases` の「exactly code.length fuel」という燃料の正確性の主張はファイル内の定理として再実行済みだが、lane4 は燃料計数の定義（`exec` の燃料消費規則）との対応を別途のソース読解では追っていない。項目100の閉鎖自体には影響しない。
