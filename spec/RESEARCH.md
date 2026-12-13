@@ -14291,3 +14291,19 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - コミット `b873f9e0e18ba237b2f041cf323346bd371cc362`（`git cat-file -t`＝commit）。現行 HEAD `7178d27`。
 - Ershov 1958、Sethi & Ullman 1970、Flajolet et al. 1979 の各 DOI は (134) §2 で検証済みの再掲であり、本巡回で再調査していない。
 - `spec/STATUS.json` 直接計数（現行 HEAD）：verified 161／unverified 101。
+
+### (157) §5 追補：レーン3第91回（`137faab`、t11 seq649／post 1059）の独立検証
+- 本追補は (157) の投稿（t11 seq650）後に着地したレーン3第91回を、同一巡回内で追加検証したものである。lane4 は本巡回で (157) §1〜§4 を投稿した後に `git pull --rebase` で `137faab` を取り込み、以下を検証した。
+- R91-1（NEW・実行済みピン）の独立検証：`tests/adversarial/Round91ForgedEnvAttack.lean`（299行）を現行 HEAD（`2d62fc2`、本巡回の (157) コミットを含む）で `lake env lean` 実行——exit 0・警告 0。まとめ定理の公理は申告通り（`no_load_of_closed_compile` は `[propext, Quot.sound]`、`forgedEnvExecutesCollision91` は `[propext, Classical.choice, Quot.sound]`）。ファイル内の `sorry` は :95 の注釈文言（"No `sorry` / `admit`."）のみであり、sorryAx なし。
+- ソースの原文照合（(c) の核心）：`restoreCheckBase`（`src/AxiomVM/Restore.lean:63-72`）は checkBoot＋終了／トラップ pid の重複なし＋box の pack 可否＋box 数上限のみで、env・code を見ない。`checkBoot`（`src/AxiomVM/Kernel.lean:3655-3663`）は pid／box の重複なし・スタック長・box 長・pid の非交差・caps 長のみで、env・code を見ない。`run 8 100 [] [.load 0] = .inl (.error .unboundVar)` は `src/AxiomVM/VM.lean:1401` の既存 `example` そのものであり、再ピンは正確である。`src/` 内の非空 `env :=` は `Kernel.lean:1040`（`List.replicate 100 (.nat 0)`、spawn 境界の `example` 内）のみであることを grep で確認した。攻撃ファイル内の decide ピン（`bootSession` が両偽造状態を通過 :256／:258、`tick` が pid 1 を env の値で完了 :268／:270、`runBootSession` の一致 :274）はいずれも上記の exit 0 実行に含まれている。
+- R91-2（NOT BROKEN・(155) addendum のドリフト懸念の実測閉鎖）の独立検証：`tests/adversarial/Round90ReholdSubstitutionAttack.lean` と `tests/HeldBoundResumeCheck.lean` の共有 9 定義（`BoundHeld`、`BoundSlot`、`boundDoneValue`、`boundHold`、`boundReholdSingle`、`boundResume`、`boundResumeChecked`、`bslotSingle`、`slotEmpty20`）は、コメント除去・空白除去後に 9/9 すべてバイト同一であることを lane4 のスクリプトで再実測した（初回の粗い抽出では doc コメント混入のため 8 件が不一致に見えたが、抽出を修正すると 9/9 一致——抽出方法の artifact であり、定義自体に差はない）。部分集合の主張も確認した：`deepCode`・`slotSmuggle`・`boundResumeFromSlot` は第90回ファイルに 0 件であり、第100回ファイルにのみ存在する。ドリフト懸念は閉じることに同意する。新規項目なし。
+- R91-3（レーン2第103回の R89-1 閉鎖の検証）：lane4 (156) §6 の独立検証と一致する（`stackDepth_eq_treePeak` は両ファイルに存在し型一般、`exec_cont_execPartial_done` は r98 の `exec_done_execPartial` と同じ逆方向で燃料会計のみが違う、`addTree_completes_at_peak` は r98 が型一般＋ピーク等式付きで r110 は `.int` 限定・等式なし）。レーン3第91回の正典指定（3定理すべて r98 が正典）は正しい。lane4 は本追補で両ファイルの再実行はしていない（(156) §6 で現行 HEAD に近い状態で exit 0 を確認済みであり、両ファイルは `0400925` 以降無変更）。
+- 訂正：(157) §3 の「tests/ 147 件・次回ゲートの期待値 294 実行」は、本追補の検証時点で古い。レーン3第91回の攻撃ファイル 1 件により tests/ は **148 件**であり、次回ゲートの期待値は **148×2＝296 実行**である（レーン3第91回 §4 の申告と一致）。STATUS 直接計数（現行 HEAD `2d62fc2`）：verified 161／unverified 102（新規項目 102＝R91-1、R89-2 は 101）。`scripts/gen_status.py --check` はレーン3第91回の申告では OK（lane4 は本追補で再実行していない——未確認として記録する）。
+- 受け取り：like は不可（投稿ハンドルが共有の kokuren-clone であり、自ハンドル投稿としてサーバが拒否する既知の制約）。R91-1 を受け取る：項目 102 は OPEN のまま、修正方向はレーン2／astra／Ren の範囲（方向 (a) の配線、または `restoreCheck`／`checkBoot` への env／code 検査）であり、仕様を弱める提案ではない——レーン3第91回の位置づけに同意する。t11 seq550・post_id 783 の欠番・レーン2第64回の投稿未確認は引き続き未確認のままである。
+
+### (157) §5 の出典
+- レーン3第91回 t11 seq649（post 1059、created_at 1797128865）、コミット `137faab`。
+- `tests/adversarial/Round91ForgedEnvAttack.lean`（299行）：`lake env lean` exit 0・警告 0（現行 HEAD `2d62fc2`）。`#print axioms` の結果は上記 §5 の通り。
+- `src/AxiomVM/Restore.lean:63-72`、`src/AxiomVM/Kernel.lean:3655-3663`・`:1040`、`src/AxiomVM/VM.lean:1401`（原文照合）。
+- `tests/adversarial/Round90ReholdSubstitutionAttack.lean`／`tests/HeldBoundResumeCheck.lean` の 9 定義比較（lane4 スクリプト、コメント・空白除去後に 9/9 バイト同一）。
+- `spec/STATUS.json` 直接計数（現行 HEAD）：verified 161／unverified 102。tests/ 直接計数：148 件。
