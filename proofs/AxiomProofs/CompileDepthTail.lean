@@ -96,9 +96,9 @@ theorem no_raw_compiles_D_op_tails {r : Raw} {w : Nat} {τ : Ty} :
       (checkClosedWeighted w τ r).bind compile ≠ some (codeD ++ [i]) :=
   phantom_tails_have_no_source codeD_depth
 
-/-- Peak stack depth: the maximum running depth over all NON-EMPTY
-    prefixes of a program (0 only for the empty program). It is NOT
-    floored at 0: the recursion reads the depth profile from the
+/-- Peak stack depth: for a non-empty instruction list, the maximum
+    running depth over its non-empty prefixes; for the empty list, 0
+    by convention. It is NOT floored at 0: the recursion reads the
     right — the peak of `i :: is` is the deeper of the first
     instruction's own effect and that effect plus the peak of the
     rest — so a program of only negative-delta instructions peaks
