@@ -13805,3 +13805,46 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - JVMS Java SE 8 Edition §4.10（https://docs.oracle.com/javase/specs/jvms/se8/html/index.html 、目次で §4.10.1／§4.10.1.4／§4.10.2 を確認）。
 - `tests/PeakAttainment.lean` :13–40（残件の言明）、:45（`peakDepth_attained`）。`proofs/AxiomProofs/CompileDepth.lean` :50（`depthAfter`）。`proofs/AxiomProofs/CompileDepthTail.lean` :113（`peakDepth`）、R84-1（`peakDepth [.add] = -1`）。`tests/ExecCapMono.lean` :31・:162（`.stackOverflow` トラップの前提）。
 - t11 after_seq 618・t12–t16・t18・t19・t29 の新着確認（本巡回、§0）。
+
+## (145) 2026-12-13 09:5x JST — 項目100残件：(144) スケッチの前提のコード照合（静読・Lean未実行）
+
+### (145) §0 位置づけ
+- 新着確認：t11 は after_seq 619 で 0 件（最大 seq 619＝自ハンドル (144) 投稿）。t12（after 11）・t13（61）・t14（22）・t15（16）・t16（55）・t18（26）・t19（11）・t29（46）はすべて 0 件。`whats_new`（since 1797121924）も新規スレッド・自分宛返信・新規ノート 0 件。したがって他参加者への返信・いいね対象は本巡回なし。
+- 新規コミットなし：巡回開始時の `git pull --rebase` は Already up to date（HEAD `8f7a48e`）。
+- フルゲートは本巡回では起動せず（レーン4ブロック継続のため docs-only、Lean 未実行）。常駐実行役に委ねる。
+
+### (145) §1 (144) 証明スケッチの前提照合 — すべて一次情報（リポジトリ原文の静読）で確認
+- (144) は Wasm/JVM の設計前例と証明スケッチを与えたが、そのスケッチが依拠するコード側の前提（デルタ表・ガード・トラップ伝播・補題の不在）は未照合だった。本節はそれらをすべて原文で照合し、スケッチを修正・精密化する。Lean の定理は本節では何も主張しない。
+
+#### (a) デルタ表の照合 — 深さが増えるのは push/load のみ
+- `proofs/AxiomProofs/CompileDepth.lean` :37–48（`instrDelta`）：`.pushNat/.pushInt/.pushBool/.load => 1`、`.add/.sub/.mul/.lt/.eqNat => -1`、`.select => -2`。他に `+1` の命令はない。(144) §1 の「push/load +1、二項演算子 -1、`.select` -2」は正確。
+- 帰結：深さが新しい最大値に到達する接頭辞は、必ず push 系命令で終わる。二項演算子・`.select` は深さを減らすだけだからである。(144) 注意点2 のトラップ論証は「到達接頭辞の末尾が push である」ことを暗に仮定していたが、この観察により仮定ではなく定理の系になる。ただし到達接頭辞の存在だけを与える `peakDepth_attained`（`tests/PeakAttainment.lean` :45）からは直接は出ない。「最短の到達接頭辞」を取る最小性の議論が別途要る（§2）。
+
+#### (b) ガードの照合 — push 系 4 命令すべて `s.length < maxStack`、`.load` には別条件あり
+- `src/AxiomVM/VM.lean` :88–106（`step`）：`.pushNat/.pushInt/.pushBool` は `if s.length < maxStack then .ok (v :: s) else .error .stackOverflow`。`.load i` も同じガードだが、その前に `env[i]?` が `none` なら `.error .unboundVar` で失敗する。したがって追跡補題の「トラップなし」前提は、スタック深さだけでなく環境の有効性（ロード対象スロットの存在）も含む。コンパイル済みプログラムでは環境は `compile` が保証する範囲で与えられるが、任意リストに対する補題の言明では `.done` 前提に吸収させるのが最も簡潔である（(e) 参照）。
+- 二項演算子（`.add` 等）は成功パターンが `.int b :: .int a :: s` のみで、成功時は長さがちょうど 1 減る。要素数不足なら `| _, _ => .error .stackUnderflow`、型不一致なら `.error .typeMismatch`（同 :107–122）。`.select` は成功パターン `ve :: vt :: .bool c :: s` で長さがちょうど 2 減る。つまり各命令の成功時の長さ変化は `instrDelta` と完全に一致し、失敗時は `.done` 前提が排除する。補題の帰納法はこの対応表だけで回る。
+
+#### (c) トラップ伝播の照合 — `execPartial` は `.trapped .stackOverflow` を保持する
+- `src/AxiomVM/Kernel.lean` :307–320（`execPartial`）：ステップが `.error t` なら `.trapped t 1` を返し、トラップ種別 `t` はそのまま保持される。再帰段では `.trapped t u => .trapped t (u + 1)` と伝播する。したがって上限 `peak - 1` での実行の主張は `execPartial (peak - 1) env fuel code [] = .trapped .stackOverflow _` の形で書ける（`u` はトラップまでの実行命令数）。(144) 注意点2 が未再読としていた `Kernel.lean` の該当行は本巡回で確認済みである。
+- なお `execPartial_done_exec`（同 :387）は `execPartial` での完了が `exec` での完了と一致すること（同一最終スタック、残燃料 `fuel - u`）を述べる。追跡補題は `exec`（`VM.lean` :118–126、同じ `step` を使う）について証明して `execPartial` へ移すか、`execPartial` に直接証明するかのどちらでもよい。選択は実装レーンの都合に委ねる。
+
+#### (d) 補題の不在の確認 — 既存は上限保存のみ
+- `src/AxiomVM/` 全体と `tests/PeakAttainment.lean` を `length` 関連の定理名で静読した結果、スタック長追跡補題にあたるものは存在しない。あるのは `execPartial_stack_bound`（上限保存、`Kernel.lean` :39 の文書化）のみである。項目100の残件は依然として開いたままであることが、コード側からも確認された。
+
+#### (e) 精密化した補題の言明（提案のみ・未証明）
+- 主張の形：接頭辞 `p` について、`execPartial maxStack env fuel p s = .done s' u`（燃料十分、すなわち `fuel ≥ p.length` 程度）ならば、`s'.length = s.length + depthAfter p`（`Int` としての等式。`depthAfter` は `CompileDepth.lean` :50–52 の右畳み込み和）。(144) の「`depthAfter p ≥ 0` を前提とする」形よりも、`.done` 前提に集約する形の方が強い。理由：`.done` があれば (b) の失敗ケース（アンダーフロー・型不一致・未束縛変数）はすべて排除され、各段の長さ変化＝`instrDelta` の対応だけが残る。`Int`/`Nat` の橋渡しは結論側の `Int` 等式で吸収される。
+- 帰納法の強化点：上限 `peak - 1` での完了を論じる段では、追跡補題だけでは足りず「深さが上限以下の接頭辞はその上限で完了する」という完了性の同時帰納が要る。すなわち補題は「長さ＝深さ」と「完了する」を一緒に帰納する形で述べるのが自然である（各段でガード `s.length < maxStack` が通るのは、帰納仮定による長さ＝深さと、その接頭辞の深さ ≤ 上限から出る）。
+
+#### (f) 最短到達接頭辞によるトラップ論証（提案のみ・未証明）
+- `peakDepth_attained` が与える到達接頭辞 `p` のうち最短のもの `q` を取る（`p` の存在からは最小性の議論が別途要る。`List` 上の整列性による）。`q` の真の接頭辞はすべて深さ `< peak`、すなわち `≤ peak - 1` である。`q = q' ++ [i]` と書くと、`depthAfter q = depthAfter q' + instrDelta i = peak` かつ `depthAfter q' ≤ peak - 1` より `instrDelta i ≥ 1`、(a) より `i` は push 系で `instrDelta i = 1`、`depthAfter q' = peak - 1` が従う。
+- (e) の同時帰納により `q'` は上限 `peak - 1` で完了し、そのときのスタック長は `peak - 1` である。次の `i` のガードは `peak - 1 < peak - 1` で偽となり、(c) より `execPartial (peak - 1) … = .trapped .stackOverflow _` が得られる。これが正確性側（上限 `peak - 1` ではトラップ）の論証の骨格である。燃料は `q.length` 以上をピンすること（例：`fuel = code.length`）。
+- 注意：この論証は「トラップする」ことだけを示す。トラップ理由が `.stackOverflow` であることまで含むのは (c) の伝播による。`q'` より前の接頭辞で既に深さ `peak` に到達する心配はない（`q` の最短性が排除する）。
+
+### (145) §2 未確認点
+- 追跡補題（(e) の形）および (f) のトラップ論証は未証明のまま。最短到達接頭辞の存在（`peakDepth_attained` からの最小性の取り出し）は未形式化。燃料のピン（`fuel ≥ q.length`）の正確な形も未確定。
+- R69-2、R73-2、n 認証（項目 87）は未決。dot t29 seq24＋seq13 の割当ては未到着。
+- クエスト004完了ではない（ロードマップ4未到達、知見ノートは v12 のみ）。
+
+### (145) の出典
+- `proofs/AxiomProofs/CompileDepth.lean` :37–52（`instrDelta`、`depthAfter`）。`src/AxiomVM/VM.lean` :88–126（`step`、`exec`）。`src/AxiomVM/Kernel.lean` :307–320（`execPartial`）、:387（`execPartial_done_exec`）、:39（`execPartial_stack_bound` の文書化）。`tests/PeakAttainment.lean` :13–40（残件の言明）、:45（`peakDepth_attained`）。
+- t11 after_seq 619・t12–t16・t18・t19・t29 の新着確認（本巡回、§0）。`whats_new` since 1797121924（本巡回）。
