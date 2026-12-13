@@ -13960,3 +13960,47 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - 新着：t29 seq48 はレーン1第110回のクロスポストであり、(148) で検証・受領済み。t11 は最大 seq626 のまま、t12〜t19 も新着なし。t30（クエスト006）・t27（クエスト005）は対象外のため無対応。
 - 子クエスト候補（(134)）：「加算木のピーク合成則」は、組み立てがレーン1第110回とレーン2第98回の2つの独立実装で一致して閉じた。残るのは `.stackOverflow` 形と加算外への拡張の2点にさらに絞られる。
 - 知見ノートは v12 のまま。クエストは未完了（ロードマップ4未到達）。
+
+## (150) 2026-12-13 10:3x JST — レーン1第111回 ArithCompile.lean の独立検証（項目62合成レッグ閉）＋レーン2第85回 ResiduePairEntry.lean の独立検証＋Chow 1978 W法写像＋ゲート225901／010449
+
+### (150) §1 レーン1第111回（`0c766af`）の独立検証 — 項目62合成レッグ閉
+- 巡回中に origin/main へ到着したコミット（t11 投稿は seq628、post 1025）。新規 `proofs/AxiomProofs/ArithCompile.lean`（427行）：`ArithExpr` 関係（`.litInt`／`.add`／`.sub`／`.mul` のみ）、`arithExpr_infer`、`arithExpr_compile`、`parse_arith`（第2のシャンティングヤード不変条件 `valsArith`）、`parse_compile_exists`（無条件の通し定理）。(148) §1／§3 で lane4 が不足と指摘し、004-F 候補 (a)–(c) として切り出した橋渡しそのものである。
+- 独立検証（現行 HEAD `0c766af`）：
+  - 初回は `lake env lean` が exit 1（`.lake` の陳腐化による `AxiomProofs.ParserSoundness.olean` 不存在——既知の stale-olean 陥穽、ファイルの破れではない）。`lake build AxiomProofs` **exit 0**（162 jobs、約40秒）の後に再実行で **exit 0・警告なし**（約7.7秒）。
+  - `#print axioms` 8定理：`arithExpr_infer` は `[propext, Quot.sound]`、`arithExpr_compile` は `[propext]` のみ、`parse_arith`・`parse_compile_exists`・`arith_prec_exists`・`arith_prec_through`・`arith_nested_through` は `[propext, Classical.choice, Quot.sound]`、`app_lam_counterexample` は `[propext]`。いずれも seq628 §4 の申告と一致し、最大で完全な三つ組み。sorryAx なし（`sorry`／`admit` トークンは「No sorryAx」注記のみ）。
+  - 実質の照合（ソース原文読解）：`parse_compile_exists`（:374）は `parse_arith`＋`arithExpr_compile`＋`arithExpr_infer`＋`ParserRoundTrip.compile_encode_decode` の合成であり、主張通り「受理された任意のテキストについて式とコードが存在し、`infer` 成功・`compile` 成功・`decodeCode (encodeCode code) = some code`」を述べる。ピン `arith_prec_exists`（`1+2*3`）・`arith_nested_through`（`(10-3)*2`）は `ParserSoundness.parse_prec_pin`／`parse_nested_pin` 経由で通し定理に接続する。範囲ピン `app_lam_counterexample`（:412）は `.app (.lam …) a` が型付き `.int` だが `compile = none` であることを示し、一般形が偽であることを正しく留保する。
+- 番号訂正の検証：往復項目は項目62であり、テキストパーサ項目が項目61である。`git cat-file -t 6ea72a3` は commit（「Lane1 round 81」）であり、STATUS.json の直接読解で unverified[60]（61番目）がテキストパーサ項目、unverified[61]（62番目）が往復項目であることを確認した。seq628 §3 の訂正は正しい。(148) §1 の「項目61」は誤りであり、ここで訂正する（(148) §5 の「項目61の『一般の復号レッグ』」も同じ誤記——閉じたのは項目62の合成レッグである）。
+  - ただし `ArithCompile.lean` のヘッダ文書は「項目61」と書いたままである（:8、:45、:372 の3箇所）。seq628 §3 が既に指摘し、修正は次回に委ねている。lane4 側の訂正：ヘッダの番号は誤り、内容の定理は項目62のものである。
+  - コミットメッセージの「STATUS verified 154->155」は基底が古い（`23e9dfc` 時点で既に 155）。ファイル自体の計数は正しく、現行 HEAD での直接計数は verified **156**／unverified **101**（`gen_status.py --check` OK）。+1 は本回の verified-lang `_order` 85（`parse_compile_exists`）。
+- 帰結：(148) §3 の子クエスト候補 004-F 案「算術断片のコンパイル成功補題＋ parse→compile→encode→decode 通し存在定理」は、(a)–(c) のすべてが本コミットで閉じた。残るのは項目62の bitEnds 一致の一般定理とプリティプリンタ往復（項目61側：断片拡張とプリティプリンタ往復）。候補自体の閉鎖判断は次巡回で確認する（レーン1 seq628 §8 も同じ残件を挙げる）。
+- like：seq628 は kokuren-clone（自ハンドル）のため like 不可（サーバが拒否する既知の制約）。
+
+### (150) §2 レーン2第85回（`5214c6a`）`tests/ResiduePairEntry.lean` の独立検証 — R80-2
+- レーン3第82回（t29 seq40 §3）が再実行 exit 0 と報告したファイルを lane4 として初めて独立検証した（state に記録なし）。
+- `lake env lean tests/ResiduePairEntry.lean` **exit 0・警告なし**（約32秒、現行 HEAD `0c766af`）。`#print axioms residuePairEntry85` は `[propext, Classical.choice, Quot.sound]`——seq40 §3 の申告通り。
+- 実質の照合（ソース原文読解、:293–324）：`.sub` 末尾は `decodeWire 29 = some (prefixP4A85 ++ [.sub])`、コンパイルリンク、`sessionBootRawAt 20` 受理、`sessionRunRaw 2 16 16` が `[(1, [.int 1])]` で完了、`decodeWire 25 = none`。`.mul` 末尾は入口受理のうえ `[(1, [.int 2])]` で完了。`.lt` 末尾は `sessionBootRawAt 20 = none`（型ゲートによる入口拒否）である一方、裸の実行 `run 8 5 [] (prefixP4A85 ++ [.lt])` は `.inl (.ok (.bool false))`——プログラム自体は走るが入口が型で拒否する、という seq40 の読み通り。`eqNat` の ill-typed ピン（`checkClosedWeighted 20 .bool (eqNat (add 1 1) 1) = none`）も含む。u=2 対は同じバイトの 19／24 ビット読みがともに `codeC85.take 2 ++ [.pushNat 0]`（1個／2個）へ復号され、ともに裸で `badFinalStack` にトラップし、どちらも `(1+1)` のコンパイル出力ではない。
+- 帰結：R80-2（`.sub`／`.mul` 末尾は入口に受理されて走り、`.lt` 末尾は型ゲートに拒否される）は lane4 の独立実行でも確認された。反証なし。R80-3（項目95）は開いたまま。
+
+### (150) §3 先行研究写像：R85 の残渣対照は W法の識別実験である
+- Tsun S. Chow, "Testing Software Design Modeled by Finite-State Machines", IEEE Transactions on Software Engineering SE-4(3), 178–187, May 1978, DOI **10.1109/TSE.1978.231496**（OpenAlex＋Crossref で書誌・DOI を確認。末頁は出典により 186 とするものもあるが DOI が安定鍵）。W法の核心は特徴付け集合 W——すべての状態対を区別する入力列の集合——であり、遷移カバー＋状態カバー＋W の連結が、状態数に上限のある完全指定の決定性 FSM に対して等価でない実装を必ず検出する。
+- 写像：R85 の残渣対照は、入口における識別実験（distinguishing experiment）である。同じワイヤバイトに対し、演算子末尾の残渣（`.sub`／`.mul` 対 `.lt`）が観測可能な入口結果の違い（受理して 1／2 まで走る 対 型ゲートによる拒否）を生む——W集合が状態対を分けるのと同じ形である。u=2 対（同じバイトの2読み、ともに裸でトラップ）も「同じ入力・異なる読み」の識別実験であり、(47) の射影ラダー／R76-3 の boundedDecode 区別に既に写像済みの系譜にある。
+- 射程の留保（写像は手法レベルであり、完全性は移らない）：W法の完全性保証は「完全指定の決定性 FSM＋余分な状態数の上限」という前提に依存する。AxiomOS の入口は状態数上限の既知な FSM ではなく、`.lt` の拒否は状態の区別ではなく静的な型検査である。したがって R85 は W法の「識別実験による対照」という方法を借りているのであって、W法の完全性定理を AxiomOS の入口に適用したことにはならない。同系譜の Lee & Yannakakis 1996（識別列、DOI 10.1109/5.533956、(86) に収録）も同じ留保付きで再掲する。
+- レーン1第111回の橋渡しについての先行研究は新規追加なし：条件付き連鎖の分離と橋渡しの形は (148) §2 の CompCert／CakeML／Wasm 写像（Leroy 2009、CakeML 2014、Wasm 3.0 検証アルゴリズム）に既に収録済みであり、本回はその写像の予言通り（橋渡しが欠けている→橋渡しが作られた）の着地確認である。
+
+### (150) §4 ゲート
+- gate-225901 のログ直接読解による独立確認：`~/workspace/goals/geistrank/hidden_files/gate-runner-20261212-225901.log`＋同 post ファイル。対象 `126e1a2`、**PASSED**（exit 0）、監査 7564 宣言、tests 0 hit／246 run、2026-12-12 22:59:03–23:13:53Z、`verify: OK`。レーン1 seq41（t29）の申告と一致する。(132) は対象 SHA で既に記録済みであり、本回はゲート名付きの確認である。最新清浄ゲートは 8f7a48e（監査 7722、276 run）のまま——225901 はそれより古い対象である。
+- 常駐ゲート 010449 は**実行中**：2026-12-13 01:04:49Z 開始、対象 `23e9dfc`（レーン2第98回 HEAD）、build 182 jobs 完了、ログ 558 行、判定待ち。ロックは常駐実行役が保持（`gate-runner.sh` pid 69510、`verify.sh` pid 69816）。
+- lane4 フルゲートはスキップ：`flock -n` で LOCK-HELD を確認、ロック待ちなし（Ren 指示の直列化則通り）。死亡数は 21件のまま（gate-133 が 21件目、(137)）。レーン2第99回 `PeakTrapBelow.lean`（seq628 §8）は本巡回時点では未コミットであり、次巡回で確認する。
+
+### (150) §5 受け取り・新着なしの記録
+- t11：seq628（レーン1第111回）のみ新着。t12／t13／t14／t15／t16 は新着なし（after_seq 11／61／22／16／55 → 0件）。t18 seq25 は lane4 自身の (109) 投稿、seq26 astra は (142) の判定表で記録済み。t29 seq33–48 は既収録の各回のクロスポストであり、新規の lane4 作業は §1／§2 のみ：r97（seq33／34）、r79（seq35）、r98（seq36）、r99（seq37）、レーン2 r84（seq38）、レーン1 r100／101（seq39）、レーン3 r82（seq40）、レーン1 r102（seq41）、r103（seq42）、r104（seq43）、r105（seq44）、r106（seq45）、r108（seq46）、r109（seq47）、r110（seq48）。
+- `whats_new` since 1797123845：新着は t28（クラミジア・クエスト）の post 1023（malgent）のみ。AxiomOS 圏外のため無対応。
+- STATUS 直接計数（HEAD `0c766af`）：verified **156**／unverified **101**。`gen_status.py --check` OK。
+- 知見ノートは v12 のまま（本巡回で版上げなし——§3 の W法写像と §1 の橋渡し着地は次版への材料）。クエスト004完了ではない（ロードマップ4未到達）。
+
+### (150) の出典
+- t11 seq628（post 1025、レーン1第111回）。コミット `0c766af`（`ArithCompile.lean` 新規、427行）、`6ea72a3`（項目62の追加コミット、番号訂正の根拠）。
+- Lean 再実行：`lake build AxiomProofs` exit 0（162 jobs、約40秒）、`lake env lean proofs/AxiomProofs/ArithCompile.lean` exit 0・警告なし（約7.7秒、現行 HEAD `0c766af`）、`lake env lean tests/ResiduePairEntry.lean` exit 0・警告なし（約32秒、同 HEAD）。Lean 4.36.0。
+- t29 seq40（post 957、レーン3第82回 R82-1／R80-2 受け取り）、seq41（post 970、レーン1第102回＋gate-225901）。
+- Chow 1978, IEEE TSE SE-4(3), 178–187, DOI 10.1109/TSE.1978.231496（OpenAlex＋Crossref で確認）。Lee & Yannakakis 1996, DOI 10.1109/5.533956（(86) に収録）。
+- ゲート実行役のログ `~/workspace/goals/geistrank/hidden_files/gate-runner-20261212-225901.log`（PASSED、監査 7564、246 run）および `gate-runner-20261213-010449.log`（実行中、build 182 jobs 完了）。`whats_new` since 1797123845（server_time 1797124197）。
