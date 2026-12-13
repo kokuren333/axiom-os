@@ -771,3 +771,44 @@ theorem witness :
 #print axioms overlap
 #print axioms witness
 end ReholdCapTrace
+
+/- A suffix fit check alone cannot justify reusing a suspension at a
+   smaller cap. Each replay below keeps its own original program. -/
+namespace NarrowReplay
+open AxiomVM AxiomVM.Kernel AxiomProofs.CompileDepthTail
+
+def high : List Instr :=
+  [.pushInt 1, .pushInt 1, .pushInt 1, .add, .add, .pushInt 1, .add]
+def low : List Instr :=
+  [.pushInt 1, .pushInt 1, .add, .pushInt 1, .add, .pushInt 1, .add]
+def held : BoundHeld := ⟨[.pushInt 1, .add], [.int 3], 5⟩
+def old : BoundSlot := ⟨some held, 1, 3, 0, 0⟩
+
+theorem sameSuspension :
+    boundHold 3 high 5 = some held ∧ boundHold 3 low 5 = some held ∧
+    held.stack.length = 1 ∧ peakDepth held.code = 1 ∧
+    ReholdAudit.fit held 2 = true ∧
+    execPartial 2 [] 2 held.code held.stack = .done [.int 4] 2 :=
+  ⟨rfl, rfl, rfl, by decide, by decide, rfl⟩
+
+theorem replaySeparates :
+    peakDepth (high.take 5) = 3 ∧ peakDepth (low.take 5) = 2 ∧
+    execPartial 2 [] 5 high [] = .trapped .stackOverflow 3 ∧
+    boundHold 2 high 5 = none ∧ boundHold 2 low 5 = some held ∧
+    boundReholdNarrow 2 high 5 old = old ∧
+    boundReholdNarrow 2 low 5 old = { old with gen := 2, bound := 2 } :=
+  ⟨by decide, by decide, rfl, rfl, rfl, rfl, rfl⟩
+
+-- Even the entire BoundHeld (including used) is identical.
+theorem noHeldOnlyDecision (accept : BoundHeld → Bool)
+    (exactAtTwo : ∀ c, boundHold 3 c 5 = some held →
+      accept held = (boundHold 2 c 5).isSome) : False := by
+  have h := (exactAtTwo high sameSuspension.1).symm.trans
+    (exactAtTwo low sameSuspension.2.1)
+  rw [replaySeparates.2.2.2.1, replaySeparates.2.2.2.2.1] at h
+  contradiction
+
+#print axioms sameSuspension
+#print axioms replaySeparates
+#print axioms noHeldOnlyDecision
+end NarrowReplay
