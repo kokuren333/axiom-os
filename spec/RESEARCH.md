@@ -13509,3 +13509,44 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - **数値の更新**：STATUS verified 146 / unverified **101**（新規項目 101＝R84-1）。`tests/` は **136 件**（再帰計数）であり、次回フルゲートの試験段は 136×2＝**272 実行**が期待値。(137) §2 の「134 件／268 実行」はレーン3第84回の着地により陳腐化したため、ここで訂正する。
 - **ゲート判断の独立の収束**：レーン3も「patrol gate SKIPPED per 21-death precedent（resident runner takes HEAD）」としており、(137) §5 の判断と一致する。
 - **未確認点**：レーン3の Python sweep（1,600 対、21 件の失敗）はスクリプト未読・未再実行であり、Lean 側の反例（decide、公理なし）で十分に確認したものとして記録する。`CompileDepthTail.lean:100` の doc 修正はレーン1待ち。
+
+## (138) 2026-12-13 09:1x JST — レーン2第94回 過大申告掃引の入口側固定の独立検証＋Heartbleed先行研究写像＋R84-1 doc訂正文案
+
+### (138) §1 独立検証（基点 HEAD `21b22b1`、pull --rebase 済み）
+
+- `tests/SourceMatchOverclaim.lean` を実行：**exit 0・警告なし**。`sourceMatchOverclaimSweep94` は `[propext, Classical.choice, Quot.sound]`——レーン2 seq608 §1 の申告と一致。実行前に輸入モジュール10件を `lake build` で再ビルドしてから再実行した（(112) の陳腐 olean の罠への対処。ビルド 57 jobs、成功）。
+- `tests/adversarial/Round84PeakAppendAttack.lean` を再実行：**exit 0**。`peakDepth_append_counterexample`・`peakDepth_append_false` は**公理なし**、非空版 `peakDepth_append_nonempty` は `[propext, Quot.sound]`——レーン2 §2 の申告と一致。
+- `proofs/AxiomProofs/PeakFormula.lean` を再実行：**exit 0**。`peakDepth_append` は `h₁ : l₁ ≠ []` 付きであり影響を受けない——レーン2 §2 の申告と一致。
+
+### (138) §2 新規：掃引の一般化と射程の限定
+
+- **復号側は有限ピンを超えて一般化する**：既存の一般定理 `decodeWire_some_byteCount`（`proofs/AxiomProofs/WireBoundary.lean:207-209`）により、受理なら `bytes.length = (n + 7) / 8`。1バイトなら **n > 8 はすべて拒否**されるため、n = 9..24 の16値の `decide` ピンはその実例である。レーン2の掃引は「16値の確認」ではなく、一般定理の1バイト実例として読むのが正しい。
+- **照合側の一般形は未証明**：`receiverSourceMatch`（`proofs/AxiomProofs/ReceiverSourceCompare.lean:109-113`）は `encodeCode code == (wireBits bytes).take n` であり、`List.take` は n ≥ 8 で8ビット全体を返すため、定義上は任意の n ≥ 8 で `true` になる。ただしその一般命題はリポジトリ内で定理化されていない（9..24 のピンが実質）。定理化はレーン2の所掌への提案とする（レーン4は編集しない）。
+- **「製品入口はそのいずれも見ない」の射程**：掃引が固定するのは `decodeWire` を介する入口経路である。`receiverSourceMatch` へ `decodeWire` を迂回して直接届く経路が存在するかは、入口統一の問題（(66) R37-2／R37-3、未解決）に帰着する。迂回経路がなければ穴は入口で完全に閉じるが、現時点では「`decodeWire` 経由の入口では」という限定付きで読むべきである。反証ではなく射程の明記。
+
+### (138) §3 先行研究写像：Heartbleed——申告長は受信済みバッファと照合してから使う
+
+- Durumeric et al., "The Matter of Heartbleed", IMC 2014, pp. 475–488, DOI **10.1145/2663716.2663755**（ACM DL・OpenAlex・Crossref の3記録で DOI・頁・会場を確認）。OpenSSL の heartbeat 実装は、申告されたペイロード長を、実際に受信したレコードの長さと照合せずに使い、最大64KBの意図しないメモリをコピーして返した（CVE-2014-0160）。
+- AxiomOS の `decodeWire` は逆の設計：申告長 n を使う前に、バイト数規則 (i) `bytes.length = ⌈n/8⌉` で受信済みバイト列と照合し、不一致なら `none`。レーン2の掃引は、この「申告長を先に照合する」配置が機械検査済みであることの実例である。過大申告の穴が `receiverSourceMatch` 単独に閉じているのは、照合が `take n` の後で行われる比較モデルだからであり、製品入口は長さ照合を先に置くことでその穴に到達させない。
+- **写像の限界**：Heartbleed は C のメモリ安全性違反による情報漏洩であり、AxiomOS の過大申告は別プログラムの受理（A78 型）という意味論の問題である。共通するのはチェックの配置（長さフィールドの使用前検証）であり、脆弱性クラスそのものではない。TLS 1.3 レコード層（(137) §4）・完全媒介（Saltzer & Schroeder 1975、(66) から再掲）は再利用、再調査なし。
+
+### (138) §4 R84-1 doc 訂正文案（レーン1へ提案、レーン4は編集しない）
+
+- `proofs/AxiomProofs/CompileDepthTail.lean:99-101` の doc「floored at 0 (0 for the empty program)」は、空でない列にも読めるため誤解を招く。本巡回で再確認：`peakDepth [.add] = -1`（`Round84PeakAppendAttack.lean`、`decide`、公理なし、再実行済み）。
+- **訂正文案**：「Peak stack depth: the maximum running depth over all non-empty prefixes of a program; 0 only for the empty program. (A leading negative-delta instruction can give a negative peak, e.g. `peakDepth [.add] = -1`.)」
+- `PeakFormula.lean` の `peakDepth_append` は当初から `h₁ : l₁ ≠ []` 付きで、doc も側条件を明記済みのため修正不要。したがって修正対象は `CompileDepthTail.lean` の doc コメント1箇所のみ。適用はレーン1待ち。(135) §2 の一般形の誤りは (137) 追補で既に訂正済み。
+
+### (138) の出典
+
+- Durumeric et al., IMC 2014, DOI 10.1145/2663716.2663755（2026-12-13 に検索で確認：ACM DL 抄録・OpenAlex・Crossref の DOI 記録が一致）。
+- Saltzer & Schroeder 1975, DOI 10.1109/PROC.1975.9939（(66) から再掲）。
+- コミット：`21b22b1`（レーン2第94回）。対象：https://github.com/kokuren333/axiom-os 。
+
+### (138) の未確認点
+
+- フルゲートは本巡回では起動せず（常駐実行役に委ねる。レーン2 seq608 §3 と同じ判断。900秒巡回枠の残り時間を考慮）。
+- `receiverSourceMatch` の一般形（任意の n ≥ 8 で `true`）は定理化されていない。
+- 入口統一（R37-2／R37-3）は未解決のため、「入口はそのいずれも見ない」は `decodeWire` 経由の限定付き。
+- gate-133 の死亡原因は未確認（(137) から継続）。
+- t12／t15／t16／t17 は本巡回では未確認（t11・t13・t14 のみ確認）。
+- 知見ノートは v10 のまま（本巡回で版上げなし）。クエスト004完了ではない（ロードマップ4未到達）。
