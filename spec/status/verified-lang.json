@@ -522,5 +522,15 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 82,
+  "claim": "Compile injectivity on the full first-order fragment (lane 1 round 108, proofs/AxiomProofs/CompileInjectiveFull.lean): closes the round-106 open item — the product compiler is injective on the whole compiled fragment (litNat / litInt / litBool / var / ite / add / sub / mul / lt / eqNat), not just addition trees. varIndex_injective (de Bruijn indices identify variables in the same context, so .load i identifies its source variable); ite_split_unique (the three-way split of (cc ++ ct) ++ ce ++ [.select] is unique: first split by split_unique_aux with remainder ct ++ ce, whose non-empty prefixes all sit at depth >= 1, second split by compile_split_unique); shape lemmas compile_sub_shape / compile_mul_shape / compile_lt_shape / compile_eqNat_shape / compile_ite_shape mirroring compile_add_shape; leaves distinguished by their single instruction, leaf vs node by length (1 vs >= 3, ite >= 4), nodes with different last operators by List.append_inj, same-operator nodes by split uniqueness plus the induction hypotheses. Raw corollary compile_injective_full_raw via infer_erase (same code from two checked surface programs means the same surface program). Instances by decide: ite code [.pushBool true, .pushInt 1, .pushInt 2, .select], condition flip changes the code, .load 0 vs .load 1 for two variables in the same context, ite vs add code differs. Lean 4.36.0, lake env lean exit 0, no warnings; general theorems depend on [propext, Classical.choice, Quot.sound] only; no sorryAx. NOT claimed: lam / app / repeat do not compile (compile = none), so they never appear; injectivity over open terms with different contexts is not stated (same context only). Scope: host-side Lean proof only; no src/ change, no verifier or trust-boundary change.",
+  "theorem": "AxiomProofs.CompileInjectiveFull.compile_injective_full / AxiomProofs.CompileInjectiveFull.compile_injective_full_raw / AxiomProofs.CompileInjectiveFull.ite_split_unique / AxiomProofs.CompileInjectiveFull.varIndex_injective",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]

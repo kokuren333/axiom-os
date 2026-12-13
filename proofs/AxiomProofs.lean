@@ -11,6 +11,7 @@ import AxiomProofs.CompileDepth
 import AxiomProofs.CompileDepthTail
 import AxiomProofs.CompileImage
 import AxiomProofs.CompileInjective
+import AxiomProofs.CompileInjectiveFull
 import AxiomProofs.Completeness
 import AxiomProofs.ConfigMatchGap
 import AxiomProofs.DecoderPadding
