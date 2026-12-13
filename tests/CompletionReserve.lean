@@ -1,0 +1,376 @@
+import AxiomVM.SessionEntry
+import AxiomProofs.CompileDepthTail
+
+/- A receiver-specific cost certificate. The predictor does not call the VM.
+   One ticket is reserved for a matching resume while the slot is live.
+   Single authorization, sequential transitions, no history charge. -/
+namespace CompletionReserve
+open AxiomLang AxiomVM AxiomVM.Kernel AxiomProofs.CompileDepthTail
+set_option maxRecDepth 10000
+set_option maxHeartbeats 3000000
+
+def program : List Instr := [.pushInt 0, .pushInt 3, .add]
+def answer := [Value.int 3]
+
+structure Held where
+  rest : List Instr
+  stack : List Value
+  deriving DecidableEq, Repr
+
+def first : Held := ⟨program.drop 1, [.int 0]⟩
+
+def fromReceiver : Option (Nat × Held × Nat) := do
+  let bs ← sessionBootRaw (.add (.litInt 0) (.litInt 3))
+  let [p] := bs.rs.st.ready | none
+  guard (p.code = program ∧ p.env = [] ∧ p.stack = [] ∧ p.maxStack = 9)
+  let (st,u) := runBootSession 1 1 3 bs
+  let [r] := st.ready | none
+  return (r.maxStack, ⟨r.code,r.stack⟩, u)
+
+theorem receiver : fromReceiver = some (9,first,1) := by decide
+
+def fits (b : Nat) (h : Held) : Bool :=
+  decide (h.stack.length ≤ b ∧ (h.stack.length : Int) + peakDepth h.rest ≤ (b : Int))
+
+def resumeVM (b : Nat) (h : Held) :=
+  execPartial b [] h.rest.length h.rest h.stack
+
+def ready (b : Nat) (h : Held) : Bool :=
+  fits b h && match resumeVM b h with
+    | .done v u => decide (v = answer ∧ u = h.rest.length)
+    | _ => false
+
+inductive Event where
+  | deny | trap (t : Trap) | unfit | held | commit (v : List Value)
+  deriving Repr, DecidableEq
+
+inductive Change where
+  | keep (e : Event)
+  | replace (h : Held)
+  | finish (v : List Value)
+  deriving Repr, DecidableEq
+
+def post (b : Nat) : Partial → Change
+  | .trapped t _ => .keep (.trap t)
+  | .done v _ => .finish v
+  | .suspended r a _ =>
+    if fits b ⟨r,a⟩ then .replace ⟨r,a⟩ else .keep .unfit
+
+-- none selects the old suffix. Some 0 means no more work is needed.
+def forecast (b q : Nat) : Nat × Option Nat :=
+  if b ≥ 2 then (q, some (3-q)) else (min q (b+1), none)
+
+def check (b q : Nat) : Bool :=
+  let r := execPartial b [] q program []
+  let (u,k) := forecast b q
+  decide (r.used = u) && match post b r with
+    | .keep e => decide (k = none) &&
+      (match e with | .trap _ | .unfit => true | _ => false)
+    | .replace h => decide (k = some h.rest.length) && ready b h
+    | .finish v => decide (k = some 0 ∧ v = answer)
+
+theorem certificate : ∀ b : Fin 10, ∀ q : Fin 4, check b q = true := by decide
+
+structure Slot where
+  g : Nat
+  b : Nat
+  h : Option Held
+  deriving Repr, DecidableEq
+
+def start : Slot := ⟨1,9,some first⟩
+def need (s : Slot) := match s.h with
+  | none => 0
+  | some h => h.rest.length
+
+def live (s : Slot) := s.h.isSome.toNat
+def valid (s : Slot) := ∀ h, s.h = some h → ready s.b h = true
+
+structure Out where
+  s : Slot
+  e : Event
+  u : Nat
+  deriving Repr, DecidableEq
+
+def publish (s : Slot) (b u : Nat) : Change → Out
+  | .keep e => ⟨s,e,u⟩
+  | .replace h => ⟨⟨s.g+1,b,some h⟩,.held,u⟩
+  | .finish v => ⟨⟨s.g+1,b,none⟩,.commit v,u⟩
+
+def attempt (s : Slot) (b q : Nat) : Out :=
+  let r := execPartial b [] q program []
+  publish s b r.used (post b r)
+
+def reserve (s : Slot) (b q : Nat) :=
+  let (u,k) := forecast b q
+  u + k.getD (need s)
+
+def win : Event → Nat
+  | .commit _ => 1
+  | _ => 0
+
+def Good (s : Slot) (f : Nat) (o : Out) :=
+  valid o.s ∧ o.u + need o.s ≤ f ∧ o.s.b ≤ s.b ∧
+  win o.e + live o.s = live s ∧ (∀ v, o.e = .commit v → v = answer)
+
+theorem funded (s : Slot) (f b q : Nat) (v : valid s) (l : live s = 1)
+    (n : b ≤ s.b) (hb : b < 10) (hq : q < 4) (pay : reserve s b q ≤ f) :
+    Good s f (attempt s b q) := by
+  have a : check b q = true := certificate ⟨b,hb⟩ ⟨q,hq⟩
+  unfold reserve at pay
+  unfold check at a
+  unfold attempt
+  cases p : forecast b q with
+  | mk u k =>
+    simp only [p, Bool.and_eq_true, decide_eq_true_eq] at a pay
+    obtain ⟨hu,h⟩ := a
+    dsimp only
+    rw [hu]
+    cases z : post b (execPartial b [] q program []) with
+    | keep e =>
+      cases e <;> simp [z] at h <;>
+        simp_all [Good,publish,win]
+    | replace h' =>
+      simp [z] at h
+      simp [Good,publish,valid,need,live,win,h.2,n]
+      simp [h.1] at pay
+      exact ⟨pay,l.symm⟩
+    | finish w =>
+      simp [z] at h
+      simp [Good,publish,valid,need,live,win,n,h.2]
+      simp [h.1] at pay
+      exact ⟨pay,l.symm⟩
+
+inductive Request where
+  | retry (g b q : Nat) (code : List Instr)
+  | resume (g b : Nat)
+  deriving Repr
+
+def deny (s : Slot) : Out := ⟨s,.deny,0⟩
+
+def resume (s : Slot) (h : Held) : Out :=
+  match resumeVM s.b h with
+  | .done v u => publish s s.b u (.finish v)
+  | .trapped t u => ⟨s,.trap t,u⟩
+  | .suspended _ _ u => ⟨s,.unfit,u⟩
+
+theorem canFinish (s : Slot) (h : Held) (v : valid s) (z : s.h = some h) :
+    fits s.b h = true ∧ resume s h =
+      ⟨⟨s.g+1,s.b,none⟩,.commit answer,h.rest.length⟩ := by
+  have a := v h z
+  unfold ready at a
+  unfold resume
+  cases r : resumeVM s.b h <;> simp [r] at a
+  simp [publish,a]
+
+def dispatch (s : Slot) (f : Nat) : Request → Out
+  | .retry g b q code =>
+    if g = s.g ∧ b ≤ s.b ∧ b < 10 ∧ q < 4 ∧ code = program ∧
+        live s = 1 ∧ q ≤ f ∧ reserve s b q ≤ f then attempt s b q
+    else deny s
+  | .resume g b =>
+    match s.h with
+    | none => deny s
+    | some h =>
+      if g = s.g ∧ b = s.b ∧ fits b h ∧ h.rest.length ≤ f then resume s h
+      else deny s
+
+theorem single (s : Slot) (f : Nat) (r : Request) (v : valid s) (p : need s ≤ f) :
+    Good s f (dispatch s f r) := by
+  have d : Good s f (deny s) := by simp [Good,deny,v,p,win]
+  cases r with
+  | retry g b q c =>
+    simp only [dispatch]
+    split
+    · rename_i a
+      obtain ⟨_,n,hb,hq,_,l,_,pay⟩ := a
+      exact funded s f b q v l n hb hq pay
+    · exact d
+  | resume g b =>
+    simp only [dispatch]
+    cases z : s.h with
+    | none => exact d
+    | some h =>
+      dsimp only
+      split
+      · rw [(canFinish s h v z).2]
+        simp [need,z] at p
+        simp [Good,valid,need,win,live,z,p]
+      · exact d
+
+-- n ordinary tickets and one separate final resume ticket.
+-- When n reaches zero the ordinary queue stops, even on invalid input.
+structure Total where
+  s : Slot
+  left : Nat
+  work : Nat
+  events : List Event
+  deriving Repr, DecidableEq
+
+def run (s : Slot) (f : Nat) : Nat → List Request → Total
+  | 0, _ | _+1, [] => ⟨s,f,0,[]⟩
+  | n+1, r::rs =>
+    let o := dispatch s f r
+    let t := run o.s (f-o.u) n rs
+    ⟨t.s,t.left,o.u+t.work,o.e::t.events⟩
+
+theorem sequence (s : Slot) (f n : Nat) (rs : List Request)
+    (v : valid s) (p : need s ≤ f) :
+    let t := run s f n rs
+    t.left + t.work = f ∧ t.events.length = min n rs.length ∧
+    t.s.b ≤ s.b ∧ (t.events.map win).sum + live t.s = live s ∧
+    valid t.s ∧ need t.s ≤ t.left ∧
+    (∀ w, Event.commit w ∈ t.events → w = answer) := by
+  induction n generalizing s f rs with
+  | zero => simp [run,v,p]
+  | succ n ih =>
+    cases rs with
+    | nil => simp [run,v,p]
+    | cons r rs =>
+      obtain ⟨a,b,c,d,e⟩ := single s f r v p
+      have z := ih (dispatch s f r).s (f-(dispatch s f r).u) rs a (by omega)
+      dsimp only at z
+      simp only [run,List.length_cons,List.map_cons,List.sum_cons,List.mem_cons]
+      refine ⟨by omega,by omega,by omega,by omega,z.2.2.2.2.1,z.2.2.2.2.2.1,?_⟩
+      intro w hw
+      rcases hw with eq | mem
+      · exact e w eq.symm
+      · exact z.2.2.2.2.2.2 w mem
+
+theorem finalTicket (s : Slot) (f n : Nat) (rs : List Request)
+    (v : valid s) (p : need s ≤ f) :
+    let t := run s f n rs
+    (t.events.map win).sum ≤ 1 ∧
+    ∀ h, t.s.h = some h →
+      dispatch t.s t.left (.resume t.s.g t.s.b) =
+        ⟨⟨t.s.g+1,t.s.b,none⟩,.commit answer,h.rest.length⟩ := by
+  have z := sequence s f n rs v p
+  dsimp only at z ⊢
+  have l : live s ≤ 1 := by unfold live; cases s.h.isSome <;> decide
+  refine ⟨by omega,?_⟩
+  intro h eq
+  have a := canFinish _ h z.2.2.2.2.1 eq
+  have b := z.2.2.2.2.2.1
+  simp [need,eq] at b
+  simp [dispatch,eq,a.1,b,a.2]
+
+theorem initial : valid start ∧ need start = 2 := by
+  simp [valid,start,need,first]
+  decide
+
+#print axioms receiver
+#print axioms certificate
+#print axioms funded
+#print axioms sequence
+#print axioms finalTicket
+-- Trusted driver spends its dedicated ticket only if the slot is live.
+def drain (t : Total) : Total :=
+  match t.s.h with
+  | none => t
+  | some _ =>
+    let o := dispatch t.s t.left (.resume t.s.g t.s.b)
+    ⟨o.s,t.left-o.u,t.work+o.u,t.events ++ [o.e]⟩
+
+theorem scheduled (s : Slot) (f n : Nat) (rs : List Request)
+    (v : valid s) (p : need s ≤ f) (l : live s = 1) :
+    let t := drain (run s f n rs)
+    t.left + t.work = f ∧ t.events.length ≤ n+1 ∧ t.s.b ≤ s.b ∧
+      live t.s = 0 ∧ (t.events.map win).sum = 1 ∧
+      (∀ w, Event.commit w ∈ t.events → w = answer) := by
+  have z := sequence s f n rs v p
+  have a := finalTicket s f n rs v p
+  dsimp only at z a ⊢
+  generalize run s f n rs = t at z a ⊢
+  obtain ⟨money,len,stamp,once,_,paid,correct⟩ := z
+  cases eq : t.s.h with
+  | none =>
+    rw [l] at once
+    simp [live,eq] at once
+    simp [drain,eq,live,money,stamp]
+    exact ⟨by omega,once,correct⟩
+  | some h =>
+    have d := a.2 h eq
+    simp [need,eq] at paid
+    rw [l] at once
+    simp [live,eq] at once
+    simp [drain,eq,d,live,stamp,win]
+    refine ⟨by omega,by omega,by omega,?_⟩
+    intro w hw
+    rcases hw with mem | eq'
+    · exact correct w mem
+    · exact eq'
+
+#print axioms scheduled
+
+def H (g b q : Nat) := Request.retry g b q program
+
+-- The post-only experiment grants one extra matching resume if still live.
+def possible (s : Slot) (f : Nat) (o : Out) : Bool :=
+  o.u ≤ f && (o.e == .commit answer ||
+    (live s == 1 && (dispatch o.s (f-o.u) (.resume o.s.g o.s.b)).e == .commit answer))
+
+structure Row where
+  f : Nat
+  b : Nat
+  q : Nat
+  event : Event
+  used : Nat
+  suffix : Nat
+  uniform : Bool
+  postOK : Bool
+  accepted : Bool
+  deriving Repr
+
+def row (f b q : Nat) : Row :=
+  let o := attempt start b q
+  ⟨f,b,q,o.e,o.u,need o.s,decide (q+2 ≤ f),possible start f o,
+    (dispatch start f (H 1 b q)).e != .deny⟩
+
+def matrix : List Row :=
+  [2,3,4,5].flatMap fun f => [1,2].flatMap fun b =>
+    ([1,2,3].filter (· ≤ f)).map (row f b)
+
+theorem counts :
+    matrix.length = 22 ∧ (matrix.filter Row.uniform).length = 12 ∧
+    (matrix.filter Row.postOK).length = 16 ∧
+    (matrix.filter Row.accepted).length = 16 ∧
+    matrix.all (fun r => r.postOK == r.accepted && (!r.uniform || r.accepted)) = true ∧
+    ((matrix.filter fun r => r.accepted && !r.uniform).map fun r => (r.f,r.b,r.q)) =
+      [(3,2,2),(3,2,3),(4,1,3),(4,2,3)] := by decide
+
+-- Short suffix: reserving the old suffix only can also under-reserve.
+def shortSlot : Slot := ⟨2,2,some ⟨[.add],[.int 3,.int 0]⟩⟩
+example : run start 4 1 [H 1 2 2] = ⟨shortSlot,2,2,[.held]⟩ := by decide
+
+def misses : List (Nat × Nat) :=
+  [1,2,3,4,5].flatMap fun f =>
+    ([0,1,2,3].filter fun q => decide (q + need shortSlot ≤ f) &&
+      !possible shortSlot f (attempt shortSlot 2 q)).map fun q => (f,q)
+
+theorem underReserve : misses = [(1,0),(2,0),(2,1)] := by decide
+
+example : run start 3 3 [H 1 2 2,H 2 2 0,.resume 2 2] =
+    ⟨⟨3,2,none⟩,0,3,[.held,.deny,.commit answer]⟩ := by decide
+example : run start 5 3 [H 1 2 2,H 2 1 3,.resume 2 2] =
+    ⟨⟨3,2,none⟩,0,5,[.held,.trap .stackOverflow,.commit answer]⟩ := by decide
+
+def edges : List Request :=
+  [H 1 2 0,H 1 2 1,.resume 1 2,.retry 2 2 1 [.pushInt 0,.pushInt 0,.add],
+   H 2 9 2,H 2 1 1,H 2 1 3,.resume 2 2,H 3 2 0,.resume 2 2]
+example : run start 6 10 edges =
+    ⟨⟨3,2,none⟩,0,6,[.held,.deny,.deny,.deny,.deny,.unfit,.trap .stackOverflow,
+      .commit answer,.deny,.deny]⟩ := by decide
+example : run start 3 1 [H 1 2 0,.resume 2 2] =
+    ⟨⟨2,2,some ⟨program,[]⟩⟩,3,0,[.held]⟩ := by decide
+example : run start 2 1 [H 0 1 2,.resume 1 9] = ⟨start,2,0,[.deny]⟩ := by decide
+example : run start 3 2 [H 1 2 3,.resume 1 9] =
+    ⟨⟨2,2,none⟩,0,3,[.commit answer,.deny]⟩ := by decide
+example : (dispatch start 9 (H 1 2 4)).e = .deny ∧
+    (dispatch start 2 (H 1 0 1)).e = .deny ∧
+    (dispatch start 3 (H 1 0 1)).e = .trap .stackOverflow := by decide
+
+#print axioms counts
+#print axioms underReserve
+#eval matrix
+#eval misses
+#eval run start 6 10 edges
+end CompletionReserve
