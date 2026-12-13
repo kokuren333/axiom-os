@@ -747,3 +747,309 @@ theorem examples :
 #print axioms liveTicket
 #print axioms examples
 end CompletionReserve.Reentry
+
+namespace CompletionReserve.FailureBudget
+open AxiomVM AxiomVM.Kernel
+set_option maxRecDepth 10000
+set_option maxHeartbeats 3500000
+
+-- The comparison cap also gates the dedicated resume. Its stamp cannot
+-- be silently changed. Ordinary tickets are separate from this capability.
+structure Policy where
+  full : Bool
+  shrink : Bool
+  deriving Repr
+
+structure Bank where
+  slot : Slot
+  fuel : Nat
+  cap : Nat
+  deriving Repr, DecidableEq
+
+def Safe (x : Bank) :=
+  valid x.slot ∧ need x.slot ≤ x.fuel ∧ x.slot.b ≤ x.cap
+
+def finish (x : Bank) :=
+  if x.slot.b ≤ x.cap then dispatch x.slot x.fuel (.resume x.slot.g x.slot.b)
+  else deny x.slot
+
+theorem exactResume (s : Slot) (h : Held) (f c : Nat)
+    (v : valid s) (z : s.h = some h) :
+    (finish ⟨s,f,c⟩).e = .commit answer ↔ s.b ≤ c ∧ need s ≤ f := by
+  obtain ⟨fit,ok⟩ := canFinish s h v z
+  simp [finish,dispatch,z,fit,ok,need,deny]
+  split
+  · split <;> simp <;> omega
+  · simp; omega
+
+-- A failure leaves the entire slot intact. This also covers zero charge.
+theorem failureIff (s : Slot) (h : Held) (f c fee : Nat)
+    (v : valid s) (z : s.h = some h) (paid : fee ≤ f) :
+    (finish ⟨s,f-fee,c⟩).e = .commit answer ↔
+      s.b ≤ c ∧ fee + need s ≤ f := by
+  rw [exactResume s h _ _ v z]
+  omega
+
+def failed : Event → Bool
+  | .trap _ | .unfit => true
+  | _ => false
+
+def fee (p : Policy) (q : Nat) (o : Out) :=
+  if p.full && failed o.e then q else o.u
+
+def capAfter (p : Policy) (c b : Nat) (o : Out) :=
+  if failed o.e && !p.shrink then c else b
+
+-- The extra charge is withheld before calling the existing funded rule.
+def extra (p : Policy) (b q : Nat) :=
+  if p.full && (forecast b q).2.isNone then q - (forecast b q).1 else 0
+
+def permits (p : Policy) (s : Slot) (b q : Nat) : Prop :=
+  (p.shrink && (forecast b q).2.isNone) = true → s.b ≤ b
+instance (p : Policy) (s : Slot) (b q : Nat) : Decidable (permits p s b q) := by
+  unfold permits
+  infer_instance
+
+theorem prediction (p : Policy) (s : Slot) (c b q : Nat)
+    (hc : s.b ≤ c) (hb : b < 10) (hq : q < 4) :
+    let o := attempt s b q
+    fee p q o = o.u + extra p b q ∧
+    reserve s b q = o.u + need o.s ∧
+    (permits p s b q ↔ o.s.b ≤ capAfter p c b o) := by
+  have a : check b q = true := certificate ⟨b,hb⟩ ⟨q,hq⟩
+  have le : (forecast b q).1 ≤ q := by unfold forecast; split <;> simp [Nat.min_le_left]
+  unfold check at a
+  unfold attempt reserve extra permits
+  cases d : forecast b q with
+  | mk u k =>
+    simp only [d,Bool.and_eq_true,decide_eq_true_eq] at a le
+    obtain ⟨hu,h⟩ := a
+    dsimp only
+    rw [hu]
+    cases z : post b (execPartial b [] q program []) with
+    | keep e =>
+      cases e <;> simp [z] at h
+      all_goals
+        subst k
+        cases p with
+        | mk full shrink =>
+          cases full <;> cases shrink <;>
+            simp [fee,failed,publish,capAfter,hc,Nat.add_sub_of_le le]
+    | replace t =>
+      simp [z] at h
+      simp [h.1,fee,failed,publish,capAfter,need]
+    | finish w =>
+      simp [z] at h
+      simp [h.1,fee,failed,publish,capAfter,need]
+
+inductive Reason where
+  | invalid | wide | budget | authority | reserveLow | vm (e : Event)
+  deriving DecidableEq, Repr
+
+structure Result where
+  next : Bank
+  why : Reason
+  used : Nat
+  charge : Nat
+  deriving DecidableEq, Repr
+
+def refuse (x : Bank) (w : Reason) : Result := ⟨x,w,0,0⟩
+
+-- Retry stream with one trusted final resume. The code is fixed to program.
+structure Ask where
+  gen : Nat
+  bound : Nat
+  quantum : Nat
+  deriving Repr
+
+def step (guarded : Bool) (p : Policy) (x : Bank) (r : Ask) : Result :=
+  let s := x.slot
+  let b := r.bound
+  let q := r.quantum
+  if r.gen ≠ s.g ∨ live s ≠ 1 then refuse x .invalid
+  else if b > x.cap ∨ b > s.b ∨ b ≥ 10 then refuse x .wide
+  else if q > x.fuel ∨ q ≥ 4 then refuse x .budget
+  else if guarded ∧ ¬ permits p s b q then refuse x .authority
+  else if guarded ∧ reserve s b q + extra p b q > x.fuel then refuse x .reserveLow
+  else
+    let o := attempt s b q
+    let cost := fee p q o
+    ⟨⟨o.s,x.fuel-cost,capAfter p x.cap b o⟩,.vm o.e,o.u,cost⟩
+
+def winOf : Reason → Nat
+  | .vm e => win e
+  | _ => 0
+
+def Sound (x : Bank) (y : Result) :=
+  Safe y.next ∧ y.next.fuel + y.charge = x.fuel ∧ y.used ≤ y.charge ∧
+  y.next.cap ≤ x.cap ∧ y.next.slot.b ≤ x.slot.b ∧
+  winOf y.why + live y.next.slot = live x.slot
+
+theorem one (p : Policy) (x : Bank) (r : Ask) (ok : Safe x) :
+    Sound x (step true p x r) := by
+  have d (w : Reason) (h : winOf w = 0) : Sound x (refuse x w) := by
+    simp [Sound,refuse,ok,h]
+  simp only [step,true_and]
+  split
+  · exact d _ rfl
+  split
+  · exact d _ rfl
+  split
+  · exact d _ rfl
+  split
+  · exact d _ rfl
+  split
+  · exact d _ rfl
+  rename_i a b q auth pay
+  obtain ⟨v,_,hc⟩ := ok
+  obtain ⟨feeEq,resEq,capEq⟩ :=
+    prediction p x.slot x.cap r.bound r.quantum hc (by omega) (by omega)
+  have hv := capEq.mp (by exact Classical.byContradiction auth)
+  obtain ⟨val,_,bound,count,_⟩ := funded x.slot x.fuel r.bound r.quantum v
+    (by omega) (by omega) (by omega) (by omega) (by omega)
+  simp only [Sound,Safe,winOf]
+  refine ⟨⟨val,by omega,hv⟩,by omega,by omega,?_,bound,count⟩
+  unfold capAfter
+  split <;> omega
+
+def stream (guarded : Bool) (p : Policy) (x : Bank) : List Ask → List Result × Bank
+  | [] => ([],x)
+  | r::rs =>
+    let y := step guarded p x r
+    let t := stream guarded p y.next rs
+    (y::t.1,t.2)
+
+theorem ledger (p : Policy) (x : Bank) (rs : List Ask) (ok : Safe x) :
+    let (log,t) := stream true p x rs
+    log.length = rs.length ∧ t.fuel + (log.map Result.charge).sum = x.fuel ∧
+    (log.map Result.used).sum ≤ (log.map Result.charge).sum ∧
+    t.cap ≤ x.cap ∧ t.slot.b ≤ x.slot.b ∧
+    (log.map (fun y => winOf y.why)).sum + live t.slot = live x.slot ∧ Safe t := by
+  induction rs generalizing x with
+  | nil => simp [stream,ok]
+  | cons r rs ih =>
+    obtain ⟨k,a,b,c,d,e⟩ := one p x r ok
+    obtain ⟨l,u,v,w,z,g,h⟩ := ih _ k
+    simp only [stream,List.length_cons,List.map_cons,List.sum_cons]
+    exact ⟨by rw [l],by omega,by omega,by omega,by omega,by omega,h⟩
+
+theorem completion (p : Policy) (x : Bank) (rs : List Ask) (ok : Safe x) :
+    let t := (stream true p x rs).2
+    ∀ h, t.slot.h = some h → (finish t).e = .commit answer := by
+  obtain ⟨_,_,_,_,_,_,v,f,c⟩ := ledger p x rs ok
+  dsimp only
+  intro h z
+  exact (exactResume _ h _ _ v z).mpr ⟨c,f⟩
+
+-- Conditional product bridge. The caller supplies the exact singleton state.
+open TickBridge
+theorem window (p : Policy) (x : Bank) (rs : List Ask) (ok : Safe x)
+    (t : Bank) (eq : (stream true p x rs).2 = t)
+    (h : Held) (z : t.slot.h = some h) (st : KernelState) (proc : Process)
+    (single : st.ready = [proc]) (code : proc.code = h.rest)
+    (stack : proc.stack = h.stack) (env : proc.env = [])
+    (stamp : proc.maxStack = t.slot.b) (pos : 0 < proc.code.length) (q n : Nat) :
+    (finish t).e = .commit answer ∧
+    (runBudget q n t.fuel st = (finishState st proc.pid answer,proc.code.length) ↔
+      proc.code.length ≤ n*q) := by
+  subst t
+  obtain ⟨_,_,_,_,_,_,v,f,c⟩ := ledger p x rs ok
+  have a := v h z
+  unfold ready resumeVM at a
+  have good : execPartial proc.maxStack proc.env proc.code.length proc.code proc.stack =
+      .done answer proc.code.length := by
+    rw [code,stack,env,stamp]
+    cases d : execPartial (stream true p x rs).2.slot.b [] h.rest.length h.rest h.stack <;>
+      simp [d] at a
+    simp [a]
+  simp [need,z] at f
+  exact ⟨completion p x rs ok h z,
+    (exactWindow _ _ _ single pos good q n _).trans
+      (and_iff_right (by rw [code]; exact f))⟩
+
+def bank (f : Nat) : Bank := ⟨start,f,9⟩
+theorem initialSafe (f : Nat) (hf : 2 ≤ f) : Safe (bank f) :=
+  ⟨initial.1,initial.2.symm ▸ hf,Nat.le_refl 9⟩
+
+def act : Policy := ⟨false,false⟩
+def flat : Policy := ⟨true,false⟩
+def lower : Policy := ⟨false,true⟩
+def ask (b q : Nat) : Ask := ⟨1,b,q⟩
+def retry (g : Bool) (p : Policy) (f b q : Nat) :=
+  step g p (bank f) (ask b q)
+
+-- Search in lexicographic order of fuel, quantum, then bound.
+def losses (p : Policy) (g : Bool) :=
+  [2,3,4,5].flatMap fun f => [0,1,2,3].flatMap fun q =>
+    ([0,1,2,3,4,5,6,7,8,9].filter fun b =>
+      let y := retry g p f b q
+      decide (y.next.slot = start ∧ (finish y.next).e ≠ .commit answer)).map
+        fun b => (f,q,b)
+
+theorem minima :
+    (losses act false).head? = some (2,1,0) ∧
+    (losses lower false).head? = some (2,0,0) ∧
+    retry false act 2 0 1 = ⟨bank 1,.vm (.trap .stackOverflow),1,1⟩ ∧
+    retry false lower 2 0 0 = ⟨⟨start,2,0⟩,.vm .unfit,0,0⟩ ∧
+    (finish (bank 2)).e = .commit answer ∧
+    retry false act 2 1 1 = ⟨bank 1,.vm .unfit,1,1⟩ := by decide
+
+def twice (guarded : Bool) :=
+  stream guarded act (bank 3) [ask 0 1,ask 0 1]
+
+theorem contrasts :
+    retry false act 3 0 2 = ⟨bank 2,.vm (.trap .stackOverflow),1,1⟩ ∧
+    retry false flat 3 0 2 = ⟨bank 1,.vm (.trap .stackOverflow),1,2⟩ ∧
+    retry true flat 3 0 2 = refuse (bank 3) .reserveLow ∧
+    retry true act 3 0 2 = retry false act 3 0 2 ∧
+    retry true lower 3 0 2 = refuse (bank 3) .authority ∧
+    retry true act 2 1 3 = refuse (bank 2) .budget ∧
+    retry true act 2 2 0 = refuse (bank 2) .reserveLow ∧
+    need (retry false act 2 2 0).next.slot = 3 ∧
+    (finish (retry false act 2 2 0).next).e = .deny ∧
+    (twice false).2 = bank 1 ∧ (twice true).2 = bank 2 ∧
+    (finish (twice true).2).e = .commit answer ∧
+    (step true act (bank 3) ⟨0,2,1⟩).why = .invalid ∧
+    (retry true act 3 10 1).why = .wide ∧
+    (stream true flat (bank 3) [ask 2 3,⟨2,2,0⟩]).1.map Result.why =
+      [.vm (.commit answer),.invalid] := by decide
+
+-- Exact inside the certificate domain, after generation, bound and q checks.
+theorem admission (p : Policy) (s : Slot) (c b q f : Nat)
+    (hc : s.b ≤ c) (hb : b < 10) (hq : q < 4) :
+    let o := attempt s b q
+    (permits p s b q ∧ reserve s b q + extra p b q ≤ f) ↔
+      o.s.b ≤ capAfter p c b o ∧ fee p q o + need o.s ≤ f := by
+  obtain ⟨a,d,e⟩ := prediction p s c b q hc hb hq
+  dsimp only
+  rw [e,d,a,Nat.add_right_comm]
+
+theorem actualLedger (shrink : Bool) (x : Bank) (rs : List Ask) (ok : Safe x) :
+    let (log,t) := stream true ⟨false,shrink⟩ x rs
+    t.fuel + (log.map Result.used).sum = x.fuel := by
+  induction rs generalizing x with
+  | nil => rfl
+  | cons r rs ih =>
+    obtain ⟨k,a,_⟩ := one ⟨false,shrink⟩ x r ok
+    have h := ih _ k
+    have e : (step true ⟨false,shrink⟩ x r).charge =
+        (step true ⟨false,shrink⟩ x r).used := by
+      simp only [step]
+      repeat' first | split | rfl
+    simp only [stream,List.map_cons,List.sum_cons]
+    dsimp only at h
+    omega
+
+#print axioms exactResume
+#print axioms admission
+#print axioms actualLedger
+#print axioms failureIff
+#print axioms prediction
+#print axioms one
+#print axioms ledger
+#print axioms completion
+#print axioms window
+#print axioms initialSafe
+#print axioms minima
+#print axioms contrasts
+end CompletionReserve.FailureBudget
