@@ -374,3 +374,190 @@ example : (dispatch start 9 (H 1 2 4)).e = .deny ∧
 #eval misses
 #eval run start 6 10 edges
 end CompletionReserve
+
+namespace CompletionReserve.TickBridge
+open AxiomLang AxiomVM AxiomVM.Kernel
+set_option maxHeartbeats 2000000
+set_option maxRecDepth 8000
+
+-- Split a known successful run at an arbitrary effective quantum.
+theorem cut (b : Nat) (e v : List Value) (c : List Instr) (a : List Value)
+    (ok : execPartial b e c.length c a = .done v c.length) (q : Nat) :
+    (c.length ≤ q ∧ execPartial b e q c a = .done v c.length) ∨
+    (q < c.length ∧ ∃ r t, execPartial b e q c a = .suspended r t q ∧
+      r.length + q = c.length ∧ execPartial b e r.length r t = .done v r.length) := by
+  induction c generalizing a q with
+  | nil => simp [execPartial] at ok; simp [execPartial,ok]
+  | cons i c ih =>
+    cases q with
+    | zero => exact .inr ⟨by simp,_,_,rfl,rfl,ok⟩
+    | succ q =>
+      simp only [List.length_cons, execPartial] at ok ⊢
+      cases hs : step b e i a with
+      | error => simp [hs] at ok
+      | ok t =>
+        simp only [hs] at ok
+        cases h : execPartial b e c.length c t <;> simp [h] at ok
+        obtain ⟨rfl,rfl⟩ := ok
+        rcases ih t h q with ⟨l,d⟩ | ⟨l,r,s,d,m,g⟩
+        · exact .inl ⟨by omega,by simp [d]⟩
+        · exact .inr ⟨by omega,r,s,by simp [d],by omega,g⟩
+
+theorem idle (q n f : Nat) (st : KernelState) (h : st.ready = []) :
+    runBudget q n f st = (st,0) := by
+  induction n generalizing f with
+  | zero => rfl
+  | succ n ih =>
+    cases f with
+    | zero => rfl
+    | succ f => simp [runBudget,tickUsed,tick,h,ih]
+
+def finishState (st : KernelState) (pid : Nat) (v : List Value) :=
+  {st with ready := [], finished := (pid,v)::st.finished}
+
+-- No competitors or external changes between ticks. All other fields are preserved.
+theorem exactWindow (st : KernelState) (p : Process) (v : List Value)
+    (single : st.ready = [p]) (pos : 0 < p.code.length)
+    (ok : execPartial p.maxStack p.env p.code.length p.code p.stack =
+      .done v p.code.length) (q n f : Nat) :
+    runBudget q n f st = (finishState st p.pid v,p.code.length) ↔
+      p.code.length ≤ f ∧ p.code.length ≤ n*q := by
+  constructor
+  · intro h
+    have x := runBudget_spent_le_budget q n f st
+    have y := runBudget_spent_le_ticks_mul q n f st
+    rw [h] at x y
+    exact ⟨x,y⟩
+  · induction n generalizing f st p with
+    | zero => intro h; rw [Nat.zero_mul] at h; omega
+    | succ n ih =>
+      intro h
+      cases f with
+      | zero => omega
+      | succ f =>
+        rw [Nat.succ_mul] at h
+        simp only [runBudget,tickUsed,tick,single]
+        rcases cut _ _ _ _ _ ok (min q (f+1)) with ⟨_,d⟩ | ⟨l,r,t,d,m,g⟩
+        · simp only [d,Partial.used]
+          rw [idle _ _ _ _ rfl]
+          simp [finishState]
+        · let p' := {p with code := r, stack := t}
+          let st' := {st with ready := [p']}
+          have sub := ih st' p' rfl (show 0 < r.length by omega) g
+            (f+1-min q (f+1)) (by change r.length ≤ _ ∧ r.length ≤ _; omega)
+          simp only [d,Partial.used,List.nil_append]
+          rw [sub]
+          exact congrArg (fun k => (finishState st p.pid v,k)) (by change _ + r.length = _; omega)
+
+#print axioms exactWindow
+
+-- Lift the comparison model's final ticket to a restored singleton.
+-- The caller must establish provenance and exclusive ownership separately.
+theorem ticket (s : Slot) (h : Held) (bs : BootSession) (p : Process)
+    (v : valid s) (held : s.h = some h) (positive : 0 < h.rest.length)
+    (one : bs.rs.st.ready = [p]) (code : p.code = h.rest)
+    (env : p.env = []) (stack : p.stack = h.stack) (bound : p.maxStack = s.b)
+    (q n f : Nat) (funded : need s ≤ f) :
+    dispatch s f (.resume s.g s.b) =
+      ⟨⟨s.g+1,s.b,none⟩,.commit answer,h.rest.length⟩ ∧
+    (runBootSession q n f bs = (finishState bs.rs.st p.pid answer,h.rest.length) ↔
+      h.rest.length ≤ n*q) := by
+  have z := canFinish s h v held
+  simp [need,held] at funded
+  constructor
+  · simpa [dispatch,held,z.1,funded] using z.2
+  · have good := v h held
+    unfold ready resumeVM at good
+    have ok : execPartial p.maxStack p.env p.code.length p.code p.stack =
+        .done answer p.code.length := by
+      rw [code,env,stack,bound]
+      cases d : execPartial s.b [] h.rest.length h.rest h.stack <;> simp [d] at good
+      simp [good]
+    have w := exactWindow _ _ _ one (by rwa [code]) ok q n f
+    rw [code] at w
+    simpa only [runBootSession,runRestored,funded,true_and] using w
+
+#print axioms ticket
+
+def input : Raw := .add (.litInt 0) (.litInt 3)
+def proc (b : Nat) (h : Held) : Process := ⟨1,h.rest,[],h.stack,[],b⟩
+def image (b : Nat) (h : Held) : KernelState :=
+  {artifactState program with ready := [proc b h]}
+def second : Held := ⟨[.add],[.int 3,.int 0]⟩
+def finalSt := finishState (image 9 first) 1 answer
+
+-- Re-admit the actual output of the first tick. Never refill its budget here.
+def again (q n f : Nat) : Option (KernelState × Nat) := do
+  let (st,_) ← sessionRunRaw 1 1 3 input
+  let bs ← bootSession st
+  return runBootSession q n f bs
+
+theorem boundaries :
+    sessionRunRaw 1 1 3 input = some (image 9 first,1) ∧
+    again 0 2 2 = some (image 9 first,0) ∧
+    again 1 0 2 = some (image 9 first,0) ∧
+    again 2 1 0 = some (image 9 first,0) ∧
+    again 1 1 2 = some (image 9 second,1) ∧
+    again 3 2 1 = some (image 9 second,1) ∧
+    again 1 2 2 = some (finalSt,2) ∧
+    again 2 1 2 = some (finalSt,2) ∧
+    again 3 1 3 = some (finalSt,2) ∧
+    again 1 3 3 = some (finalSt,2) ∧
+    sessionRunRaw 2 1 2 input = some (image 9 second,2) ∧
+    sessionRunRaw 1 3 3 input = some (finalSt,3) ∧
+    sessionRunRaw 1 3 3 (.litBool true) = none := by
+  repeat' first | constructor | rfl
+
+def restoredRun (st : KernelState) := (bootSession st).map (runBootSession 2 1 2)
+
+-- A structural restore need not carry the original computation.
+theorem contrasts :
+    restoredRun (image 2 first) = some (finalSt,2) ∧
+    restoredRun (image 1 first) =
+      some ({image 1 first with ready := [], trapped := [(1,.stackOverflow)]},1) ∧
+    restoredRun (image 0 first) = none ∧
+    restoredRun (image 9 ⟨[.pushInt 3,.add],[.int 1]⟩) =
+      some (finishState (image 9 first) 1 [.int 4],2) ∧
+    restoredRun (image 9 ⟨[.pushInt 1,.pushInt 2,.add],[]⟩) =
+      some (image 9 ⟨[.add],[.int 2,.int 1]⟩,2) ∧
+    restoredRun finalSt = some (finalSt,0) ∧
+    runBudget 2 1 0 (image 9 ⟨[],answer⟩) = (image 9 ⟨[],answer⟩,0) ∧
+    runBudget 2 1 1 (image 9 ⟨[],answer⟩) = (finalSt,0) := by
+  repeat' first | constructor | rfl
+
+theorem policy :
+    dispatch start 2 (.resume 0 9) = deny start ∧
+    dispatch start 2 (.resume 1 2) = deny start ∧
+    dispatch start 1 (.resume 1 9) = deny start ∧
+    dispatch start 4 (.retry 1 2 2 [.pushInt 1,.pushInt 2,.add]) = deny start ∧
+    dispatch start 2 (H 1 1 1) = deny start ∧
+    dispatch start 3 (H 1 1 1) = ⟨start,.unfit,1⟩ ∧
+    dispatch start 4 (H 1 1 2) = ⟨start,.trap .stackOverflow,2⟩ ∧
+    dispatch start 3 (H 1 2 0) = ⟨⟨2,2,some ⟨program,[]⟩⟩,.held,0⟩ ∧
+    dispatch start 2 (.resume 1 9) = ⟨⟨2,9,none⟩,.commit answer,2⟩ := by decide
+
+-- Same final answer, different first stack. The receiver accepts both Raws.
+def other : Raw := .add (.litInt 1) (.litInt 2)
+def competition : KernelState :=
+  {image 9 first with maxProcesses := 2, ready :=
+    [{proc 9 ⟨[.pushInt 7],[]⟩ with pid := 2},proc 9 first]}
+
+theorem limits :
+    sessionRunRaw 1 1 3 other =
+      some (image 9 ⟨[.pushInt 2,.add],[.int 1]⟩,1) ∧
+    sessionRunRaw 1 3 3 other = some (finalSt,3) ∧
+    restoredRun competition =
+      some ({competition with ready := [proc 9 first],finished := [(2,[.int 7])]},1) ∧
+    ready 9 ⟨[],answer⟩ = true ∧
+    (bootSession {image 9 first with capacity := 2}) = none ∧
+    (bootSession (image 9 first)).map (runBootSession 1 1 1) =
+      some (image 9 second,1) ∧
+    (bootSession (image 9 second)).map (runBootSession 1 1 1) =
+      some (finalSt,1) := by
+  repeat' first | constructor | rfl
+
+#print axioms boundaries
+#print axioms contrasts
+#print axioms policy
+#print axioms limits
+end CompletionReserve.TickBridge
