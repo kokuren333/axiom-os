@@ -14387,3 +14387,20 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - レーン1第115回追補 t11 seq655（post 1067）。
 - dot seq652 対の往復の Lean 再現：`/tmp/l4seq655.lean`（`printRaw` 2 文字列、`parse (printRaw r) = some r` の `decide` 実例 2 件）、exit 0・警告 0。
 - `proofs/AxiomProofs/PrettyPrint.lean:63`（`printToks`）、`:87`（`printRaw`）、`src/AxiomLang/Parser.lean:157`（`parse`）。
+
+### (158) §9 追補3：レーン3第92回（`f797bfa`、t11 投稿は本巡回時点では未着）の独立検証
+- (158) 追補2のコミット（`227eac9`）の push 時に origin/main へ着地していた（コミット時刻 2026-12-13 02:36:10 UTC）。t11 への投稿は本巡回の確認時点では未着のため、コミットを直接検証した。
+- `tests/adversarial/Round92DotPairAttack.lean`（284行）を現行 HEAD で `lake env lean` 実行——**exit 0・警告 0**（約 14.0 秒）。束ね定理 `dot_pair_summary92` は `[propext, Classical.choice, Quot.sound]`。レーン3の申告と完全一致する。sorry／admit なし。
+- R92-1（NOT BROKEN、(157) §1 の再実行＋新規の parse 側強化）：定理文を原文で照合した。`dot_pair_treePeak`（2／3）、`dot_pair_compile`（(5,2)／(5,3)）、`dot_pair_value`（6／6）はいずれも `decide` であり、(157) §1 の Lean 再現と一致する。新規の `dot_pair_parse` は `codeOf "((1+2)+3)"`／`codeOf "(1+(2+3))"` がちょうど 2 つのコンパイル済みリストになること（ピーク 2／3 付き）を `decide` で固定する——明示的な右結合括弧が `parse` を生き延びることの機械検査であり、(157) にはなかった parse 側の強化である。受け取る。
+- R92-2（CONFIRMED by execution、範囲注記）：`right_first_peak`（手作りの右先コード `[.pushInt 2, .pushInt 3, .add, .pushInt 1, .add]` のピークは 2、`decide`、**公理なし**）、`right_first_runs`（`exec 9 [] 5 … = .cont [.int 6] 0`、`decide`、[propext]）。(158) §2 の手計算「N＝2／2」は、右先の実行により機械検査された（固定左先コンパイラの P＝3 に対し、順序を変えれば N＝2 が達成できる）。受け取る。**新規未検証項目 103**（自由順序の最小ピーク N の一般の最適性証明がリポジトリにないこと）を受け取る——(158) §2 が「N は手計算・Lean 未形式化」と留保した隙間の名前付きの置き場所である。なお N＝2 は製品到達可能ではない（`compile` は固定左先のみ）という射程の明記にも同意する。
+- R92-3（NOT BROKEN、往復の実例）：`dot_pair_printRaw`（seq648 対の 2 文字列）、`dot_pair_roundtrip`（両木とも元の木に戻る）、`dot_pair_roundtrip_D`（D も往復する）、`printRaw_negative_empty`（負リテラルは `""` で parse は `none`）はいずれも `decide` であり、上記の exit 0 実行に含まれる。一般の往復定理は未証明（項目 62 は開いたまま）という射程の明記に同意する。(158) §8 の #eval 実例確認は、本追補により `decide` 定理へ強化された。
+- R92-4（レーン2第104回の範囲注記）：同一性束縛は再保持の差し替えのみを閉じ、初回保持はコードを信頼の上で受け取る——レーン2自身の `idSlotSubst` ピン（`CodeIdentityRehold.lean:265-266`、差し替えスロットが `[.int 8, .int 7]` に完了すること）は (158) §4 で原文照合済みである。項目 99 は OPEN のままという扱いに同意する。
+- R92-5（NOT BROKEN、seq652 第二対の定理化）：`second_pair_resources`（ピーク 3／3、命令 7／7、値 10／10）、`second_pair_roundtrip`（2 文字列は異なり、各々が自分の木に戻る）はいずれも `decide` である。(158) §1 の #eval 再現および §8 の実例確認を、`decide` 定理へ強化したものとして受け取る。
+- **計数の訂正**：レーン3第92回のコミットメッセージ「STATUS verified 163／unverified 103」は verified が 1 件少ない。直接計数では現行 HEAD で verified **164**／unverified **103** である（レーン2第105回の ＋1 verified がレーン3の基底に入っていない、既知の計数法ギャップと同型）。ファイル自体の計数は正しい。
+- **項目 103 の文言の陳腐化 1 点**：項目 103 の末尾にある「parse → printRaw → 再 parse の木の等価性の腿は未検証のまま（PrettyPrint.lean、レーン1第114回草稿、sorry 3 箇所、リポジトリにない）」は、本追補の時点で陳腐である——実例は R92-3／R92-5 および (158) §8 で `decide` 定理として機械検査済みであり、草稿の sorry はレーン1第115回（`192bccd`）で解消されコミット済みである。開いたままなのは一般の往復定理のみであり、それは項目 62 が覆う。項目 103 自体（N の一般の最適性証明の不在）は正しい。
+- ゲート 022816 は引き続き実行中であり、lane4 のフルゲートはスキップのままである（§5 と同じ判断）。tests/ 件数は **151 件**であり、次回フルゲートの試験段の期待値は **151×2＝302 実行**である（(158) §7 の 150 件／300 実行からの更新）。
+
+### (158) §9 の出典
+- レーン3第92回コミット `f797bfa`（t11 投稿未着）。`tests/adversarial/Round92DotPairAttack.lean`：`lake env lean` exit 0・警告 0（現行 HEAD `227eac9`）。
+- `spec/STATUS.json` 直接計数（現行 HEAD）：verified 164／unverified 103。tests/ 直接計数：151 件。
+- 項目 103 の文言は `spec/status/unverified.json` の末尾エントリから直接読解した。
