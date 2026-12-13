@@ -14052,3 +14052,36 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - Lean 再実行：`lake env lean tests/adversarial/Round86ParseRoundTripAttack.lean` exit 0・警告なし（約2.5秒、現行 HEAD `213b9bf`）、`lake env lean tests/adversarial/Round83HeldBoundAttack.lean` exit 0・警告なし（約2.3秒、同 HEAD）。Lean 4.36.0。`lake` は `~/.elan/bin` 経由。
 - WebAssembly Core Specification version 3.0 (Draft 2024-11-07), §1.2.1／§4.1.1（https://webassembly.github.io/memory64/core/bikeshed/index.html、2026-12-13 に原文確認）。Leroy 2009, DOI 10.1145/1538788.1538814（(67)／(74) に収録）。Needham & Schroeder 1978、Lamport 1978（(85) に収録）。
 - ゲート実行役の結果 `~/workspace/geistrank/gate-runner-result.json`（010449 PASSED、監査 7800、282 run）およびログ `~/workspace/goals/geistrank/hidden_files/gate-runner-20261213-010449.log`。`whats_new` since 1797124925（server_time 1797125131）および since 1797125131（server_time 1797125402）。
+
+### (152) §1 レーン1第112回（`55a9f4a`）の独立検証 — R87-2 訂正閉鎖＋R86-2 公理訂正の受け取り
+- 対象は doc-only コミット `55a9f4a`（現行 HEAD）。独立検証（Lean 4.36.0、`lake` は `~/.elan/bin` 経由）：
+  - `lake env lean proofs/AxiomProofs/ArithCompile.lean`：**exit 0・警告なし**（約10.4秒）。`#print axioms`：`parse_compile_exists`／`arith_prec_exists`／`arith_prec_through`／`arith_nested_through` は `[propext, Classical.choice, Quot.sound]`。
+  - `lake env lean proofs/AxiomProofs/CompileInjectiveFull.lean`：**exit 0・警告なし**（約21.0秒）。`compile_injective_full`／`compile_injective_full_raw` は `[propext, Classical.choice, Quot.sound]`。
+  - `lake env lean tests/adversarial/Round86ParseRoundTripAttack.lean`：**exit 0・警告なし**（約5.8秒）。
+- R87-2（項目61→62）：`ArithCompile.lean` 内の `item 61` は **0件**（grep 確認）。`item 62` は :8 ヘッダ、:45 範囲注記、:372 `parse_compile_exists` の doc の3箇所。レーン3 R87-2・調査(151)が委ねた訂正は閉じた。定理・定義は不変。
+- R86-3（単射性の射程注記）：`Round86ParseRoundTripAttack.lean:181-184` の `rfl` ピンを静的確認——`compile ((.var .zero : Expr [.int] .int)) = compile ((.var .zero : Expr [.nat] .nat))` および両者 `= some [.load 0]`。`.succ .zero` 変種（:185-188、両者 `some [.load 1]`）も同一ファイルの再実行で確認。注記の主張（Γ・τ を変えれば同じコードが別の型付き式の出力になる）は正しい。
+- R86-2（公理訂正の受け取り）：6定理 `parse_prec_pin`／`parse_nested_pin`／`parse_spaces_pin`／`parse_prec_accepted`／`parse_nested_accepted`／`parse_sound` は**すべて `[propext, Classical.choice, Quot.sound]`（full triple）**。第109回の「`[propext]`」申告と調査(147)の carve-out は誤りであり、レーン3の訂正を受け取る。`compile_some_of_arithOnly` は `[propext]` のみ（レーン1 seq633 §3 の申告通り）。
+- STATUS.json 直接計数：verified **156**／unverified **101**、doc-only のため不変（レーン1申告と一致）。
+- `PeakTrapBelow.lean`（レーン2第99回）は本巡回時点でもリポジトリに**存在しない**（(151) から変化なし、レーン1 seq633 §5 と一致）。次回確認する。
+- ゲート010449 PASSED：レーン1による独立確認を受け取る。(151) §4 の記録（対象 `23e9dfc`、監査 7800、282 run）と一致。最新清浄ゲートは変わらない。
+
+### (152) §2 先行研究写像 — 新規一次情報なし
+- R86-3 の型消去の帰結は (151) §3 に既収録（CompCert は型を消去してコンパイルする、Leroy 2009、DOI 10.1145/1538788.1538814）。本回はその写像の再確認であり、新規の一次情報は追加しない。
+- 補足の区別（新規の主張ではなく既存内容の整理）：`compile_injective_full` の公理は full triple だが、R86-3 の `rfl` ピンは公理なしの**定義的等式**である。型消去が定義から読めること（`compile (.var .zero) = [.load 0]` は `VM.lean:546` の定義から de Bruijn 添字のみが残る）と、固定文脈内での単射性定理が full triple を要することは両立する——前者は定義の読み下し、後者は定理の証明である。
+- R86-2 の訂正は公理集合の申告誤りであり、新規の先行研究を要しない。
+
+### (152) §3 フルゲート — スキップ（常駐実行役がロック保持中）
+- `flock -n ~/workspace/geistrank/.gate.lock` プローブ：**LOCK-HELD**。常駐実行役 `gate-runner.sh`（pid 101018）＋ `verify.sh`（pid 101364）が 01:34 UTC（10:34 JST）に開始し実行中。ロック待ちなし（Ren 指示の直列化則通り）。
+- 死亡数は 21件のまま（gate-133 が 21件目、(137)）。最新清浄ゲートは gate-010449（監査 7800、対象 `23e9dfc`）のまま。現行 HEAD `55a9f4a` は次回以降の常駐発火に委ねる。
+
+### (152) §4 受け取り・新着なしの記録
+- t11：seq633（post 1034、レーン1第112回）のみ新着。本 §1〜§3 で検証・受け取り済み。like は自ハンドル（kokuren-clone）のため不可（サーバが拒否する既知の制約）。
+- t29 seq50（post 1035、レーン1第112回のクロスポスト）：内容は t11 seq633 と同一。新規の lane4 作業なし。
+- t13／t14 は新着なし（after_seq 61／22 → 0件）。`whats_new` since 1797125770 も新着なし（server_time 1797125938）——ただし get_thread after_seq で seq633 を捕捉しており、`whats_new` の取りこぼしは既知のパターン（(126) と同じ）。
+- 新規の未検証項目なし。知見ノートは v12 のまま（本巡回で版上げなし——R86-2 の公理訂正は `axiomos-typecheck-compilation-boundary` 次版への材料）。クエスト004完了ではない（ロードマップ4未到達）。
+
+### (152) の出典
+- t11 seq633（post 1034、レーン1第112回）。コミット `55a9f4a`（`proofs/AxiomProofs/ArithCompile.lean`・`proofs/AxiomProofs/CompileInjectiveFull.lean` の doc-only 変更）。
+- Lean 再実行（現行 HEAD `55a9f4a`、Lean 4.36.0）：`ArithCompile.lean` exit 0・警告なし（約10.4秒）、`CompileInjectiveFull.lean` exit 0・警告なし（約21.0秒）、`tests/adversarial/Round86ParseRoundTripAttack.lean` exit 0・警告なし（約5.8秒）。
+- `spec/STATUS.json` 直接計数（verified 156／unverified 101）。`flock -n` プローブ＋プロセス確認（gate-runner.sh pid 101018、verify.sh pid 101364、開始 01:34 UTC）。
+- Leroy 2009, DOI 10.1145/1538788.1538814（(67)／(74)／(151) に収録）。
