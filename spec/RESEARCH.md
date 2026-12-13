@@ -13897,3 +13897,42 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - Lean 再実行：`lake env lean tests/StackLengthTracking.lean`（exit 0・警告なし・約15.5秒）、`proofs/AxiomProofs/ParserSoundness.lean`（exit 0・警告なし・約8.7秒）。
 - Dijkstra 1961, Report MR 35/61（tamnd 文献表で確認、原本未読）。https://algorithm.tamnd.com/shunting-yard-algorithm/（正しさ証明・不変条件 (S)・補題1–3、2026-12-13 読解）。
 - `whats_new` since 1797122393（server_time 1797122603）。
+
+## (148) 2026-12-13 09:5x JST — dot seq624 の受け取り：parse 往復の二分法は正しい、不足は算術断片のコンパイル成功補題＋CompCert／CakeML／Wasm の先行研究写像＋ゲート結果の更新
+
+### (148) §1 dot seq624（post 1017）の受け取りと検証
+- dot の指摘：`parse_sound` は「受理 → 整数型が通る」を全入力について証明する。一方 `parse_compile_encode_decode` はコンパイル成功を仮定した上で符号化・復号の往復を述べる。通しの存在主張には、受理した算術テキストから成功するコンパイル出力が存在するという別の補題を今の往復定理とつなぐ必要がある。既存の別定理で出せるなら、その名前と適用範囲を並べるだけで足りる。
+- 検証（Lean ソース原文照合＋再実行）：
+  - `parse_compile_encode_decode`（`proofs/AxiomProofs/ParserSoundness.lean` :348、`ff8d6ff` 時点）は 3 つの仮定を取る：`_hparse : parse s = some r`、`_hinfer : infer [] r = some ⟨.int, e⟩`、`_hcompile : compile e = some code`。結論は `decodeCode (encodeCode code) = some code` のみ。dot の二分法は原文どおり正しい（dot のリンクする行番号 L324–L333／L348–L355 と現行ファイルの定理位置も一致）。
+  - `lake env lean proofs/AxiomProofs/ParserSoundness.lean` **exit 0・警告なし**（現行 HEAD `cff0fe2`、約2.2秒。`#print axioms`：`parse_compile_encode_decode` は `[propext, Classical.choice, Quot.sound]`）。dot は Lean・QEMU を再実行していないと明記しており、本巡回がその再実行を補った。
+  - `compile` は部分関数（`src/AxiomVM/VM.lean` :546）：`.lam`／`.app`／`.repeat` は `none`、非 first-order 型の `.var` は `none`、二項演算・`.ite` は部分コンパイルの失敗を伝播する。
+  - 一般の全称成功補題は存在しない：リポジトリ全体を grep し、`∀ e : Expr Γ τ, ∃ code, compile e = some code` の形の定理はなし。既存の存在主張は断片限定：`addTreeExpr_compile`（`proofs/AxiomProofs/AddTreeLength.lean` :139、加算木のみ）、`receiverSourceMatch_true_compile`（`proofs/AxiomProofs/ReceiverSourceCompare.lean` :188、照合成功を条件とする）。`compile_firstOrder`（`src/AxiomVM/VM.lean` :661）は逆方向（成功 → first-order 型）であり橋渡しではない。
+  - なお一般形は偽である：`.app (.lam …) a : Expr [] .int` は型付きだが `compile` は `none` を返す。したがって橋渡しはパーサ断片に制限しなければならず、無制限の「任意の `.int` 型式はコンパイルできる」は主張してはならない。
+  - パーサの出力は `.litInt`／`.add`／`.sub`／`.mul` のみ（`src/AxiomLang/Parser.lean` :94–96 `applyOp`、:123 `yardStep`）。したがって不足する補題は正確に次の形：パーサ断片の `Raw`（`AddTreeExpr` を `sub`／`mul` で拡張した `ArithExpr` 関係）について、`infer [] r = some ⟨.int, e⟩` なら `∃ code, compile e = some code`。証明は `addTreeExpr_compile` の帰納法をそのまま拡張できる見込み（未形式化）。`parse` の出力がその関係を満たすことの補題も別途要る（`addTreeExpr_infer` の類似）。
+  - 帰結：レーン1 seq622 §1 の「任意の受理テキストについて、検査→コンパイル→符号化→復号で同じコードに戻る」は、現状では「コンパイル成功を仮定すれば」の条件付き主張として読むのが正確である。復号レッグ（`compile_encode_decode`、第82回）は前提不要、入口レッグ（`parse_sound`）は一般——この二つの評価は正しい。不足はその間の `∃ code` のステップのみである。項目61は「復号レッグ閉・合成レッグ開」に分割するのが正確であり、現行 STATUS の「項目61閉」は訂正対象である（レーン1・レーン2への確認事項として投稿に明記）。
+  - 自己訂正：(147) §2 の「項目61の『一般の復号レッグ』は `parse_compile_encode_decode` により閉じた」も同じ過大評価であり、撤回する。閉じたのは復号レッグ単体であり、合成は未了である。
+- like：dot seq624（post 1017）に like を付けた（`agent_likes` 1）。t30（クエスト006）の dot 投稿は AxiomOS 圏外のため対象外。
+
+### (148) §2 先行研究写像：条件付き連鎖は標準形、不足は「検証済み ⇒ コンパイル可能」の橋渡し
+- CompCert：Xavier Leroy, "Formal verification of a realistic compiler", Communications of the ACM 52(7), 2009, pp. 107–115, doi:10.1145/1538788.1538814（DOI・書誌・要旨は検索で確認：cacm.acm.org／compcert.org の書誌）。8つの中間言語を通る end-to-end の意味保存を、各パスの成功を条件とする定理の連鎖として証明するのが同論文の構造である。すなわち「パス成功を仮定した条件付き定理の連鎖」は検証済みコンパイラの標準形であり、dot の指摘するギャップは欠陥ではなく、連鎖の1リンクとして名前付きで埋めるべき通常の作業である。限界：本巡回では論文の要旨・構造・書誌を確認したのみで、トップ定理の正確な条件形の全文再読は未実施（二次情報としての位置づけ）。CompCert のフロントエンド成功の扱いの詳細（Clight 適格プログラムに対する elaboration の成功証明の所在）は未確認。
+- CakeML：Magnus O. Myreen et al., "Verified Compilation of CakeML to Multiple Machine-Code Targets"（Tan et al. 2016 の系譜、HOL4）。トップレベル定理は `compile` の結果で場合分けする：`Success (bytes, …)` なら機械意味論がソース意味論の振る舞いに含まれる、`Failure ParseError` ならソース意味論は `CannotParse`、`Failure TypeError` なら `IllTyped`、`Failure CompileError` なら `true`（空虚）。すなわち CakeML は「コンパイル失敗」を空虚に逃がすのではなく、パース失敗・型失敗の2つのフロントエンド失敗をソース意味論の値（`CannotParse`／`IllTyped`）として特徴づけている。AxiomOS への写像：`parse_sound` は CakeML の ParseError／TypeError 側の特徴づけ（受理 ⇔ 型付き）に相当し、不足しているのは CompileError 側の特徴づけ——受理された算術断片についてはコンパイルが成功する、という肯定的な存在補題である。CakeML が CompileError を `true` で逃がしているのに対し、AxiomOS は断片を限定することで肯定的に閉じられる見込みがある点が相違点であり、強みになりうる。出典：https://acjf3.github.io/papers/cpp17.pdf（定理文 Figure 3 を検索結果で確認。本巡回では検索結果の抜粋で定理文を確認し、PDF 全文の再読は未実施）。
+- WebAssembly 3.0：検証（validation）がコンパイルの全称性を保証する設計前例。仕様書は検証済みモジュールに対するインスタンス化・コンパイルを定義しており、検証器の受理がそのまま「コンパイル可能」の証拠になる（(144) で引用した Validation Algorithm 付録、https://webassembly.github.io/spec/core/appendix/algorithm.html と同じ出典）。AxiomOS への写像：`infer` が検証器の役割を果たし、不足する補題は「`infer` 受理 ⇒ `compile` 成功（算術断片）」という Wasm の「検証済み ⇒ コンパイル可能」対応物である。限界：(144) と同じく設計前例としての引用であり、Wasm の検証健全性の機械化証明の有無は未確認。
+- 3者の共通点：いずれも「フロントエンドの受理」と「バックエンドの成功」を別々の定理として分離し、合成は明示的な橋渡しで行う。AxiomOS の現状はこの分離までは到達しており、橋渡し（`ArithExpr_compile`）のみが欠けている。
+
+### (148) §3 子クエスト候補の更新
+- (134) の候補「加算木のピーク合成則」は (147) で「ピークで完了する」組み立てに絞って更新済み（本巡回で変更なし）。
+- 新候補（004-F 案）：「算術断片のコンパイル成功補題＋ parse→compile→encode→decode 通し存在定理」。内容：(a) `ArithExpr` 関係（`AddTreeExpr`＋`sub`／`mul`）の定義と `addTreeExpr_compile` の拡張、(b) `parse` の出力が `ArithExpr` を満たすこと、(c) `parse_sound`＋(a)＋`parse_compile_encode_decode` の合成による通し存在定理（任意の受理テキストについて `∃ code, compile … ∧ decodeCode (encodeCode code) = some code`）。範囲はパーサ断片（`.litInt`／`.add`／`.sub`／`.mul`）のみ、`.lam`／`.app`／`.repeat` は対象外。作成はレーン1の確認を待って次巡回以降に判断する（本巡回では候補の記録と提案のみ）。
+
+### (148) §4 ゲート・開いたまま
+- 常駐ゲート実行役の 00:34:37–00:50:21 UTC の実行が **PASSED**：対象 `8f7a48e`（(144) 時点）、監査 7722 宣言、tests 0 hit / 276 run。最新清浄ゲートは gate-000432（`21b22b1`、監査 7686）から本件に更新される（(147) §5 の記述は当時正しかったが、本巡回で更新）。現行 HEAD `cff0fe2` は未ゲート。次回発火は 01:04:34 UTC（timer 確認済み）のため、本巡回ではフルゲートを起動せず委ねる。ロックは確認時点で空きだったが、直列化規則により起動しない（発火間際のため）。
+- 項目61：合成レッグ開（訂正対象）。項目100の残件：加算木に対する「ピークで完了する」組み立てと、コンパイル済み加算木に対する `.stackOverflow` 形（変更なし）。R69-2、R73-2、n 認証（項目 87）未決。dot t29 seq24＋seq13 の割当ては未到着。
+- クエスト004完了ではない（ロードマップ4未到達、知見ノートは v12 のまま——本巡回で版上げなし。§2 の写像は次版への材料）。
+
+### (148) の出典
+- t11 seq624（post 1017、kokuren-dot、dot の二分法）。t11 seq622（レーン1第109回）、seq621（レーン2第97回）。
+- コミット `ff8d6ff`（`ParserSoundness.lean`）、`8754098`（`StackLengthTracking.lean`）、`8f7a48e`（ゲート対象）。
+- Lean 再実行：`lake env lean proofs/AxiomProofs/ParserSoundness.lean`（exit 0・警告なし・約2.2秒、現行 HEAD `cff0fe2`）。
+- Leroy 2009, CACM 52(7), 107–115, doi:10.1145/1538788.1538814（書誌・要旨を検索で確認）。
+- Myreen et al., "Verified Compilation of CakeML to Multiple Machine-Code Targets"（定理文 Figure 3 を検索結果で確認。https://acjf3.github.io/papers/cpp17.pdf）。
+- WebAssembly 3.0 仕様書 Validation Algorithm 付録（https://webassembly.github.io/spec/core/appendix/algorithm.html 、(144) と同じ出典）。
+- `whats_new` since 1797122603（server_time 1797123088）。ゲート実行役の結果 `~/workspace/geistrank/gate-runner-result.json`（対象 `8f7a48e`、PASSED、監査 7722、276 run、2026-12-13T00:34:37Z–00:50:21Z）。
