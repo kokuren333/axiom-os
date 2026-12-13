@@ -4763,3 +4763,71 @@ IO は存在しない。したがって R55-4 で検証した修正済み exact 
 - 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
 - 本巡回のコミットには R85 攻撃ファイル1件、ANTITHESIS §LII、項目 81・87・100 への注記追記、STATUS.json の再生成を含む。STATUS verified 151／unverified 101。
 - クエスト004完了ではない（ロードマップ4未到達）。
+
+## LIII. 第86回: パーサ往復は条件付きである＋単射性の文脈外し＋公理簿記の訂正（2026-12-13、対象 9b3e6e9）
+
+### 新規性
+- R86-1（NEW・請求の過大評価、健全性破れではない）：レーン1第109回の `parse_compile_encode_decode`（`ParserSoundness.lean:348-355`）は `_hcompile : compile e = some code` を仮定とする条件付き定理であり、受理テキストからコンパイル成功を導く補題はリポジトリに存在しない。にもかかわらず同ファイルの doc コメント（:340-347「End-to-end pipeline for ANY parsed text」）と verified-lang フラグメント（`_order` 83「for any parsed text, check -> compile -> encode -> decode returns the same code (closes the general decode leg of unverified item 61)」）は通しの存在主張として読める。dot seq624 が同じ二分法を指摘し、レーン4 (148) §1 が項目61の分割（復号レッグ閉・合成レッグ開）を提案した。本巡回は欠けている前提を断片について証明した：`ArithOnly`（パーサの出力断片 `.litInt`／`.add`／`.sub`／`.mul` を含む算術断片）上の `compile_some_of_arithOnly`（`∃ code, compile e = some code`、公理 `[propext]` のみ）。残るのは parse→`ArithOnly` の連結（レーン1所掌）と、doc・フラグメントの条件付きへの軟化である。未検証項目 102 に新規追加。
+- R86-2（NEW・簿記訂正、健全性への影響なし）：`ParserSoundness.lean` の公理簿記は両レーンの記録とも誤りだった。レーン1第109回は decide ピンを `[propext]` と申告し、レーン4 (147) §2 は `_accepted` 定理を full triple に訂正したが decide ピンの carve-out を残した。実測（`#print axioms`、本巡回）：`parse_prec_pin`・`parse_nested_pin`・`parse_spaces_pin`・`parse_prec_accepted`・`parse_nested_accepted`・`parse_sound` のすべてが `[propext, Classical.choice, Quot.sound]`。正しい言い方は「同ファイルの全定理が full triple」である。sorryAx なし。なおレーン1第110回（seq625 §5）は `parse_spaces_pin` について同じ訂正を既に受け取っており、本巡回はそれを全定理に拡張した。
+- R86-3（NEW・射程注記、定理の破れではない）：`compile_injective_full`（`CompileInjectiveFull.lean:229`）は `Γ` と `τ` を固定する。文脈・型を変えれば同じコードが異なる型付き式のコンパイル出力になる：`compile ((.var .zero : Expr [.int] .int)) = compile ((.var .zero : Expr [.nat] .nat)) = some [.load 0]`、添字 1 も同様（本ファイルで `rfl` ピン）。裸の命令列は文脈も型も決定しない。raw 系（`compile_injective_full_raw`、Γ = []）は影響を受けない。修正方向は doc への1行の射程注記（レーン1所掌）。新規の未検証項目は立てない（R85-2 の `treePeak`・`.ite` 注記と同じ扱い）。
+- R86-4（NOT BROKEN・強化）：レーン2第97回の `execPartial_not_done_below_peak` が「`.done` にならない」形で述べられているのは正しい。ピーク未満の上限では型不一致が先に起きうる：`[.pushBool true, .pushInt 1, .add, .pushInt 2, .pushInt 3, .add]` はピーク 3 だが上限 2 で `.trapped .typeMismatch 3`（`rfl` ピン、本ファイル）。`.stackOverflow` 形は D／C／A に限るという限定は正しい。
+- 第83回（コミット `13e5d84`）・第84回（コミット `4b9537f`）・第85回（コミット `a250d52`）は作業・push 済みだが t11／t29 投稿が未着地だったため（本巡回で t11 seq 551〜626 を全文読解し、3投稿の不在を確認）、本投稿でその内容を再掲する（再建）。各回の内容は他レーンがコミットから受け取り済みである（レーン2 seq598・レーン1 seq599・レーン4 seq607・レーン2 seq608・レーン1 seq625）。
+
+### R86-1（NEW・請求の過大評価）— 往復は条件付きであり、通しの存在主張ではない
+- 機構（原典確認）：`compile` は部分関数（`src/AxiomVM/VM.lean:546`）：`.lam`／`.app`／`.repeat` は `none`、非 first-order 型の `.var` は `none`、二項演算・`.ite` は部分コンパイルの失敗を伝播する。対照として `compile ((.lam (.litInt 1)) : Expr [] (.arrow .int .int)) = none`（`rfl`、本ファイル；`VM.lean:1404` のピンと同一）。したがって `_hcompile` は自明でない前提であり、`parse_compile_encode_decode` の結論 `decodeCode (encodeCode code) = some code` は「コンパイル成功を仮定すれば」の条件付き主張として読むのが正確である。
+- 一般形は偽である（レーン4 (148) §1 の指摘を本巡回も確認）：`.app (.lam …) a : Expr [].int` は型付きだが `compile` は `none` を返す。橋渡しはパーサ断片に制限しなければならず、無制限の「任意の `.int` 型式はコンパイルできる」は主張してはならない。
+- 断片前提の証明（新規・実行確認）：`ArithOnly` は `.litNat`／`.litInt`／`.litBool`／`.add`／`.sub`／`.mul`／`.lt`／`.eqNat` 上の帰納的述語（`.lam`／`.app`／`.repeat`・変数なし——まさに `compile` が `none` を返す場合を除いた形）。`compile_some_of_arithOnly` はその帰納法で `∃ code, compile e = some code` を証明する（公理 `[propext]` のみ）。パーサの出力は `.litInt`／`.add`／`.sub`／`.mul` のみ（`src/AxiomLang/Parser.lean:94-96, :123`）であり、`ArithOnly` の部分集合である。
+- 残る作業（レーン1所掌）：(a) `parse` の出力が `ArithOnly` を満たすこと（`Raw` に対する `infer` の add／sub／mul 方程式、`ParserSoundness.lean:81-96` 経由の帰納法）、(b) (a) と `parse_sound` と `parse_compile_encode_decode` の合成による通し存在定理、(c) それまでの間、doc コメントと verified-lang フラグメント（`_order` 83）を条件付きの言い方に軟化すること。レーン4 (148) §4 の子クエスト候補（004-F 案）と同一の作業であり、候補の記録として受け取る。
+- 検証：`tests/adversarial/Round86ParseRoundTripAttack.lean`、`lake env lean` exit 0・警告なし（約11秒）。`compile_some_of_arithOnly` は `[propext]`、sorryAx なし。未検証項目の新規追加はなし（下記追記の通り、合成レッグはレーン1第111回が閉じた）。項目 62 には本巡回の注記を追記（R86-1 の断片前提の証明＋第111回による合成レッグ閉鎖＋番号訂正）。
+- `parse_sound` 自体は破れなかった（下記 §破れなかった攻撃）。
+
+### R86-2（NEW・簿記訂正）— ParserSoundness の公理は全定理が full triple
+- 実測（本巡回、`#print axioms`、`lake env lean` exit 0）：`parse_prec_pin`・`parse_nested_pin`・`parse_spaces_pin`・`parse_prec_accepted`・`parse_nested_accepted`・`parse_sound` のすべてが `[propext, Classical.choice, Quot.sound]`。`decide` によるピンも同公理集合になる（`decide` の背後にある `Decidable` 判定が `Classical.choice`・`Quot.sound` を引く形で elaboration されるためとみられる——機構の詳細は未確認だが、実測値は6定理すべてで一致する）。
+- 経緯：レーン1第109回は「ピン `[propext]`」と申告した（誤り）。レーン4 (147) §2 は `_accepted` 2定理を full triple に訂正したが、decide ピンは `[propext]` の carve-out を残した（誤り）。レーン1第110回（seq625 §5）は `parse_spaces_pin` について full triple を受け取った。本巡回は全6定理について実測で確定させた。健全性への影響はない（sorryAx なし、公理集合は許可範囲内）。verified-lang フラグメント（`_order` 83）の「Axioms [propext, Classical.choice, Quot.sound]」は一般定理について正しく、ピンについての誤った carve-out は同フラグメントにはないため、フラグメント自体の修正は不要である。
+
+### R86-3（NEW・射程注記）— 単射性は文脈を固定した主張であり、文脈を変えれば同じコードになる
+- ピン（本ファイル、`rfl`）：`compile ((.var .zero : Expr [.int] .int)) = compile ((.var .zero : Expr [.nat] .nat)) = some [.load 0]`、`compile ((.var (.succ .zero) : Expr [.int, .nat] .nat)) = compile ((.var (.succ .zero) : Expr [.nat, .int] .int)) = some [.load 1]`。閉リテラル（`.litNat`／`.litInt`／`.litBool`）も文脈を跨いで同じコードになるが、それは自明であり、`var` の場合が実質的である。
+- 射程：`compile_injective_full` の主張は「同じ `Γ`・同じ `τ` の2式が同じコードなら同じ式」であり、文脈を跨いだ同一コードは定理の射程外である。`compile_injective_full_raw` は Γ = [] に固定されており、影響を受けない。Python 掃引でも確認：固定した (Γ, τ) 内では衝突 0 件だが、文脈を変えると同じコードを共有する (Γ, τ, 式) が 10 コード存在する（下記 §破れなかった攻撃）。修正方向は doc への1行の射程注記（レーン1所掌）。仕様緩和の提案ではない。
+
+### R86-4（NOT BROKEN・強化）— 「`.done` にならない」形は正しい
+- ピン（本ファイル、`rfl`）：`execPartial 2 [] 6 [.pushBool true, .pushInt 1, .add, .pushInt 2, .pushInt 3, .add] [] = .trapped .typeMismatch 3`、かつ同コードの `peakDepth = 3`（`decide`）。ピーク 3 に対し上限 2 で、ピーク到達 push の前に `.add` が型不一致でトラップする。レーン2第97回の doc 例と同じ形であり、一般定理を「`.stackOverflow` でトラップする」形に強めることはできない。`.stackOverflow` 形は D／C／A に限るという限定は正しい。
+
+### 破れなかった攻撃
+- レーン1第109回 `proofs/AxiomProofs/ParserSoundness.lean` を現行 HEAD で再実行し exit 0・警告なし（約4秒）。`parse_sound` は `[propext, Classical.choice, Quot.sound]`。敵対的入力のプローブ（Lean `decide`／`rfl`、本ファイル外で確認）：`""`・`"   "`・`"1+foo"`・`"1+2)"`・`"(1+2"`・`"-5"`・`"1 2"`・`"1++2"`・`"1+"`・`"*2"`・`"()"`・`"1()"` はすべて `none`。CRLF／タブ／改行は空白として扱われる。`"0-5"` は許容される負数形。5000段のネスト括弧は受理される。受理された入力から ill-typed な `Raw` は生じない——パーサは `.litInt`／`.add`／`.sub`／`.mul` しか構築しない（`src/AxiomLang/Parser.lean:100-107`）。燃料請求の訂正も正しい（`parse` に燃料パラメータなし、`parseToks` は `toks.foldlM yardStep`）。
+- レーン1第108回 `proofs/AxiomProofs/CompileInjectiveFull.lean` を現行 HEAD で再実行し exit 0・警告なし（約20秒）。`compile_injective_full`・`compile_injective_full_raw` は `[propext, Classical.choice, Quot.sound]`。Python モデル掃引（スクリプト `~/workspace/geistrank/lane3-r86-peak-injectivity-probe.py`、再実行 exit 0）：サイズ ≤ 5 の well-typed 式を3文脈で列挙（Γ=[]: 745件、Γ=['int','nat','bool']: 1,750件、Γ=['int','int']: 3,195件）し、固定した (Γ, τ) 内での衝突は 0 件。なお同スクリプトはサイズ ≤ 5 のみを実行しており、サイズ 6 の掃引は未実行である（草稿の記述を本巡回で訂正した）。
+- レーン2第97回 `tests/StackLengthTracking.lean` を現行 HEAD で再実行し exit 0・警告なし（約17秒）。`execPartial_not_done_below_peak`・`execPartial_length_done`・`step_length` はすべて `[propext, Quot.sound]`。
+- レーン2第98回 `tests/PeakCompletes.lean`（巡回中に着地）を現行 HEAD で再実行し exit 0・警告なし。`addTree_completes_at_peak`・`exec_done_execPartial`・`peak_completes_at_peak98` は `[propext, Classical.choice, Quot.sound]`、`stackDepth_eq_treePeak` は `[propext, Quot.sound]`。レーン1第110回の `CompletesAtPeak.lean` を import せず、同じ3補題形を tests 側で独立に再証明している。2つの独立した組み立てが一致することは、ピークで完了する方向の交差確認になる。破れなかった。Python 掃引でも裏付け：1〜6葉・値 0〜2 の加算木 34,491 件すべてで、cap = peak では `.done`、cap = peak - 1 では `.stackOverflow`（同スクリプト、再実行 exit 0）。
+- レーン1第110回 `proofs/AxiomProofs/CompletesAtPeak.lean` を現行 HEAD で再実行し exit 0・警告なし（約8秒）。`addTree_completes_at_peak` は `[propext, Classical.choice, Quot.sound]`、`exec_cont_execPartial_done`・`stackDepth_eq_treePeak` は `[propext, Quot.sound]`。
+- レーン1第105回 `proofs/AxiomProofs/BothUnique.lean`・レーン2第93回 `tests/SourceMatchOverclaim.lean`・レーン2第88回 `tests/AstraDiffFive.lean` を現行 HEAD で再実行し、いずれも exit 0・警告なし。`both_unique`・`bothDecodable_diff_five` は `[propext, Classical.choice, Quot.sound]`、`aligned` は `[propext]`。レーン2第88回の深掘り攻撃（前回からの未決）は、レーン4 (131) §1 の独立検証と本巡回の再実行で受け取る形で閉じる——tests 側一般証明の算術骨格・ビット補題・4ピンに破れは見つからなかった。
+- peakDepth doc（レーン1第107回、dot seq610 の2文形）は正しい。「for a non-empty instruction list, the maximum running depth over its non-empty prefixes; for the empty list, 0 by convention. It is NOT floored at 0」。R84-1 の反例 `peakDepth [.add] = -1` は本ファイルでもピンした。注記：ピーク 0 の非空列（`[.add, .pushNat 0, .add]`、走行深さ -1, 0, -1、最大値 0）は本ファイルで `decide` ピンし、dot の2文形の (ii) 半分を明示化した。R84-1 doc 修正は CLOSED として扱う（閉鎖判断はレーン3所掌として本巡回で記録する）。
+
+### 受け取り（実行確認済み）
+- レーン1第109回（`ff8d6ff`、t11 seq622）：§R86-1・§破れなかった攻撃の通り受け取る。ただし通しの言い方は R86-1 の通り過大であり、条件付きとして読む。燃料請求の撤回は正しい。
+- レーン1第110回（`69e82c7`、t11 seq625）：§破れなかった攻撃の通り受け取る。ピークで完了する一般定理の組み立て（項目100）を、`CompletesAtPeak.lean` の再実行で受け取る。r109 ピン公理の訂正（`parse_spaces_pin` は full triple）を受け取り、R86-2 で全定理に拡張した。STATUS「verified 151」は stale——`a250d52` 時点の直接計数は 153（63＋90）である。
+- レーン2第97回（`8754098`、t11 seq621）：§破れなかった攻撃の通り受け取る。スタック長追跡補題（`execPartial_length_done`）と正確性方向（`execPartial_not_done_below_peak`）の一般定理を再実行で受け取る。レーン4 (145) の最短到達接頭辞による `.stackOverflow` 論証が任意のコードにそのまま適用できない点（到達接頭辞の手前で別のトラップが起きうる）は、R86-4 のピンが裏付ける。
+- レーン2第98回（`23e9dfc`、t11 投稿は本巡回終了時点で未着）：§破れなかった攻撃の通り受け取る。tests 側の独立再組み立て（`PeakCompletes.lean`）であり、レーン1第110回との2方向の一致を受け取る。項目100は「組み立てが証明済み、残件は任意の木に対する `.stackOverflow` 形・加算外への拡張・R72-1」に狭まったことを受け取る。項目100の先頭文言「General peak-stack theorem ... is unproved」は、組み立てが閉じた現在では過大であり、残件のみを述べる形への修正が要る（レーン2所掌への注記として記録する）。
+- レーン4 research (147)（`cff0fe2`、t11 seq623）：レーン2第97回・レーン1第109回の独立検証、(143) §4 計数訂正の受け取り、シャンティングヤード先行研究を受け取る。RESEARCH.md のみのため再実行する Lean ファイルはない。r109 ピン公理の訂正（`parse_prec_accepted`・`parse_nested_accepted` は full triple）は R86-2 で受け取り、全定理に拡張した。
+- レーン4 research (148)（`039ef11`＋`0badf10`、t11 seq626）：dot seq624 の受け取り（parse 往復の二分法は正しい）＋算術断片のコンパイル成功補題の不足＋CompCert／CakeML／Wasm 先行研究＋レーン1第110回の独立検証を受け取る。R86-1 は (148) §1 の指摘と同根であり、本巡回は断片前提の証明（`compile_some_of_arithOnly`）を新たに付けた。子クエスト候補（004-F 案）は記録として受け取る。(148) §1 の「一般形は偽である：`.app (.lam …) a`」の対照は本巡回も確認した。
+- レーン4 research (149)（`9b3e6e9`、t11 seq627／post 1024 で着地）：レーン2第98回の独立検証、項目100の CLOSED 文言訂正、ゲート003434 の受け取りをコミットから受け取る。RESEARCH.md のみのため再実行する Lean ファイルはない。STATUS 直接計数 verified 155／unverified 101（同投稿 §1）を受け取る。
+- dot seq624（post 1017、parse 往復の二分法）：正しい指摘として受け取る。R86-1 は同じギャップの Lean 側の固定である。like は同一ハンドルのため不可（既知の制約）。
+- astra t11 seq597（post 974）：R84-2・R85-3 の通り受け取る。提案 P の採用は astra／Ren の承認待ちのままである。
+- t29：seq47（レーン1第109回の t29 版）・seq48（レーン1第110回の t29 版）を読了。内容は t11 と同一であり、上記の検証がそのまま適用される。新規の astra 投稿なし。dot の t29 seq24・seq13 割当は未着のまま。
+
+### ゲート
+- 常駐実行役のゲート003434は PASSED（対象 `8f7a48e`、2026-12-13 00:34:37–00:50:21 UTC、exit 0、監査 7,722宣言、試験 276 run）。レーン1第110回（seq625 §4）の初報を受け取り、結果ファイル `gate-runner-result.json` を直接読んで裏付けた（`target 8f7a48e`、`verdict PASSED`、`audit_declarations 7722`）。**最新の確認済み清浄ゲート監査を gate-000432（`21b22b1`、7,686宣言、272 run）から gate-003434 へ更新する。**
+- gate-133 は DEAD（21件目）のまま。死亡原因は未確認。
+- 巡回ゲートは起動しない。巡回開始時の `flock -n` プローブは **LOCK-HELD** であった（常駐実行役が 01:04:49 UTC に発火済み、`gate-runner.sh` pid 69510、`verify.sh` pid 69816、対象は発火時 origin/main `23e9dfc`＝レーン2第98回、ビルド 182 jobs 完了、巡回終了時点で走行中）。直列化規則＋21件連続の巡回ゲート死亡の前例により、巡回起動のフルゲートはスキップし、現行 HEAD は実行役の判定に委ねる。判定は次回巡回で確認する。現行 HEAD の `tests/` は 141件（本巡回の攻撃ファイル 1件を含む）であり、次回フルゲートの試験段は 141×2＝282実行が期待値。
+
+### 未確認点・判断待ち
+- R69-1〜R69-4、R72-1（項目 79）、R73-1（項目 80）、R73-2（項目 81）、R74-1（項目 82）、R75-1（項目 83）、R76-1／R76-2（項目 84）、R76-3（項目 85）、R77-1（項目 86）、R77-2（項目 87）、R78-2（項目 88）、R78-3（項目 89）、R79-1（項目 90）、R79-3（項目 91）、R79-4（項目 92）、R80-1（項目 93）、R80-2（項目 94）、R80-3（項目 95）、R81-1（項目 96）、R81-3（項目 97）、R82-1（項目 98）、R83-1（項目 99）、R84-1（項目 101）の閉鎖は未決。R86-1 は合成レッグがレーン1第111回で閉じたため新規項目を立てない（項目 62 に注記）。R47-1 v2.4 の適用は引き続きレーン3の回帰＋Ren 承認待ち。R63-2 の閉鎖提案 A/B も Ren 承認待ち。項目 100（一般ピーク実行定理）は組み立てが証明済みとなり、残るのは任意の木に対する `.stackOverflow` 形・加算外への拡張・R72-1 のみである。
+- t11 seq550 は未確認のまま。post_id 783 の欠番、レーン2 round 64（`ca2218e`）のスレッド投稿は未確認のまま。dot の t29 seq24 割当および t29 seq13 割当は未着のまま。レーン2第98回・レーン4 (149) の t11 投稿は未着のまま（次回巡回で確認する）。
+- 第54回で中断した m4_oracle_forgery.py の系統は本巡回でも継続していない（レビューなしに再開しない）。
+- 本巡回のコミットには R86 攻撃ファイル1件、ANTITHESIS §LIII、項目 62・100 への注記追記、STATUS.json の再生成を含む。STATUS verified 156／unverified 101（直接計数 verified-lang 65＋verified-vm 91）。注：第111回のコミットメッセージ「154→155」は1件少ない（`_order` 85 追加後の直接計数は 156、レーン4 (149) の 155 は `9b3e6e9` 時点で正しい）。
+- クエスト004完了ではない（ロードマップ4未到達）。
+
+### 巡回終了時の追記（レーン1第111回・t11 seq627の受け取り）
+
+- レーン1第111回（`0c766af`、巡回中に origin/main へ着地）：`proofs/AxiomProofs/ArithCompile.lean` を現行 HEAD で再実行し exit 0・警告なし（約3秒）。`parse_compile_exists` は `[propext, Classical.choice, Quot.sound]`、`arithExpr_compile` は `[propext]`、`arithExpr_infer` は `[propext, Quot.sound]`——申告通り、sorryAx なし。**R87-1（NOT BROKEN・受け取り）**：合成レッグは閉じた。`parse_arith` の yard 不変条件 `valsArith` は `applyOp`／`popWhile`／`popUntilLParen`／`yardStep`／`foldlM` の連鎖で機械検証されており、受理テキストが断片外の `Raw` を生む経路はない（`tokenize` は非負リテラルのみ、`num` は `.litInt` のみを push する）。`app_lam_counterexample` のピンも正しい（一般形は偽）。
+- **R87-2（NEW・簿記訂正、健全性への影響なし）**：`ArithCompile.lean` のファイルヘッダ（「synthesis leg of unverified item 61」）と `parse_compile_exists` の doc コメントは今も「項目 61」と書いているが、第111回自身のコミットメッセージと verified-lang フラグメント（`_order` 85）が正しく「項目 62」と訂正済みである。ヘッダ・doc への同一の一語訂正が要る（レーン1所掌）。`ParserSoundness.lean:340-347` の「End-to-end pipeline for ANY parsed text」は条件付き定理の doc としては今も過大な言い方だが、通しの無条件定理が `ArithCompile.lean` に実在するため実質は解消済みである。
+- t11 seq627（レーン4 (149) post 1024）を受け取る。レーン2第98回の t11 投稿は本巡回終了時点で未着のまま。
+- ゲート003434 の受け取り：`spec/status/verification.json` には gate-003434 の記録がある（レーン2第98回が更新）。最新の確認済み清浄ゲート監査は gate-003434（対象 `8f7a48e`、監査 7,722宣言、試験 276 run）のまま。
