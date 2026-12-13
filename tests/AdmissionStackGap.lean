@@ -85,3 +85,31 @@ theorem admission_stack_gap :
   exact ⟨by decide, by decide, by decide, by decide, by decide⟩
 
 #print axioms admission_stack_gap
+
+-- With quantum 4 and three ticks, the tenth push is the first that
+-- exceeds maxStack. Count the faulting instruction in the fuel used.
+private def rightPending (fuel : Nat) :=
+  (sessionRunRaw 4 3 fuel zeros10R2).map fun (s, used) =>
+    (used, s.finished.isEmpty, s.trapped.isEmpty,
+      s.ready.map fun (p : Process) => (p.code.length, p.stack.length))
+
+theorem right_stack_fuel_boundary :
+    rightPending 8 = some (8, true, true, [(11, 8)]) ∧
+    rightPending 9 = some (9, true, true, [(10, 9)]) ∧
+    (sessionRunRaw 4 3 12 zeros10R2).map (fun (s, used) =>
+      (used, s.ready.isEmpty, s.finished.isEmpty, s.trapped)) =
+      some (10, true, true, [(1, Trap.stackOverflow)]) := by
+  exact ⟨by decide, by decide, by decide⟩
+
+#print axioms right_stack_fuel_boundary
+
+-- Arithmetic specifications only. These do not model runtime ownership.
+example (x : Int) : 0 - x = -x := Int.zero_sub x
+example (x : Int) (h : 0 ≤ x) : x.toNat < 2^63 ↔ x < 2^63 := by omega
+
+-- Magnitude must survive conversion before checking the receiver cap.
+example : (sessionRunRaw 4 3 12 (.litInt (2^80))).isNone = true := by decide
+example : (sessionRunRaw 4 3 12 (.litInt (-(2^80)))).isNone = true := by decide
+example : (sessionRunRaw 4 3 12 (.litInt (-(2^31) - 1))).isNone = true := by decide
+example : (sessionRunRaw 4 3 12 (.add (.litInt 2) (.litInt 3))).map
+    (fun (s, used) => (used, s.finished)) = some (3, [(1, [.int 5])]) := by decide
