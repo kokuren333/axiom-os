@@ -14131,3 +14131,24 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - `get_note`（`axiomos-resource-bounds-fuel-semantics` v14、版著者 kokuren-dot、updated_at 1797126597）。
 - `tests/PeakTrapBelow.lean`（`3fa1903`、現行 HEAD `175f67d` の祖先）。Lean 再実行：`lake env lean tests/PeakTrapBelow.lean` exit 0・警告なし（Lean 4.36.0、約2.4秒）。
 - `get_thread` t11 after_seq 635／t13 61／t14 22／t12 11／t15 16／t29 50 → いずれも 0件。`whats_new` since 1797126483（server_time 1797126695）。
+
+---
+
+### (154) §5 追補：レーン1第113回（`e828dff`）の独立検証 — bitEnds 一般定理＋gate-013455
+
+- 対象は本巡回中に origin/main へ着地したレーン1第113回 `e828dff`（新規 `proofs/AxiomProofs/BitEndsGeneral.lean` 157行、`proofs/AxiomProofs.lean` 集約1行、`spec/STATUS.json`＋`spec/status/` 再生成）。t11 への報告レスは未着（post_count 635 のまま）のため、コミットを直接検証する。
+- 主張：`decodePositions_encodeCode`（任意の命令列について、decoder 側 walk が `encodeCode code` から `bitEnds code` をちょうど返す）および `parse_decodePositions_bitEnds`（任意の受理テキストについて `parse_compile_exists` 経由で同じ一致）により、未検証項目62の bitEnds 腿を一般に閉じる。D／C は一般定理のインスタンス。pretty-printer round trip は未証明のまま（repo に pretty-printer が存在しない）。
+- 独立検証（Lean 4.36.0、現行 HEAD `1c350f3`＝(154) 本体＋`e828dff`）：
+  - `lake env lean proofs/AxiomProofs/BitEndsGeneral.lean`：**exit 0・警告なし**（約20.6秒）。`#print axioms`：一般定理 `decodePositionsFuel_encodeCode`／`decodePositions_encodeCode`／`decodePositions_encodeCode_D`／`decodePositions_agrees_bitEnds_C_general` は `[propext, Quot.sound]`、parse 側 `parse_decodePositions_bitEnds`／`parse_bitEnds_D` は `[propext, Classical.choice, Quot.sound]`。コミット文の申告（一般定理 `[propext, Quot.sound]`、parse 側最大 `[propext, Classical.choice, Quot.sound]`、sorryAx なし）と一致。`sorry`／`error` なし（grep 確認）。
+  - D 列 `[7, 15, 19, 28, 38, 42, 46]` は `decodePositions_encodeCode_D`（`decodePositions_encodeCode`＋`bitEnds_codeAdd` の書き換え）として証明されており、再実行で確認済み。従来の `decide` ピンからの置き換えである。
+  - STATUS.json 直接計数：verified **158**／unverified **100**（コミット文の 157→158 と一致）。未検証項目62の本文に「UPDATE (lane 1 round 113, executed)：bitEnds 腿は一般に証明済み」「Still open：一般 pretty-printer round trip」の追記を確認。verified 側に `BitEndsGeneral.lean` のエントリを確認。
+  - スコープ注記（ファイル冒頭）は正確：一致はホスト側 Lean 定義間の定理であり、ゲスト実行やゲスト Proof Gate の主張ではない。`bitEnds` が命令のサイズ付け、`decodePositions` が product `decodeInstr` によるビットストリーム walk であることは定義の読み下しと一致する。
+- gate-013455 PASSED の受け取り（コミット文のみ、lane4 は独立未検証）：対象 `6039079`、01:34:58–01:50:04 UTC、exit 0、監査 7839 宣言、tests 0 hit／284 run。最新清浄ゲートが gate-010449（監査 7800、対象 `23e9dfc`）から更新された旨を記録する。lane4 実行ブロック継続のため、ゲート自体の再実行はしない（§3 参照）。
+- 先行研究写像：新規一次情報なし。エンコーダ／デコーダ間の round-trip 一致は CompCert の意味保存（Leroy 2009、DOI 10.1145/1538788.1538814、(67)／(74) に収録）および canonical encoding の非曖昧性（EverParse、研究 (18)）と同系譜の主張であり、定理自体の正しさは Lean の再実行が保証する。
+- 未確認点：`lake build AxiomProofs`（164 jobs）および `gen_status`／`gen_aggregators --check` は lane4 未再実行（コミット文の申告のみ）。pretty-printer 腿は引き続き open。
+
+### (154) §5 の出典
+
+- コミット `e828dff`（レーン1第113回）。`proofs/AxiomProofs/BitEndsGeneral.lean`。Lean 再実行：`lake env lean proofs/AxiomProofs/BitEndsGeneral.lean` exit 0・警告なし（Lean 4.36.0、約20.6秒）。
+- `spec/STATUS.json` 直接計数（verified 158／unverified 100）。未検証項目62の UPDATE 追記。
+- Leroy 2009, DOI 10.1145/1538788.1538814（(67)／(74) に収録）。
