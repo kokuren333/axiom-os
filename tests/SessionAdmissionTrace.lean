@@ -31,3 +31,36 @@ example : restoreCheckBase (snapshot 2) = true ∧
     (bootSession (snapshot 1)).isSome = true := by decide
 
 end SessionAdmissionTrace
+
+namespace SessionAdmissionTrace
+open AxiomLang AxiomVM AxiomVM.Kernel
+
+private def twoPlusThree : Raw := .add (.litInt 2) (.litInt 3)
+
+/-- Equal complete results cannot distinguish these two scheduler inputs.
+    Pin the admitted state as well, so two refusals cannot satisfy the test.
+    This is a single ready process with nonempty code. -/
+theorem zeroBudgetAndZeroQuantum :
+    sessionRunRaw 32 1 0 twoPlusThree = sessionRunRaw 0 1 32 twoPlusThree ∧
+    sessionRunRaw 32 1 0 twoPlusThree =
+      some (artifactState [.pushInt 2, .pushInt 3, .add], 0) :=
+  ⟨rfl, rfl⟩
+
+/-- At quantum one, check the remaining code and stack, not just the charge.
+    The cost projection and the tick describe the same three instructions
+    at full quantum. These equations do not count calls in generated C. -/
+theorem oneTickProgress :
+    (sessionRunRaw 1 1 32 twoPlusThree).map (fun (s, used) =>
+      (used, s.ready.map (fun p => (p.pid, p.code, p.stack)), s.finished, s.trapped)) =
+        some (1, [(1, [.pushInt 3, .add], [.int 2])], [], []) ∧
+    tickUsed 32 (artifactState [.pushInt 2, .pushInt 3, .add]) = 3 ∧
+    sessionRunRaw 32 1 32 twoPlusThree =
+      some (tick 32 (artifactState [.pushInt 2, .pushInt 3, .add]), 3) ∧
+    (sessionRunRaw 32 1 32 twoPlusThree).map (fun (s, used) =>
+      (used, s.ready.length, s.finished, s.trapped)) =
+        some (3, 0, [(1, [.int 5])], []) :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+#print axioms zeroBudgetAndZeroQuantum
+#print axioms oneTickProgress
+end SessionAdmissionTrace
