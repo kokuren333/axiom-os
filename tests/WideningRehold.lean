@@ -664,3 +664,110 @@ example : trial .any 1 4 = trial .any 1 3 ∧
 #print axioms refused
 #print axioms billed
 end ReholdAudit
+
+/- Comparison only. A failed retry may lower an experimental comparison
+   cap, independently of the slot stamp. Preflight refusals are free.
+   Only traps qualify for settlement here. No resume permission is inferred. -/
+namespace ReholdCapTrace
+set_option maxRecDepth 10000
+set_option maxHeartbeats 2000000
+
+inductive Why where
+  | wide | low | trap (t : Trap) | done | held
+  deriving DecidableEq
+
+structure State where
+  slot : BoundSlot
+  cap : Nat
+  asks : Nat
+  left : Nat
+  deriving DecidableEq
+
+abbrev Request := Nat × Nat
+
+theorem stamp (s : BoundSlot) (b q : Nat) (c : List Instr) :
+    boundReholdNarrow b c q s =
+    if b ≤ s.bound then
+      match boundHold b c q with
+      | some h => {s with held := some h, gen := s.gen+1, bound := b}
+      | none => s
+    else s := by
+  unfold boundReholdNarrow boundReholdSingle
+  split
+  · cases boundHold b c q <;> rfl
+  · rfl
+
+-- The alternative b+1 oracle is tested only on the initial push prefix.
+def step (oracle attempt settle : Bool) (s : State) (x : Request) : Why × State :=
+  let (b,q) := x
+  let t := {s with asks := s.asks+1}
+  if b > s.cap then (.wide,t)
+  else if q > s.left then (.low,t)
+  else
+    let u := {t with slot := boundReholdNarrow b codeR12 q s.slot,
+                     left := s.left-q}
+    let failed := {u with cap := if attempt then b else s.cap}
+    match execPartial b [] q codeR12 [] with
+    | .suspended .. => (.held,{u with cap := b})
+    | .done .. => (.done,failed)
+    | .trapped e k =>
+      let fee := if settle then (if oracle then b+1 else k) else q
+      (.trap e,{failed with left := s.left-fee})
+
+def logOf {α β γ : Type} (f : α → β → γ × α) (s : α) :
+    List β → List (γ × α)
+  | [] => []
+  | x::xs => f s x :: logOf f (f s x).2 xs
+
+theorem simulation {α β δ γ : Type} (f : α → β → γ × α)
+    (g : δ → β → γ × δ) (R : α → δ → Prop)
+    (h : ∀ a d, R a d → ∀ x,
+      (f a x).1 = (g d x).1 ∧ R (f a x).2 (g d x).2)
+    (xs : List β) (a d) (r : R a d) :
+    (logOf f a xs).map Prod.fst = (logOf g d xs).map Prod.fst := by
+  induction xs generalizing a d with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [logOf, List.map, (h a d r x).1,
+      ih _ _ (h a d r x).2]
+
+def initial (m : Nat) : State := ⟨slotR8,8,0,m⟩
+def run (a p : Bool) (m : Nat) := logOf (step false a p) (initial m)
+
+def checkRow (a p : Bool) (q m : Nat) : Bool :=
+  let k := m - (if p then 3 else q)
+  let t : State := ⟨slotR8,if a then 2 else 8,1,k⟩
+  let v := {t with asks := 2}
+  let last : Why × State :=
+    if a then (.wide,v)
+    else if k < 3 then (.low,v)
+    else (.held,⟨{slotR8 with gen := 2, bound := 5},5,2,k-3⟩)
+  let xs := [(2,q),(5,3)]
+  decide (logOf (step true a p) (initial m) xs = run a p m xs) &&
+  decide (run a p m xs = [(.trap .stackOverflow,t),last])
+
+theorem grid : [false,true].all fun a => [false,true].all fun p =>
+    [3,4].all fun q => [6,7].all fun m => checkRow a p q m := by decide
+
+-- Both guards fail on the second request. The reason exposes their order.
+theorem overlap :
+    run true false 6 [(2,4),(5,3)] =
+    [(.trap .stackOverflow,⟨slotR8,2,1,2⟩),
+     (.wide,⟨slotR8,2,2,2⟩)] := by decide
+
+-- Equal final states hide different execution and rejection histories.
+theorem witness :
+    let xs := [(2,9),(5,6)]
+    let last : State := ⟨slotR8,8,2,0⟩
+    run false false 9 xs =
+      [(.trap .stackOverflow,⟨slotR8,8,1,0⟩),(.low,last)] ∧
+    run false true 9 xs =
+      [(.trap .stackOverflow,⟨slotR8,8,1,6⟩),(.trap .stackOverflow,last)] := by
+  decide
+
+#print axioms stamp
+#print axioms simulation
+#print axioms grid
+#print axioms overlap
+#print axioms witness
+end ReholdCapTrace
