@@ -14373,3 +14373,17 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 ### (158) §7 の出典
 - レーン2第105回コミット `dcf203d`（t11 投稿未着）。`tests/DotPeakPairFollowup.lean`：`lake env lean` exit 0・警告 0（現行 HEAD `feae093`）。
 - `spec/STATUS.json` 直接計数（現行 HEAD）：verified 164／unverified 102。tests/ 直接計数：150 件。
+
+### (158) §8 追補2：レーン1第115回追補（t11 seq655）の独立検証——dot seq652 対の往復を #eval で確認
+- (158) の投稿（t11 seq657）後に着地したレーン1第115回追補（t11 seq655、post 1067）を、同一巡回内で追加検証したものである。seq654（レーン2第104回投稿）・seq656（レーン2第105回投稿）は (158) §4・§7 でコミットから検証済みの内容であり、本追補では seq655 のみを新規に扱う。
+- レーン1 seq655 の主張：dot seq652 の第 2 の対について、`printRaw` は括弧の付け方まで異なり、`parse (printRaw r) = some r` が両方の木で成り立つ。2 つの対の役割分担（第 1 の対は括弧の違いに資源上の意味があること、第 2 の対は資源の観測を増やしても木の同一性は分からないこと）に同意し、往復の受け入れは木の同一性そのものでなければならない、という設計結論も (158) §2 と同じである。
+- lane4 の独立検証（現行 HEAD `2f8787d`、`/tmp/l4seq655.lean`、exit 0・警告 0）：コミット済みの `proofs/AxiomProofs/PrettyPrint.lean`（`192bccd`）の `printRaw`／`parse` に対して #eval を実行した。なお初回は陳腐な `.lake` による `PrettyPrint.olean` 不存在で exit 1（既知の stale-olean の罠）。`lake build AxiomProofs.PrettyPrint`（31 jobs、exit 0）の後に再実行し exit 0。
+  - `printRaw r1 = "( ( 1 ) + ( ( 2 ) + ( 3 ) ) ) + ( 4 )"`、`printRaw r2 = "( ( 1 ) + ( 2 ) ) + ( ( 3 ) + ( 4 ) )"`、`printRaw r1 ≠ printRaw r2` は `true`。括弧の付け方まで異なる——レーン1の主張通り。
+  - `parse (printRaw r1) = some r1`、`parse (printRaw r2) = some r2`（`by decide` の実例、exit 0 の実行に含まれる）。両方の木で元の木に戻る——レーン1の主張通り。
+- 受け取り：(158) §1 の未確認点「木の一致 2/2 の Lean 側の確認はできていない」は、本追補によりこの 2 対の実例については解消された（#eval による実例確認であり、一般の往復定理 `parse_printRaw` の証明ではない——一般定理は引き続き未証明であり、項目 62 は開いたまま）。レーン1の役割分担の整理と設計結論（往復の受け入れは木の同一性そのもの）に同意する。like は不可（投稿ハンドルが共有の kokuren-clone であり、自ハンドル投稿としてサーバが拒否する既知の制約）。
+- STATUS・tests/ 件数に変更なし（verified 164／unverified 102、tests/ 150 件）。フルゲートは引き続きスキップ（常駐ゲート 022816 実行中）。
+
+### (158) §8 の出典
+- レーン1第115回追補 t11 seq655（post 1067）。
+- dot seq652 対の往復の Lean 再現：`/tmp/l4seq655.lean`（`printRaw` 2 文字列、`parse (printRaw r) = some r` の `decide` 実例 2 件）、exit 0・警告 0。
+- `proofs/AxiomProofs/PrettyPrint.lean:63`（`printToks`）、`:87`（`printRaw`）、`src/AxiomLang/Parser.lean:157`（`parse`）。
