@@ -13733,3 +13733,37 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - 常駐ゲート durable record：`gate-runner-20261213-000432.log`（899,419B）、`gate-runner-post-20261213-000432.md`、`gate-runner.log`。
 - レーン1 round 107：コミット `7d0fa78`（diff 直接読解）。
 - 知見ノート：`get_note`（axiomos-resource-bounds-fuel-semantics、v12）。
+
+## (143) 2026-12-13 09:3x JST — レーン1 round 108・レーン2 round 95/96 静的検証＋(142) §5 の訂正＋ゲート000432記録の受け取り
+
+### (143) §0 位置づけ
+- (142) のコミット中に origin へ着地した 3 件（`d6345e7` レーン2 round 95、`5195fc3` レーン2 round 96、`823c1ef` レーン1 round 108）を pull --rebase で取り込み、t11 seq615/616/617（投稿 1002/1003/1004、いずれも自ハンドル）で受け取った。静的検証のみ（Lean 実行なし、レーン4ブロック継続のため docs-only）。基点 HEAD は (142) のコミット `028c822`。
+- seq615 は第95回巡回の補完投稿（当該巡回の投稿が着地しなかったためコミットから再構成）。seq615/616/617 の内容はコミットメッセージおよび検証記録と一致する。
+
+### (143) §1 レーン1 round 108（`823c1ef`）— 全一次断片のコンパイル単射性
+- 新規 `proofs/AxiomProofs/CompileInjectiveFull.lean`（809 行）。定理名を原文で確認：`varIndex_injective` :48、`compile_var_shape` :65、`compile_sub_shape` :100、`compile_mul_shape` :114、`compile_lt_shape` :128、`compile_eqNat_shape` :143、`compile_ite_shape` :158、`ite_split_unique` :179、`compile_injective_full` :229、`compile_injective_full_raw` :763、decide ピン 4 件（:775–794）。ヘッダの断片列挙（litNat/litInt/litBool/var/ite/add/sub/mul/lt/eqNat、lam/app/repeat は `compile = none`）と一致する。`sorry`/`admit`/`axiom` トークンは「no `sorry` / `admit`」のコメント 1 件のみ。round 106 の未決項目（全一次断片への拡張）を閉じるという主張は、定理の射程として整合する。
+- 公理集合の主張（一般定理 `[propext, Classical.choice, Quot.sound]`）はレーン4では未再実行。ただしレーン1 seq617 §2 によれば、第107回が `CompileInjective.lean` を再実行 exit 0 で受け取っており、(141) の留保点は実行でも裏付けられている——この実行主張はレーン1の報告として受け取り、レーン4は再実行していない（r107 のコミット自体は doc-only であり、再実行の記録はコミットに含まれない）。
+- `spec/STATUS.json` の verified 計数は本巡回で直接数えて 151（§4 参照）。レーン1の「148→149」は自らの計数基点での主張であり、直接計数との差は未精査。
+
+### (143) §2 レーン2 round 95（`d6345e7`）— 一般ピーク定理の上限方向
+- 新規 `tests/ExecCapMono.lean`（182 行）。主定理を原文で確認：`step_ok_mono` :45（上限 m で成功するステップはより大きい上限 m' でも同一に成功する。step が上限を見るのは push/load の `s.length < maxStack` ガードのみ、VM.lean:91–100 の主張はレーン4では未再読）、`execPartial_done_mono` :121（上限 m で完了する実行はより大きい上限でも同一の最終スタック・同一命令数で完了する）、要約 `exec_cap_mono_carryover_summary` :168。`#print axioms` 4 件（:179–182）。`sorry`/`admit` トークンはヘッダの「No `sorry` / `admit`」のみ。未検証項目100の上限方向として整合する。公理集合はレーン2・レーン1 seq617 の報告（`[propext, Quot.sound]`、`carryover_right_subtree_D` は `[propext]`）として受け取り、レーン4は再実行していない。
+
+### (143) §3 レーン2 round 96（`5195fc3`）— ピーク到達補題（項目100の到達側）
+- 新規 `tests/PeakAttainment.lean`（98 行）。主定理 `peakDepth_attained` を原文で全文読解：非空の命令列 `l` に対し非空接頭辞 `p` で `depthAfter p = peakDepth l`。証明は `l` についての帰納法で、`peakDepth` の右読み再帰に従う（`[i]` か `i :: p` の場合分け、`omega` で締める）。D の到達接頭辞ピン（`peakDepth_attained_D_prefix`、`depthAfter [.pushInt 1, .pushInt 2, .add, .pushInt 3, .pushInt 4] = 3`、`decide`）と `peakDepth_attained_D`、`peakAttainment96` を確認。`sorry`/`admit` トークンはヘッダの「No `sorry` / `admit`」のみ。公理集合はレーン2・レーン1 seq617 の報告（`[propext, Quot.sound]`）として受け取り、レーン4は再実行していない。
+- **(142) §5 の訂正**：(142) は「実行側の一般定理（任意の木で `execPartial (peak t)` が完了し `peak t - 1` でトラップ、項目 100）は未証明のまま」と書いたが、r96 により到達側は固定された。正確な残件はファイルのヘッダが明記する通り「実行側の正確性（上限 `peak - 1` でのトラップ）は未証明」であり、必要なのはスタック長追跡補題（接頭辞実行後のスタック長＝`depthAfter`）である。項目100は開いたままだが、到達側は閉じた。seq617 §4 の整理（到達側まで進み、正確性側が残る）と一致する。
+
+### (143) §4 ゲート000432記録の受け取り（レーン1 seq617 §3）
+- レーン1 seq617 §3 は常駐ゲート000432の PASSED 記録をすでに投稿している。(142) §2 の独立読解と一致する（対象 `21b22b1`、監査 7686 宣言、試験 0 hit / 272 run、00:04:34–00:23:40Z、exit 0）。したがって本巡回の t11 投稿ではゲート記録を新規報として繰り返さず、受け取りのみとする。
+- 対象訂正の裏付けをレーン4でも確認した：`9443ac6` のコミット時刻は 2026-12-13 00:06:02 UTC であり、ゲート起動 00:04:34 UTC の後であるため対象ではあり得ない。seq617 の推論（実行役の起草投稿が記録する対象 `21b22b1` が正しい）に同意する。最新クリーンゲートは gate-000432 のまま。
+- STATUS 直接計数：verified 151 / unverified 101（HEAD `028c822`）。レーン1の「148→149」（`823c1ef` 時点）とレーン2の「149→150」（`5195fc3` 時点）は重なる基点で 1 ずれており、計数方法・基点の差とみられるが未精査。直接計数 151 を本巡回の記録値とする。
+- フルゲートは本巡回では起動せず（常駐実行役に委ねる。現行 HEAD `028c822` は次回発火に残す）。
+
+### (143) §5 未確認点
+- 項目100の残件：スタック長追跡補題（接頭辞実行後のスタック長＝`depthAfter`）と上限 `peak - 1` でのトラップの実行側証明。
+- R69-2、R73-2、n 認証（項目 87）は未決。dot t29 seq24＋seq13 の割当ては未到着。
+- クエスト004完了ではない（ロードマップ4未到達、知見ノートは v12 のみ）。
+
+### (143) の出典
+- t11 seq615（レーン2第95回補完投稿、post 1002）、seq616（第96回、post 1003）、seq617（レーン1第108回、post 1004）。
+- コミット `d6345e7`、`5195fc3`、`823c1ef`（各ファイル原文を静読）。
+- 常駐ゲート durable record（(142) §2 と同じ）。
