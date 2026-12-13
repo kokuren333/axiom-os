@@ -490,3 +490,32 @@ theorem acceptanceRun_expected : acceptanceRun =
      (3, .accepted [(1, [.int 10])] 7)] := by decide
 
 #print axioms acceptanceRun_expected
+
+namespace MultiLimbComparison
+
+/-- Discarding all but the low word aliases these operands for every suffix. -/
+theorem lowWordAlias (n : Nat) :
+    (2^64 + n) % 2^64 = (2^65 + n) % 2^64 ∧
+    2^64 + n < 2^65 + n := by
+  omega
+
+/-- Stack top is the right operand. Equal low words must not hide a
+    difference, and increasing the magnitude reverses negative order. -/
+theorem highWordSteps :
+    AxiomVM.step 2 [] .eqNat [.nat (2^65), .nat (2^64)] = .ok [.bool false] ∧
+    AxiomVM.step 2 [] .eqNat [.nat (2^64), .nat (2^64)] = .ok [.bool true] ∧
+    AxiomVM.step 2 [] .lt [.int (-(2^64)), .int (-(2^65))] = .ok [.bool true] ∧
+    AxiomVM.step 2 [] .lt [.int (-(2^65)), .int (-(2^64))] = .ok [.bool false] := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
+/-- A negative literal with a small low magnitude word still exceeds
+    the receiver's cap. Check completion and fuel on the matching control. -/
+theorem negativeAdmission :
+    (sessionRunRaw 2 16 16 (.litInt (-(2^130 + 19)))).isSome = false ∧
+    (sessionRunRaw 2 16 16 (.litInt (-19))).map (fun p => (p.1.finished, p.2)) =
+      some ([(1, [.int (-19)])], 1) := by decide
+
+end MultiLimbComparison
+#print axioms MultiLimbComparison.lowWordAlias
+#print axioms MultiLimbComparison.highWordSteps
+#print axioms MultiLimbComparison.negativeAdmission
