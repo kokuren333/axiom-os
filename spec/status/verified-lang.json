@@ -542,5 +542,15 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 84,
+  "claim": "Completes at peak, general (lane 1 round 110, proofs/AxiomProofs/CompletesAtPeak.lean): for every addition tree, execPartial at cap treePeak r with fuel code.length completes with the single evaluated value — addTree_completes_at_peak, assembling compile_budget_correct (completion at stackDepth, src/AxiomVM/VM.lean) + stackDepth_eq_treePeak (stackDepth = treePeak on every addition tree) + exec_cont_execPartial_done (exec .cont implies execPartial .done, the converse of Kernel.execPartial_done_exec). Pins D/C/A (peaks 3/2/2, values 10/8/7). This assembles the last open assembly gap of unverified item 100's execution half (see the item's round-110 UPDATE there); the item stays open for the .stackOverflow form on arbitrary trees, extension beyond addition, and R72-1. Axioms [propext, Classical.choice, Quot.sound], no sorryAx.",
+  "theorem": "AxiomProofs.CompletesAtPeak.addTree_completes_at_peak",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]

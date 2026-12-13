@@ -387,5 +387,6 @@ theorem parse_spaces_pin :
 #print axioms parse_compile_encode_decode
 #print axioms parse_prec_accepted
 #print axioms parse_nested_accepted
+#print axioms parse_spaces_pin
 
 end AxiomProofs.ParserSoundness

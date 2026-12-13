@@ -13,6 +13,7 @@ import AxiomProofs.CompileImage
 import AxiomProofs.CompileInjective
 import AxiomProofs.CompileInjectiveFull
 import AxiomProofs.Completeness
+import AxiomProofs.CompletesAtPeak
 import AxiomProofs.ConfigMatchGap
 import AxiomProofs.DecoderPadding
 import AxiomProofs.DecoderPaddingGeneral
