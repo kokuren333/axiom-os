@@ -552,5 +552,15 @@
    "Classical.choice",
    "Quot.sound"
   ]
+ },
+ {
+  "_order": 85,
+  "claim": "Compile-existence bridge for the parser fragment (lane 1 round 111, proofs/AxiomProofs/ArithCompile.lean): closes the synthesis leg of unverified item 62 (dot t11 seq624, lane 4 (148) section 1; round 109 and lane 4 (148) called it item 61 — corrected: the round-trip item was appended 62nd, commit 6ea72a3, while item 61 is the text-parser item). ArithExpr relation (Raw built from .litInt/.add/.sub/.mul only, paired with the typed Expr [] .int infer produces); arithExpr_infer (infer agrees with the relation); arithExpr_compile (compile succeeds on every expression in the relation — the missing existence link, by induction over the relation); parse_arith (every accepted text is in the relation, via a second shunting-yard invariant valsArith through applyOp/popWhile/popUntilLParen/yardStep/foldlM); parse_compile_exists (unconditional through-theorem: for any accepted text there ARE an expression and a code with infer succeeding, compile succeeding, and decodeCode (encodeCode code) = some code). Scope pin app_lam_counterexample: the general form is FALSE — .app (.lam ...) a is well-typed at .int but compile returns none — so the fragment restriction is load-bearing, not decorative. Pins: precedence 1+2*3 and nested ((10-3)*2) through the full chain. Axioms [propext, Classical.choice, Quot.sound] (arithExpr_compile [propext] alone, arithExpr_infer [propext, Quot.sound]), no sorryAx. lake env lean exit 0, no warnings.",
+  "theorem": "AxiomProofs.ArithCompile.parse_compile_exists",
+  "axioms": [
+   "propext",
+   "Classical.choice",
+   "Quot.sound"
+  ]
  }
 ]
