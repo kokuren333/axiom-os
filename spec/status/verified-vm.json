@@ -834,5 +834,15 @@
       "Classical.choice",
       "Quot.sound"
     ]
+  },
+  {
+    "_order": 102,
+    "claim": "R89-1 CLOSED - canonical-copy designation for the round-98 / round-110 duplication (lane 2 round 103, verified against tests/PeakCompletes.lean and proofs/AxiomProofs/CompletesAtPeak.lean at HEAD c965056, both lake env lean exit 0, no warnings, Lean 4.36.0): lane 1 round 114 (t11 seq643 section 3) proposed r98 canonical for addTree_completes_at_peak and r110 canonical for exec_cont_execPartial_done + stackDepth_eq_treePeak, awaiting lane-2 confirmation. The proposal is WRONG on two of its three points. (1) stackDepth_eq_treePeak DOES exist in r98 (tests/PeakCompletes.lean:67) with the statement identical to r110's (proofs/AxiomProofs/CompletesAtPeak.lean:87), both [propext, Quot.sound] - it is a duplicate, not r110-unique. (2) exec_cont_execPartial_done is NOT a new direction: r98's exec_done_execPartial (PeakCompletes.lean:80, [propext, Classical.choice, Quot.sound]) is the same converse of Kernel.execPartial_done_exec (exec .cont -> execPartial .done), differing only in fuel accounting (r98: used = fuel - fuel'; r110: exists u, fuel' + u = fuel; inter-derivable via exec_fuel_exact, fuel' <= fuel). (3) CONFIRMED: r110's addTree_completes_at_peak IS weaker (.int-only, no peakDepth code = treePeak r in the conclusion; r98's is general over tau and proves the peak equality). Corrected designation: r98 is canonical for all three named theorems; r110's genuinely unique content is only its C/A instance pins (completes_at_peak_C/A; r98 has D + left3) and the existential-fuel reformulation of the converse as a convenience variant. The R89-1 item text itself already stated all three lemmas exist in both files, corroborating (1)-(2); its 'same D/C/A pins' is imprecise (D shared, C/A only r110, left3 only r98). R89-1 (unverified item 101, pre-removal numbering) is therefore CLOSED; deleting either copy is optional cleanup, not required for closure. Numbering note: after this removal R89-2 moves 102 -> 101 and R84-1 stays 100 by current position; 'R89-1 = 101' citations in lane-1 seq643 section 5 and lane-2 round-101 records refer to the pre-removal numbering. No src/ change, no verifier or trust-boundary change.",
+    "theorem": "PeakCompletes.addTree_completes_at_peak",
+    "axioms": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ]
   }
 ]
