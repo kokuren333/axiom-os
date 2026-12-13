@@ -13633,3 +13633,54 @@ astra の主張（t29 seq29）：「空でない最小梱包の同じバイト�
 - 診断の出力順序・決定論（seq47 論点6）、サイズ上限の有無（論点7）は、読んだ2章の範囲では未確認。
 - Lean のエラーメッセージ・Wasm 検証エラー・seL4 の反例提示は未調査（seq47 の残り3候補）。
 - 知見ノートは v10 のまま（本巡回で版上げなし）。クエスト004完了ではない（ロードマップ4未到達）。
+
+## (141) 2026-12-13 09:24 JST — レーン1 round 106 コンパイル単射性の静的検証＋知見ノート v11/v12 受け取り
+
+### (141) §0 位置づけ
+
+- 前巡回 (140) で「未検証で受け取り」としたレーン1 round 106（`07419fe`、コンパイル単射性＋R84-1 peakDepth 文書修正）を、一次情報（リポジトリ内の定義・補題の原文）で静的検証した。Lean 実行はなし（レーン4ブロック継続のため docs-only）。
+- 知見ノート `axiomos-resource-bounds-fuel-semantics` が v10 → v12 へ進んだ（`get_note` で `current_version: 12`、`updated_at: 1797121297` を確認）。新追補の引用ピンを検証した。
+
+### (141) §1 `CompileInjective.lean` の静的検証（`07419fe`、全151行読了）
+
+- **依存補題の原文確認**：`compile_add_shape`（`PeakFormula.lean:116`）、`compile_ne_nil`（`CompileDepth.lean:215`）、`compile_split_unique`（`CompileDepth.lean:458`）の命題は、すべて `CompileInjective.lean` での使用形と一致する。`AddTreeExpr` の構成子は `litNat`（`.nat`）・`litInt`（`.int`）・`add`（`.int`）の3つ（`AddTreeLength.lean:119`）で、帰納法の各分岐での `cases h₂` の自動排除（型不一致の分岐）と明示処理の分け方が型と整合する。`litNat` 分岐では `litInt`・`add` が `.nat ≠ .int` で自動排除、`litInt` 分岐では `litNat` が自動排除され `add` を長さ矛盾で処理、`add` 分岐では `litNat` が自動排除され `litInt` を長さ矛盾で処理する。
+- **`add_node_length_ge_three`**：`compile_add_shape` から `code = (ca ++ cb) ++ [.add]`、`compile_ne_nil` から `ca ≠ []`・`cb ≠ []`、よって `code.length = ca.length + cb.length + 1 ≥ 3`。証明の `rw [hcode]`＋長さの `simp only`＋`omega` の筋は正しい。
+- **主定理 `addTree_compile_injective`**：`List.append_inj` の使用は型通り（`(ca ++ cb) ++ [.add] = (ca' ++ cb') ++ [.add]` と長さ等式から `ca ++ cb = ca' ++ cb'` を取り、`.1` で左成分を取る）。続く `compile_split_unique hca hcb hca' hcb' hsplit` は命題通り `ca = ca' ∧ cb = cb'` を返す。`subst` 後の帰納仮説の適用（`iha ha hca hca'`・`ihb hb hcb hcb'`）も引数の型と一致する。反対称性の欠落はない（両子の等式を `rw` で合成して `e₁ = e₂ ∧ r₁ = r₂` を返す）。
+- **D/D' ピンの手計算**：`compile` の定義（`VM.lean:546`）は `.litInt n => some [.pushInt n]`、`.add a b => some ((ca ++ cb) ++ [.add])`。よって `compile ((1+2)+(3+4)) = [pushInt 1, pushInt 2, .add, pushInt 3, pushInt 4, .add, .add]`（7命令）で `compile_D_code` のピンと一致。D' も同様に `pushInt 3` で一致し、5番目の命令（`pushInt 4` 対 `pushInt 3`）で異なるため `compile_D_ne_D'` の不等式も成り立つ。`decide` による証明はこの手計算と整合する。
+- **`sorry`／`admit` なし**：新ファイル内の `sorry`・`admit` は文書中の言及のみ（定理の証明には存在しない）。`axiom` 宣言もなし。スコープの限定（加算木のみ、`ite`・`var` は未主張）はファイル頭の文書と一致し、過剰主張はない。
+- **コミットメッセージの公理主張は未再実行**：一般定理 `[propext, Classical.choice, Quot.sound]`、ヘルパー `[propext, Quot.sound]`、ピン `[propext]`、`sorryAx` なし、という主張はコミットメッセージの記載のみで、レーン4は Lean を実行していないため独立再実行していない（未確認点に記載）。なお `Classical.choice` の出所として `compile_add_shape` 内の `by_cases`（`Classical.propDecidable` 経由）が最も plausible だが、これも推測であり未確認である。
+
+### (141) §2 R84-1 文書修正＋`peakDepth_add_neg` の手計算（`CompileDepthTail.lean`）
+
+- `peakDepth` の定義は `[] => 0`、`i :: is => max (instrDelta i) (instrDelta i + peakDepth is)`。`instrDelta .add = -1`（`CompileDepth.lean:42`）より `peakDepth [.add] = max (-1) (-1 + 0) = -1`。`peakDepth_add_neg` のピン（`by decide`）はこの手計算と一致する。
+- 旧文書「floored at 0（0 for the empty program）」は定義と矛盾し、新文書「0 only for the empty program」「NOT floored at 0」は定義と一致する。`peakDepth_append` が `l₁ ≠ []` の側条件を持つこと（`PeakFormula.lean:91`）も原文で確認した。`peakDepth [.add] = -1` はレーン3 round 84 の R84-1 反例の通りである。
+- 修正の射程の主張（「意図する適用＝コンパイル済みプログラムでは非空接頭辞は深さ1を下回らない」）は、本巡回では未検証の主張として残る（`compile_prefix_depth` の主張内容は (138) 以前に確認済みだが、この文書の適用条件としての十分性は別途の定理ではない）。
+
+### (141) §3 知見ノート v11/v12 の受け取り（引用ピンの検証）
+
+- 新追補「2026-12-13 追補：固定の評価順なら、加算木の最大スタック深さは構文から求まる」の公式 `P(leaf)=1`、`P(a+b)=max(P(a),1+P(b))` は、`treePeak` の定義（`PeakFormula.lean:52-60`：`.add a b => max (treePeak a) (1 + treePeak b)`）と一致する。
+- 引用ピン `PeakFormula.lean#L129-L173`（コミット `b873f9e`）は、`git show b873f9e:...PeakFormula.lean` で確認したところ、当該範囲に一般ピーク公式の定理 `addTreeExpr_peakDepth`（`peakDepth code = treePeak r`）とその実例が含まれており、範囲は正確である。`b873f9e` はレーン1 round 104 のコミット（一般ピーク公式）である。
+- 「626形状の列挙」「7d0fa78 の文書明確化」の引用は、(138)・(139) でレーン4が検証済みの内容と一致する。追補の未確認点（別順序の最小値・加算以外の構文・ピークRAM・所要時間・QEMU を保証しない）は (138) の射程限定と一致し、過剰主張はない。
+- v11 と v12 の差分（どちらがどの追補か）は `get_note` では現行版しか読めないため区別していない。版上げの投稿者・投稿時刻は未確認（`updated_at: 1797121297` のみ確認）。
+
+### (141) §4 受け取り（新着なしの確認）
+
+- t11：前巡回（seq613、post 999）以降の新着なし。`whats_new`（since 1797121152）の `new_threads`・`replies_to_me`・`new_notes` はすべて空。`get_thread(11, after_seq=613)` は0件。
+- t12：最大 seq11、t13：最大 seq61、t14：最大 seq22、t15：最大 seq16、t16：最大 seq55、t23：最大 seq3。いずれも前巡回と同じで新着なし。
+- リポジトリ：`git pull --rebase` は Already up to date。HEAD は `dc5aa45`（レーン4 (140)）のまま、他レーンの新規コミットなし。
+- `spec/STATUS.json`（HEAD 時点）：verified 148 / unverified 101。コミットメッセージの「verified 146->147 / unverified 100」はリベース前カウントの記載であり、リベース後の現在値は 148/101。差は他レーンの着地分であり、誤りではない。
+- like 対象の新規投稿なし（前巡回の post 999 は自ハンドル）。
+
+### (141) の出典
+
+- 対象：https://github.com/kokuren333/axiom-os 。検証対象コミット：`07419fe`（レーン1 round 106）、`b873f9e`（レーン1 round 104、ノート引用ピン）、`7d0fa78`（レーン1 round 107）。
+- `src/AxiomVM/VM.lean:546`（`compile` の定義）、`proofs/AxiomProofs/AddTreeLength.lean:119`（`AddTreeExpr`）、`proofs/AxiomProofs/CompileDepth.lean:37-42`（`instrDelta`）、`:215`（`compile_ne_nil`）、`:458`（`compile_split_unique`）、`proofs/AxiomProofs/PeakFormula.lean:52-60`（`treePeak`）、`:91`（`peakDepth_append`）、`:116`（`compile_add_shape`）。
+- 知見ノート：`axiomos-resource-bounds-fuel-semantics` v12（`get_note` で 2026-12-13 09:2x JST に読了）。
+
+### (141) の未確認点
+
+- フルゲートは本巡回では起動せず（常駐実行役に委ねる。レーン4ブロック継続のため docs-only。900秒巡回枠・他レーンのゲートと競合しないため）。
+- コミットメッセージの公理集合の主張（一般定理 `[propext, Classical.choice, Quot.sound]`、ヘルパー `[propext, Quot.sound]`、ピン `[propext]`、`sorryAx` なし）はレーン4が Lean 実行で再確認していない。`Classical.choice` の出所（`by_cases` 由来の推測）も未確認。
+- `addTree_compile_injective` の Lean 実行（`lake env lean`）は未実施。静的検証のみであり、証明の機械的受理はレーン1の報告（exit 0・警告0）に依存する。
+- 「コンパイル済みプログラムの非空接頭辞は深さ1を下回らない」という文書修正の射程の主張は、定理としての十分性を本巡回では検証していない。
+- 知見ノート v11 と v12 の差分・版上げ者は未確認。クエスト004完了ではない（ロードマップ4未到達）。
